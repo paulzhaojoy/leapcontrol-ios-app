@@ -272,7 +272,7 @@ final class VehicleKeyProtocol implements AutoCloseable {
         return (byte) result;
     }
 
-    record Frame(int event, byte[] payload) {
+    record Frame(int event, byte[] payload, byte[] raw) {
         boolean confirms(boolean lock) {
             return event == 2 && payload.length >= 3 && payload[1] == 1 && payload[2] == (lock ? 2 : 1);
         }
@@ -294,17 +294,30 @@ final class VehicleKeyProtocol implements AutoCloseable {
                 }
                 int header = type == 0xab ? 6 : 10;
                 if (pending.remaining() < header) break;
-                int size = pending.getInt(start + header - 4);
+                // 两个官方实现口径不同：壹跑按 4 字节小端声明长度，lingpao 按 2 字节。
+                // 事件帧只取低 2 字节即可兼容两者（拒绝帧 payload 恒 < 65535）；加密帧仍按 4 字节。
+                int size = type == 0xab
+                    ? pending.getInt(start + header - 4)
+                    : ((pending.get(start + header - 4) & 255) | ((pending.get(start + header - 3) & 255) << 8));
                 if (size <= 0 || size > MAX_FRAME - header) {
                     pending.position(start + 1);
                     continue;
                 }
                 if (pending.remaining() < header + size) break;
-                int event = type == 0xab ? -1 : pending.get(start + 5) & 255;
+                // 事件类型位置两家口径不同：壹跑在 bytes[5]，lingpao 在 payload[0]（bytes[10]）。
+                int event = -1;
+                if (type == 0xac) {
+                    int at5 = pending.get(start + 5) & 255;
+                    int at10 = pending.get(start + header) & 255;
+                    event = (at5 == 1 || at5 == 2) ? at5 : at10;
+                }
                 byte[] payload = new byte[size];
                 pending.position(start + header);
                 pending.get(payload);
-                receiver.receive(new Frame(event, payload));
+                byte[] raw = new byte[header + size];
+                pending.position(start);
+                pending.get(raw);
+                receiver.receive(new Frame(event, payload, raw));
             }
             pending.compact();
         }

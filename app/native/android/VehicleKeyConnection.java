@@ -412,7 +412,7 @@ final class VehicleKeyConnection {
         private Runnable timeout;
         private byte[] outgoing;
         private int written, chunkSize = 20;
-        private boolean scanning, discovering, authStarted, authenticated, ready, confirmed;
+        private boolean scanning, discovering, authStarted, authenticated, ready, confirmed, authRetried;
         private boolean target;
         private Boolean locked;
         private long lastCommand = -1500;
@@ -525,15 +525,19 @@ final class VehicleKeyConnection {
                 if (status != BluetoothGatt.GATT_SUCCESS) { close("无法订阅车端蓝牙回执。"); return; }
                 checkAuthorization();
                 if (active != this) return;
-                try {
-                    byte[] packet = protocol.authenticate(key.template(), key.proof(), account, device, key.modernCar(),
-                        restoring && key.autoUnlock(), restoring && key.autoLock(), configured.zone(), key.minor(),
-                        System.currentTimeMillis() / 1000);
-                    authStarted = true;
-                    after(12_000, () -> close("车端未确认蓝牙钥匙认证。"));
-                    write(packet);
-                } catch (GeneralSecurityException | IllegalArgumentException e) { close("蓝牙钥匙证书无效。"); }
+                sendAuthentication();
             });
+        }
+
+        private void sendAuthentication() {
+            try {
+                byte[] packet = protocol.authenticate(key.template(), key.proof(), account, device, key.modernCar(),
+                    restoring && key.autoUnlock(), restoring && key.autoLock(), configured.zone(), key.minor(),
+                    System.currentTimeMillis() / 1000);
+                authStarted = true;
+                after(12_000, () -> close("车端未确认蓝牙钥匙认证。"));
+                write(packet);
+            } catch (GeneralSecurityException | IllegalArgumentException e) { close("蓝牙钥匙证书无效。"); }
         }
 
         @Override public void onCharacteristicChanged(BluetoothGatt source, BluetoothGattCharacteristic value) {
@@ -565,12 +569,26 @@ final class VehicleKeyConnection {
                     rejectKey();
                 }
             } else if (frame.event() == 1 && frame.payload().length != 0 && (!ready || sending != null)) {
-                if (!ready) rejectKey();
-                else {
+                byte[] payload = frame.payload();
+                Integer code = payload.length > 0 ? payload[payload.length - 1] & 255 : null;
+                String detail = rejectionDetail(code, frame.raw());
+                if (!ready) {
+                    // code9=参数解析错误，多数是协议版本判定不符（1.8 发 2 字段 / 1.9 发 4 字段）。
+                    // 首次默认 1.9；被拒后双向翻转到 1.8 重发一次，覆盖「车机实为 1.8」的情况。
+                    if (code != null && code == 9 && !authRetried) {
+                        authRetried = true;
+                        int next = key.minor() >= 9 ? 8 : 9;
+                        key = key.withMinor(next);
+                        try { Credential.save(context, key); configured = key; } catch (Exception ignored) { }
+                        sendAuthentication();
+                        return;
+                    }
+                    rejectKey(detail);
+                } else {
                     PluginCall rejected = sending;
                     sending = null;
-                    rejected.reject("车辆拒绝了蓝牙指令。");
-                    close("车辆拒绝了蓝牙指令。");
+                    rejected.reject("车辆拒绝了蓝牙指令" + detail + "。");
+                    close("车辆拒绝了蓝牙指令" + detail + "。");
                 }
             } else if (ready && frame.event() == 2 && frame.payload().length >= 3) {
                 int action = frame.payload()[2];
@@ -583,9 +601,27 @@ final class VehicleKeyConnection {
             }
         }
 
-        private void rejectKey() {
-            close(configurationSent ? "车辆拒绝了自动解闭锁设置。" : "车辆拒绝了蓝牙钥匙认证。");
+        private void rejectKey() { rejectKey(""); }
+
+        private void rejectKey(String detail) {
+            close(configurationSent ? "车辆拒绝了自动解闭锁设置。" : "车辆拒绝了蓝牙钥匙认证" + detail + "。");
             if (configured != null) clearPassive();
+        }
+
+        private static final String[] RESULT_DESCRIPTIONS = {
+            "认证通过", "时间戳校验不通过", "验签不通过", "Token已失效", "Token验证不通过",
+            "超时5秒未收到App数据", "命令码无效", "Token生成失败", "数据包格式异常",
+            "参数解析错误", "参数无效", "数据解密失败", "ECDH密钥协商失败", "AES密钥生成失败",
+            "数据包类型解析错误", "明文长度异常", "协议版本号低于1.7", "加密芯片无应答", "加密芯片应答错误",
+        };
+
+        private static String rejectionDetail(Integer code, byte[] raw) {
+            StringBuilder hex = new StringBuilder();
+            if (raw != null) for (byte b : raw) hex.append(String.format("%02X", b & 255));
+            String bytes = "原始回执=" + hex;
+            if (code == null) return "（无错误码，" + bytes + "）";
+            String text = code < RESULT_DESCRIPTIONS.length ? RESULT_DESCRIPTIONS[code] : "未知错误码";
+            return "（resultCode=" + code + "：" + text + "，" + bytes + "）";
         }
 
         void command(PluginCall call, boolean lock) {

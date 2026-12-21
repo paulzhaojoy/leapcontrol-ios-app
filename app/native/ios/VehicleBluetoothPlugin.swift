@@ -834,21 +834,22 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
                 link.pending?.confirmed = true
                 completeIfReady(link)
             } else { notify("lockStateChanged", link.readback) }
-        case .rejected(let code):
-            let detail = Self.rejectionDetail(code)
+        case .rejected(let code, let raw):
+            let detail = Self.rejectionDetail(code, raw: raw)
             if let pending = link.pending {
                 pending.call.reject("车辆拒绝了蓝牙指令\(detail)。")
                 link.pending = nil
                 close("车辆拒绝了蓝牙指令\(detail)。")
             } else if link.phase == .authenticating {
-                // code9=参数解析错误：多为协议版本判定过低（发 2 个开关字段，车机 1.9 期待 4 个）。
-                // 旧绑定记录可能存着 minor=8，这里自动升级到 9 重发一次认证帧。
-                if code == 9 && link.minor < 9 && !link.authenticationRetried {
+                // code9=参数解析错误，多数是协议版本判定不符（1.8 发 2 字段 / 1.9 发 4 字段）。
+                // 首次默认 1.9；被拒后双向翻转到 1.8 重发一次，覆盖「车机实为 1.8」的情况。
+                if code == 9 && !link.authenticationRetried {
                     link.authenticationRetried = true
-                    link.minor = 9
-                    if let saved = enrollment, saved.minor < 9 {
+                    let next = link.minor >= 9 ? 8 : 9
+                    link.minor = next
+                    if let saved = enrollment, saved.minor != next {
                         let upgraded = VehicleKeyEnrollment(identity: saved.identity, material: saved.material,
-                            modernCar: saved.modernCar, peripheral: saved.peripheral, minor: 9, mode: saved.mode,
+                            modernCar: saved.modernCar, peripheral: saved.peripheral, minor: next, mode: saved.mode,
                             pending: saved.pending, zone: saved.zone, appliedZone: saved.appliedZone)
                         try? upgraded.save()
                         enrollment = upgraded
@@ -865,8 +866,10 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
         }
     }
 
-    private static func rejectionDetail(_ code: UInt8?) -> String {
-        guard let code else { return "" }
+    private static func rejectionDetail(_ code: UInt8?, raw: Data) -> String {
+        let hex = raw.map { String(format: "%02X", $0) }.joined()
+        let bytes = "原始回执=\(hex)"
+        guard let code else { return "（无错误码，\(bytes)）" }
         let descriptions = [
             "认证通过", "时间戳校验不通过", "验签不通过", "Token已失效", "Token验证不通过",
             "超时5秒未收到App数据", "命令码无效", "Token生成失败", "数据包格式异常",
@@ -874,7 +877,7 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
             "数据包类型解析错误", "明文长度异常", "协议版本号低于1.7", "加密芯片无应答", "加密芯片应答错误",
         ]
         let text = Int(code) < descriptions.count ? descriptions[Int(code)] : "未知错误码"
-        return "（resultCode=\(code)：\(text)）"
+        return "（resultCode=\(code)：\(text)，\(bytes)）"
     }
 
     private func rejectConfiguration() {

@@ -321,7 +321,7 @@ final class VehicleKeyProtocol {
 
 enum VehicleKeyFrame {
     case encrypted(Data)
-    case rejected(code: UInt8?)
+    case rejected(code: UInt8?, raw: Data)
     case lockEvent(VehicleLockAction, active: Bool)
 }
 
@@ -343,7 +343,11 @@ struct VehicleKeyFrameDecoder {
             let header = type == 0xab ? 6 : 10
             guard buffer.count - start >= header else { break }
             let lengthStart = start + header - 4
-            let size = (0..<4).reduce(0) { $0 | (Int(buffer[lengthStart + $1]) << ($1 * 8)) }
+            // 两个官方实现口径不同：壹跑按 4 字节小端声明长度，lingpao 按 2 字节。
+            // 事件帧只取低 2 字节即可兼容两者（拒绝帧 payload 恒 < 65535）；加密帧仍按 4 字节。
+            let size = type == 0xab
+                ? (0..<4).reduce(0) { $0 | (Int(buffer[lengthStart + $1]) << ($1 * 8)) }
+                : (Int(buffer[lengthStart]) | (Int(buffer[lengthStart + 1]) << 8))
             guard (1...Self.maximumFrame - header).contains(size) else {
                 start += 1
                 continue
@@ -353,10 +357,16 @@ struct VehicleKeyFrameDecoder {
             let payload = start + header
             if type == 0xab {
                 frames.append(.encrypted(Data(buffer[payload..<end])))
-            } else if buffer[start + 5] == 1 {
-                frames.append(.rejected(code: buffer[payload..<end].last))
-            } else if buffer[start + 5] == 2, size >= 3, let action = VehicleLockAction(rawValue: buffer[payload + 2]) {
-                frames.append(.lockEvent(action, active: buffer[payload + 1] == 1))
+            } else {
+                // 事件类型位置两家口径不同：壹跑在 bytes[5]，lingpao 在 payload[0]（bytes[10]）。
+                // 两者都识别，取 payload 最后一字节为 resultCode。
+                let eventType = buffer[start + 5] == 1 || buffer[start + 5] == 2 ? buffer[start + 5] : buffer[payload]
+                let raw = Data(buffer[start..<end])
+                if eventType == 1 {
+                    frames.append(.rejected(code: buffer[payload..<end].last, raw: raw))
+                } else if eventType == 2, size >= 3, let action = VehicleLockAction(rawValue: buffer[payload + 2]) {
+                    frames.append(.lockEvent(action, active: buffer[payload + 1] == 1))
+                }
             }
             start = end
         }
