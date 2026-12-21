@@ -1,14 +1,26 @@
 import Capacitor
 @preconcurrency import CoreBluetooth
+import CoreLocation
 import Foundation
 import Security
 import UIKit
+
+/// 系统级位置唤醒：用显著位置变化唤醒后台蓝牙钥匙扫描，不依赖持续 GPS。
+private final class VehicleLocationWakeDelegate: NSObject, CLLocationManagerDelegate {
+  func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+    guard manager.authorizationStatus == .authorizedAlways else { return }
+    Task { @MainActor in IOSVehicleKeyConnection.shared.startLocationWakeIfNeeded() }
+  }
+  func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+    Task { @MainActor in IOSVehicleKeyConnection.shared.resume() }
+  }
+}
 
 @objc(VehicleBluetoothPlugin)
 final class VehicleBluetoothPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "VehicleBluetoothPlugin"
     let jsName = "VehicleBluetooth"
-    let pluginMethods: [CAPPluginMethod] = ["getSession", "enrollKey", "connectKey", "selectKeyDevice", "disconnectKey", "setLock", "getPassiveKey", "setKeyZone", "disableKey"].map {
+    let pluginMethods: [CAPPluginMethod] = ["getSession", "enrollKey", "connectKey", "selectKeyDevice", "disconnectKey", "setLock", "getPassiveKey", "setKeyZone", "disableKey", "requestLocationAccess"].map {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
 
@@ -39,6 +51,14 @@ final class VehicleBluetoothPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func getSession(_ call: CAPPluginCall) {
         DispatchQueue.main.async { self.connection.getSession(call) }
+    }
+
+    @objc func requestLocationAccess(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            let connection = IOSVehicleKeyConnection.shared
+            connection.requestLocationWake(request: true)
+            call.resolve(["granted": connection.locationAccessGranted])
+        }
     }
 
     @objc func enrollKey(_ call: CAPPluginCall) {
@@ -283,6 +303,40 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
     private var discardedPeripherals: [CBPeripheral] = []
     private var foreground: Bool { UIApplication.shared.applicationState == .active }
 
+    private let locationManager = CLLocationManager()
+    private let locationDelegate = VehicleLocationWakeDelegate()
+    private var monitoringLocation = false
+    var locationAccessGranted: Bool { locationManager.authorizationStatus == .authorizedAlways }
+
+    private func startLocationWake() {
+        guard CLLocationManager.significantLocationChangeMonitoringAvailable(), !monitoringLocation else { return }
+        locationManager.delegate = locationDelegate
+        locationManager.startMonitoringSignificantLocationChanges()
+        monitoringLocation = true
+    }
+
+    private func stopLocationWake() {
+        guard monitoringLocation else { return }
+        locationManager.stopMonitoringSignificantLocationChanges()
+        monitoringLocation = false
+    }
+
+    func startLocationWakeIfNeeded() {
+        guard let enrollment, enrollment.canReconnect, enrollment.mode.automatic else { stopLocationWake(); return }
+        guard locationManager.authorizationStatus == .authorizedAlways else { return }
+        startLocationWake()
+    }
+
+    func requestLocationWake(request: Bool) {
+        guard CLLocationManager.significantLocationChangeMonitoringAvailable() else { return }
+        locationManager.delegate = locationDelegate
+        if locationManager.authorizationStatus == .notDetermined && request {
+            locationManager.requestAlwaysAuthorization()
+        } else {
+            startLocationWakeIfNeeded()
+        }
+    }
+
     private override init() {
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(backgrounded), name: UIApplication.didEnterBackgroundNotification, object: nil)
@@ -297,6 +351,7 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
         if enrollment == nil { enrollment = VehicleKeyEnrollment.load() }
         checkAuthorization()
         guard enrollment?.canReconnect == true else { return }
+        startLocationWakeIfNeeded()
         prepareCentral()
         restoreConnection()
     }
@@ -380,6 +435,7 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
 
     @discardableResult func clearPassive() -> Bool {
         enrollment = nil
+        stopLocationWake()
         shareExpiry?.invalidate()
         shareExpiry = nil
         let removed = VehicleKeyEnrollment.remove()
@@ -828,6 +884,7 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
             link.connecting?.resolve(link.status)
             link.connecting = nil
             notify("sessionChanged", [:])
+            startLocationWakeIfNeeded()
         } else if let pending = link.pending, pending.confirmed {
             cancelTimeout()
             link.pending = nil

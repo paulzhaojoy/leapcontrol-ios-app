@@ -31,6 +31,7 @@ const driver = registerPlugin<{
   getSession(identity: Identity): Promise<VehicleSession>;
   connect(options: Identity & { feature: 'remote' }): Promise<void>;
   getPassiveKey(identity: Identity): Promise<KeyRuntime>;
+  requestLocationAccess(): Promise<{ granted: boolean }>;
   disableKey(identity: Identity): Promise<KeyRuntime>;
   setKeyZone(options: Identity & { zone: KeyZone }): Promise<KeyRuntime>;
   enrollKey(options: Identity & KeySettings & KeyTicket & { sessionId: string; modernCar: boolean }): Promise<Identity & KeyRuntime>;
@@ -145,6 +146,8 @@ export function useVehicleBluetooth() {
         }
       }
       if (!current('key')) throw new Error('蓝牙钥匙连接已取消。');
+      // iOS 上请求系统定位（始终允许），用于显著位置变化唤醒后台蓝牙钥匙感应。
+      if (ios && (mode.autoUnlock || mode.autoLock)) await driver.requestLocationAccess().catch(() => undefined);
       let ticket: KeyTicket | undefined;
       if (enroll || shared) {
         try {
