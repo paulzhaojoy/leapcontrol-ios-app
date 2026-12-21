@@ -180,13 +180,29 @@ final class VehicleKeyProtocol {
     }
 
     func authenticate(_ certificate: VehicleKeyCertificate, account: String, device: String, modernCar: Bool,
-                      mode: VehicleKeyMode? = nil, zone: VehicleKeyZone = .standard, seconds: UInt64) throws -> Data {
-        let fields = certificate.fields
+                      mode: VehicleKeyMode? = nil, zone: VehicleKeyZone = .standard, minor: Int = 9,
+                      seconds: UInt64) throws -> Data {
+        var certificateFields = Array(certificate.fields)
+        guard certificateFields.count >= 6 else { throw VehicleKeyError.invalidCertificate }
+        // 官方 1.22.66 口径：保留完整 plainText，只替换账号与设备号，不能丢掉后续字段。
+        certificateFields[1] = account[...]
+        certificateFields[2] = device[...]
         let distance = zone.distance(modernCar: modernCar)
         let calibration = modernCar ? "69;1.00;0\(distance);21" : "56;2.00;0\(distance);16"
-        let lock = mode?.autoLock == true ? 1 : 0
-        let unlock = mode?.autoUnlock == true ? 1 : 0
-        let text = Data("\(seconds);\(fields[0]);\(account);\(device);\(fields[3]);\(fields[4]);\(fields[5]);\(calibration);1;\(lock);\(unlock);0;".utf8)
+        let autoUnlock = mode?.autoUnlock == true
+        let autoLock = mode?.autoLock == true
+        var authFields = [
+            String(seconds),
+            certificateFields.map { String($0) }.joined(separator: ";"),
+            calibration,
+            minor >= 9 ? "1" : (autoUnlock ? "1" : "0"),
+            autoLock ? "1" : "0",
+        ]
+        if minor >= 9 {
+            authFields.append(autoUnlock ? "1" : "0")
+            authFields.append("1") // supportsButton，官方实车固定要求为 1。
+        }
+        let text = Data(((authFields + [""]).joined(separator: ";")).utf8)
         var plaintext = Self.littleEndian(UInt32(text.count))
         defer { plaintext.resetBytes(in: plaintext.indices) }
         plaintext.append(text)
@@ -220,7 +236,12 @@ final class VehicleKeyProtocol {
         body.append(contentsOf: modernCar ? [3, 69, 100, 0, distance, 21] : [3, 56, 200, 0, distance, 16])
         let unlock: UInt8 = mode.autoUnlock ? 1 : 0
         let lock: UInt8 = mode.autoLock ? 1 : 0
-        body.append(contentsOf: minor < 9 ? [unlock, lock] : [mode.automatic ? 1 : 0, lock, unlock, 0])
+        if minor < 9 {
+            body.append(contentsOf: [unlock, lock])
+        } else {
+            // 官方 1.9 配置：总开关固定为 1，最后一位 supportsButton 固定为 1。
+            body.append(contentsOf: [1, lock, unlock, 1])
+        }
         return body
     }
 
@@ -296,7 +317,7 @@ final class VehicleKeyProtocol {
 
 enum VehicleKeyFrame {
     case encrypted(Data)
-    case rejected
+    case rejected(code: UInt8?)
     case lockEvent(VehicleLockAction, active: Bool)
 }
 
@@ -329,7 +350,7 @@ struct VehicleKeyFrameDecoder {
             if type == 0xab {
                 frames.append(.encrypted(Data(buffer[payload..<end])))
             } else if buffer[start + 5] == 1 {
-                frames.append(.rejected)
+                frames.append(.rejected(code: buffer[payload..<end].last))
             } else if buffer[start + 5] == 2, size >= 3, let action = VehicleLockAction(rawValue: buffer[payload + 2]) {
                 frames.append(.lockEvent(action, active: buffer[payload + 1] == 1))
             }

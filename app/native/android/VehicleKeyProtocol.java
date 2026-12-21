@@ -143,27 +143,44 @@ final class VehicleKeyProtocol implements AutoCloseable {
 
     byte[] authenticate(String template, String signature, String account, String device, boolean modernCar, long seconds)
             throws GeneralSecurityException {
-        return authenticate(template, signature, account, device, modernCar, false, false, seconds);
+        return authenticate(template, signature, account, device, modernCar, false, false, 9, seconds);
     }
 
     byte[] authenticate(String template, String signature, String account, String device, boolean modernCar,
                         boolean passiveUnlock, boolean passiveLock, long seconds) throws GeneralSecurityException {
-        return authenticate(template, signature, account, device, modernCar, passiveUnlock, passiveLock, Zone.DEFAULT, seconds);
+        return authenticate(template, signature, account, device, modernCar, passiveUnlock, passiveLock, 9, seconds);
+    }
+
+    byte[] authenticate(String template, String signature, String account, String device, boolean modernCar,
+                        boolean passiveUnlock, boolean passiveLock, int minor, long seconds) throws GeneralSecurityException {
+        return authenticate(template, signature, account, device, modernCar, passiveUnlock, passiveLock, Zone.DEFAULT, minor, seconds);
     }
 
     byte[] authenticate(String template, String signature, String account, String device, boolean modernCar,
                         boolean passiveUnlock, boolean passiveLock, Zone zone, long seconds) throws GeneralSecurityException {
+        return authenticate(template, signature, account, device, modernCar, passiveUnlock, passiveLock, zone, 9, seconds);
+    }
+
+    byte[] authenticate(String template, String signature, String account, String device, boolean modernCar,
+                        boolean passiveUnlock, boolean passiveLock, Zone zone, int minor, long seconds) throws GeneralSecurityException {
         if (template.length() > 4096 || signature.length() > 4096) throw new GeneralSecurityException("Certificate too large");
         String[] fields = template.split(";", -1);
         if (fields.length < 6 || account.contains(";") || device.contains(";")) {
             throw new GeneralSecurityException("Invalid certificate identity");
         }
+        // 官方 1.22.66 口径：保留完整 plainText，只替换账号与设备号。
+        fields[1] = account;
+        fields[2] = device;
         String calibration = (modernCar ? "69;1.00;0" : "56;2.00;0")
             + zone.distance(modernCar) + (modernCar ? ";21" : ";16");
-        String text = seconds + ";" + fields[0] + ";" + account + ";" + device + ";"
-            + fields[3] + ";" + fields[4] + ";" + fields[5] + ";" + calibration
-            + ";1;" + flag(passiveLock) + ";" + flag(passiveUnlock) + ";0;";
-        byte[] body = text.getBytes(StandardCharsets.UTF_8);
+        StringBuilder text = new StringBuilder().append(seconds).append(';').append(String.join(";", fields))
+            .append(';').append(calibration).append(';');
+        if (minor >= 9) {
+            text.append('1').append(';').append(flag(passiveLock)).append(';').append(flag(passiveUnlock)).append(";1;");
+        } else {
+            text.append(flag(passiveUnlock)).append(';').append(flag(passiveLock)).append(';');
+        }
+        byte[] body = text.toString().getBytes(StandardCharsets.UTF_8);
         byte[] proof = Base64.decode(signature, Base64.DEFAULT);
         if (proof.length == 0) throw new GeneralSecurityException("Missing certificate proof");
         byte[] plain = buffer(4 + body.length + proof.length).putInt(body.length).put(body).put(proof).array();
@@ -200,7 +217,7 @@ final class VehicleKeyProtocol implements AutoCloseable {
         body.put((byte) (modernCar ? 69 : 56)).putShort((short) (modernCar ? 100 : 200))
             .put((byte) zone.distance(modernCar)).put((byte) (modernCar ? 21 : 16));
         if (minor < 9) body.put(flag(unlock)).put(flag(lock));
-        else body.put(flag(unlock || lock)).put(flag(lock)).put(flag(unlock)).put((byte) 0);
+        else body.put((byte) 1).put(flag(lock)).put(flag(unlock)).put((byte) 1);
         return body.array();
     }
 

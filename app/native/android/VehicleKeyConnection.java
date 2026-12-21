@@ -527,7 +527,8 @@ final class VehicleKeyConnection {
                 if (active != this) return;
                 try {
                     byte[] packet = protocol.authenticate(key.template(), key.proof(), account, device, key.modernCar(),
-                        restoring && key.autoUnlock(), restoring && key.autoLock(), configured.zone(), System.currentTimeMillis() / 1000);
+                        restoring && key.autoUnlock(), restoring && key.autoLock(), configured.zone(), key.minor(),
+                        System.currentTimeMillis() / 1000);
                     authStarted = true;
                     after(12_000, () -> close("车端未确认蓝牙钥匙认证。"));
                     write(packet);

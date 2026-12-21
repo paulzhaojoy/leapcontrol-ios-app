@@ -693,7 +693,7 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
         do {
             let frame = try link.crypto.authenticate(certificate, account: link.identity.account, device: link.identity.device,
                 modernCar: link.modernCar, mode: link.restoring && link.discovery == nil ? link.mode : nil,
-                zone: enrollment?.preferredZone ?? link.zone, seconds: seconds)
+                zone: enrollment?.preferredZone ?? link.zone, minor: link.minor, seconds: seconds)
             link.phase = .authenticating
             after(12, "车端未确认蓝牙钥匙认证。")
             beginWrite(frame, link: link)
@@ -770,19 +770,32 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
                 link.pending?.confirmed = true
                 completeIfReady(link)
             } else { notify("lockStateChanged", link.readback) }
-        case .rejected:
+        case .rejected(let code):
+            let detail = Self.rejectionDetail(code)
             if let pending = link.pending {
-                pending.call.reject("车辆拒绝了蓝牙指令。")
+                pending.call.reject("车辆拒绝了蓝牙指令\(detail)。")
                 link.pending = nil
-                close("车辆拒绝了蓝牙指令。")
+                close("车辆拒绝了蓝牙指令\(detail)。")
             } else if link.phase == .authenticating {
                 if link.restoring && link.discovery != nil { close("车辆未确认首次连接，请手动选择本车蓝牙。", retry: false) }
                 else if link.restoring { _ = clearPassive() }
-                else { close("车辆拒绝了蓝牙钥匙认证。") }
+                else { close("车辆拒绝了蓝牙钥匙认证\(detail)。") }
             } else if link.phase == .configuring {
                 rejectConfiguration()
             }
         }
+    }
+
+    private static func rejectionDetail(_ code: UInt8?) -> String {
+        guard let code else { return "" }
+        let descriptions = [
+            "认证通过", "时间戳校验不通过", "验签不通过", "Token已失效", "Token验证不通过",
+            "超时5秒未收到App数据", "命令码无效", "Token生成失败", "数据包格式异常",
+            "参数解析错误", "参数无效", "数据解密失败", "ECDH密钥协商失败", "AES密钥生成失败",
+            "数据包类型解析错误", "明文长度异常", "协议版本号低于1.7", "加密芯片无应答", "加密芯片应答错误",
+        ]
+        let text = Int(code) < descriptions.count ? descriptions[Int(code)] : "未知错误码"
+        return "（resultCode=\(code)：\(text)）"
     }
 
     private func rejectConfiguration() {
