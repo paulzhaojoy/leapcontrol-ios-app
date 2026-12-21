@@ -14,6 +14,7 @@
  * 配置存 localStorage：modelscope-config-v1 = { baseUrl, secret }
  * baseUrl 即魔搭 .ms.show 域名，secret 即创空间密文变量 API_SECRET。
  */
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import type { Charge, Trip } from './ha/measurements';
 import type { Point } from './ha/measurements';
 import { readSetting, saveSetting } from './localDatabase.ts';
@@ -82,6 +83,19 @@ function headers(config: ModelScopeConfig): Record<string, string> {
 }
 
 async function request(method: string, url: string, config: ModelScopeConfig, timeoutMs = 12000) {
+  // 魔搭网关的 CORS 白名单不含 X-Tracker-Secret，WebView fetch 带该头会被预检拦截
+  // （TypeError: Failed to fetch）。原生平台走 CapacitorHttp 原生网络层，不受 CORS 限制。
+  if (Capacitor.isNativePlatform()) {
+    const res = await CapacitorHttp.request({
+      url, method, headers: headers(config),
+      connectTimeout: timeoutMs, readTimeout: timeoutMs,
+      responseType: 'text',
+    });
+    let data: unknown = null;
+    const text = typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? null);
+    try { data = text && text !== 'null' ? JSON.parse(text) : null; } catch { data = text; }
+    return { status: res.status, data };
+  }
   const res = await fetch(url, {
     method,
     headers: headers(config),
