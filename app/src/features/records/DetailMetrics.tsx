@@ -70,13 +70,14 @@ export function MoreTripMetrics({ trip, samples, footer }: { trip: Trip; samples
       { label: '起点电量', icon: 'battery', reading: value(trip.socStart, 1), unit: '%' },
     ]);
   }
-  return <ExpandableMetrics blocks={groups.map((items, i) => <DetailMetrics key={i} items={items} />)} footer={footer} />;
+  return <ExpandableMetrics blocks={groups.map((items, i) => <DetailMetrics key={i} items={items} />)} footer={footer} defaultOpen />;
 }
 
-export function ExpandableMetrics({ blocks, footer }: { blocks: ReactNode[]; footer?: ReactNode }) {
+export function ExpandableMetrics({ blocks, footer, defaultOpen = false }: { blocks: ReactNode[]; footer?: ReactNode; defaultOpen?: boolean }) {
   const saved = useSavedPageView();
   const count = blocks.length;
-  const [rows, setRows] = useState(saved?.folds['more-metrics'] ? Math.min(count, saved.levels?.['more-metrics'] ?? count) : 0);
+  // 补充的云端字段默认展开，避免用户误以为没有；仍尊重用户手动收起/展开的记忆。
+  const [rows, setRows] = useState(saved?.folds['more-metrics'] ? Math.min(count, saved.levels?.['more-metrics'] ?? count) : (defaultOpen ? count : 0));
   const id = useId();
   const content = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);

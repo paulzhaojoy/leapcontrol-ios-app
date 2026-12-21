@@ -706,7 +706,7 @@ function ChargeDetailContent({ charge, loading = false }: { charge?: Charge; loa
           { icon: 'battery', label: charge?.active ? '当前电量' : '结束电量', reading: value(charge?.socEnd, 1), unit: '%' },
           { icon: 'plug', label: '充电类型', reading: charge ? types[charge.type].replace(' · ', '') : '—' },
         ]} />
-        <ExpandableMetrics blocks={[breakdown]} footer={charge && (charge.active || charge.partial) &&
+        <ExpandableMetrics blocks={[breakdown]} defaultOpen footer={charge && (charge.active || charge.partial) &&
           <div className="detail-source">{charge.active ? '充电中' : '存在缺口'}</div>} />
       </div>
     </RecordFaces>
