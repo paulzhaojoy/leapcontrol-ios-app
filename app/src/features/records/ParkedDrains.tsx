@@ -1,18 +1,10 @@
 import { useMemo } from 'react';
 import type { ParkedDrain } from '../../data/modelsource';
+import { periodStart, periodTitles } from '../../data/recordPeriod';
 import { AppBar, Hint, value } from '../../ui/components';
 import { Icon } from '../../ui/Icon';
 import { useModelContext } from '../context';
 import { MotionValue } from './MotionValue';
-
-/** 本地周一 00:00（与 App 的“本周”口径一致）。 */
-function weekStart(now = Date.now()): number {
-  const d = new Date(now);
-  d.setHours(0, 0, 0, 0);
-  const day = d.getDay() || 7; // 周日=7
-  d.setDate(d.getDate() - day + 1);
-  return d.getTime();
-}
 
 const clock = (ts: number) => new Date(ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
 const monthDay = (ts: number) => {
@@ -25,12 +17,12 @@ function dailyRate(row: ParkedDrain): number | null {
   return row.durationHours > 0 ? row.socDropPct / row.durationHours * 24 : null;
 }
 
-function WeeklySummary({ rows, price }: { rows: ParkedDrain[]; price: number | null }) {
+function WeeklySummary({ rows, price, periodLabel }: { rows: ParkedDrain[]; price: number | null; periodLabel: string }) {
   const totalKwh = rows.reduce((s, r) => s + r.energyKwh, 0);
   const rates = rows.map(dailyRate).filter((v): v is number => v != null);
   const avgRate = rates.length ? rates.reduce((a, b) => a + b, 0) / rates.length : null;
   const synced = rows.length > 0;
-  return <section className="parked-summary" aria-label="本周驻车掉电汇总">
+  return <section className="parked-summary" aria-label={`${periodLabel}驻车掉电汇总`}>
     <div className="parked-summary-head">
       <b>驻车待机能耗总览</b>
       <span className={'parked-sync' + (synced ? ' synced' : '')}><i aria-hidden="true" />{synced ? '已同步' : '暂无数据'}</span>
@@ -71,21 +63,26 @@ const socText = (soc: number | null) => soc == null ? '—' : `${value(soc, 1)}%
 export function ParkedDrainsContent() {
   const m = useModelContext();
   const drains = m.modelscope.parkedDrains;
-  const from = weekStart();
-  const weekRows = useMemo(() => drains.filter(r => r.endedAt >= from), [drains, from]);
-  // 汇总按本周口径；下方记录展示最近所有驻车归档（与截图一致，跨周也可见）。
-  const allRows = useMemo(() => drains.slice().sort((a, b) => b.startedAt - a.startedAt), [drains]);
+  const period = m.recordPeriod;
+  const from = periodStart(period);
+  // 与行程/充电共用顶部时间范围：最近一次只看最新一段，其余按周一起点过滤。
+  const rows = useMemo(() => {
+    const sorted = drains.filter(r => r.endedAt >= from).sort((a, b) => b.startedAt - a.startedAt);
+    return period === 'recent' ? sorted.slice(0, 1) : sorted;
+  }, [drains, from, period]);
   // 均价取交流峰谷均值，仅用于“≈¥”估算展示。
   const price = useMemo(() => {
     const ac = m.tariff?.ac;
     return ac ? (Number(ac.peak) + Number(ac.valley)) / 2 : null;
   }, [m.tariff]);
+  const periodLabel = periodTitles[period];
   return <>
     {!m.modelscope.status.configured && <Hint>先在「记录设置 → 魔搭云端采集」里填服务地址和密码，即可查看驻车掉电记录。</Hint>}
     {m.modelscope.status.configured && !drains.length && <Hint>云端暂无驻车掉电记录。车辆长时间锁车静置、且电量下降后会自动归档。</Hint>}
-    {weekRows.length > 0 && <WeeklySummary rows={weekRows} price={price} />}
-    {allRows.length > 0 && <h2 className="parked-list-title">驻车记录</h2>}
-    {allRows.map(row => <DrainCard key={row.id} row={row} price={price} />)}
+    {m.modelscope.status.configured && drains.length > 0 && !rows.length && <Hint>该时段暂无驻车记录。</Hint>}
+    {rows.length > 0 && <WeeklySummary rows={rows} price={price} periodLabel={periodLabel} />}
+    {rows.length > 0 && <h2 className="parked-list-title">驻车记录</h2>}
+    {rows.map(row => <DrainCard key={row.id} row={row} price={price} />)}
   </>;
 }
 

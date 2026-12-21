@@ -260,7 +260,7 @@ export function RecordsPage({ tab, active, view, changeView, readings }: {
       {permitted && <>
         <button type="button" className="appbar-action icon-action" aria-label="刷新记录" disabled={refreshing} aria-busy={refreshing}
           onClick={() => void refresh()}><Icon name="refresh" size={21} /></button>
-        {tab !== 2 && <RecordRange kind={label} period={period} select={m.setRecordPeriod} />}
+        <RecordRange kind={tab === 2 ? '驻车' : label} period={period} select={m.setRecordPeriod} />
       </>}
       <ChildPageLink className="appbar-action icon-action" to="/records-source" aria-label="记录设置" title="记录设置"><Icon name="gear" size={21} /></ChildPageLink>
     </div>} />
