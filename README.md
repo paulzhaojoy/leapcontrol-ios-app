@@ -1,64 +1,104 @@
-基于下面项目的二创
+# 零控改造说明
 
-# LeapMore
+本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，把**行程记录、充电记录**改为双向同步到自建的腾讯云 CloudBase，并重新打包为 iOS ipa。上游原版说明见 [README.md](README.md)。
 
-<img src="icons/brand/leaplink-icon-simple.png" alt="LeapMore 应用图标" width="72">
+## 改了什么
 
-**开源免费 · 面向中国大陆零跑车主的第三方车辆助手**
+1. **自有云双向同步**（`app/src/data/selfhost.ts`）
+   - 对齐零控 0.1.34 ipa 的同步协议：`GET /api/records?vin=` 拉取、`POST /api/trips` / `POST /api/charges` 上传、设备心跳。
+   - Bearer token 鉴权；默认服务器地址与令牌写在文件顶部常量，可用 localStorage 的 `selfhost-config-v2` 覆盖 `{ baseUrl, token }`，无需重新打包。
+   - 上传字段与零控一致：行程含 `route` 轨迹点、`speeds`/`socSamples`/`batteryTemperatures`/`powerTimeline` 等序列；充电含 `type`/`kwh`/`socStart`/`socEnd`/`cost` 及曲线。
+2. **接入主数据流**（`app/src/features/context.tsx`）
+   - 启动时拉取云端记录，用 `combineTrips`/`combineCharges` 与本地、HA 记录合并去重。
+   - 本地记录增减时把合并后的记录推回云端；演示数据不上传。
+   - 单测 `app/tests/selfhost.test.ts`（6 项）覆盖序列化/反序列化、配置覆盖与同步状态默认值。
+   - 设置页可见入口「腾讯云同步」：显示自动同步开关、上次同步时间、云端记录条数，支持「立即同步」手动重传，失败时显示原因。状态持久化在 `localStorage` 的 `selfhost-status-v2`。
+3. **标识与品牌**：bundle id / App Group / URL scheme 由 `com.leapmore.app` 改为 `com.leapcontrol.app`，显示名改为「零控」，用户可见文案同步替换。内部文件名、上游仓库地址、release 文件名保持原样以兼容更新检查与构建脚本。
 
-用手机看车况、远程控车、记录行程和充电，也可以把同一辆车的 Home Assistant（HA）历史记录同步到手机。LeapMore 可以免费下载和使用，项目代码按 [GNU GPL v3.0](LICENSE)（GPL-3.0-only）发布。
+## 云端接口（已部署）
 
-## 下载与安装
+- 环境：`fantastic-roadrunner-d6a79991458`（上海，PG 模式）
+- 网关：`https://fantastic-roadrunner-d6a79991458-1257782065.ap-shanghai.app.tcloudbase.com/api`
+- 云函数：`leapcontrol`（`leapcontrol/cloudbase/functions/leapcontrol/`）
 
-各平台的安装包和版本说明可在[最新发布页](https://github.com/MiRaToo/LeapMore/releases/latest)查看。
+| 方法 | 路径 | 说明 | 鉴权 |
+| --- | --- | --- | --- |
+| GET | `/api/records?vin=` | 拉取该车 vin 的全部行程+充电 | Bearer ADMIN_TOKEN |
+| POST | `/api/trips` | 上传一条行程（body 含 `vin`、`id`） | Bearer ADMIN_TOKEN |
+| POST | `/api/charges` | 上传一条充电 | Bearer ADMIN_TOKEN |
+| POST | `/api/admin/records/delete` | 清理某 vin 的自有云记录（`{vin}`） | Bearer ADMIN_TOKEN |
+| GET | `/api/admin/ensure-collections` | 确保基础集合存在 | Bearer ADMIN_TOKEN |
+| GET | `/api/health` | 健康检查（公开） | 无 |
 
-| 系统 | 安装方式 |
-| --- | --- |
-| Android | 下载 APK，可覆盖安装之前的正式版。 |
-| 鸿蒙 | 下载 HAP。文件名带有 unsigned 的安装包需要自行签名后安装。 |
-| iOS / iPadOS | 同一个 IPA 包含主应用和桌面小组件。使用 SideStore 时选择「Keep App Extensions」，安装后打开 App 同步一次车况，再到桌面添加卡片。使用 LiveContainer 可以运行主应用，容器内的小组件无法添加到系统桌面。 |
+**存储隔离**：PG 体验版无法在运行时新建集合，因此自有云记录复用已有的 `trips`/`charges` 集合，用 `__selfhost: true` 标记与 `sh|{vin}|{id}` 的 doc id 前缀，和云端自动采集数据逻辑隔离。按 `vin|id` 幂等（重复上传覆盖同一条），读取时按 `__selfhost` + `vin` 过滤。
 
-打开 App 或从后台返回时会自动检查更新。在「我的 → 关于 LeapMore」可关闭提醒、手动检查或直接下载安装包。GitHub、GitCode 和夸克网盘入口始终可见。GitCode 与网盘更新可能稍晚，下载时请核对版本号。[GitCode 发布页](https://gitcode.com/MiraRato/LeapMore/releases) · [夸克网盘备用下载](https://pan.quark.cn/s/9e6168a73f21) · [LeapMore 官网](https://leapmore.mirato66.cloud/) · [源码构建指南](app/README.md)
+## 打包 ipa
 
-## 界面与功能
+本机是 Windows，没有 Xcode，打包走 GitHub Actions 的 macOS runner：
 
-[![LeapMore 车况首页、行程卡片、行程详情、充电费用和能耗统计](docs/screenshots/overview.png)](docs/screenshots/overview.png)
+```bash
+# 1) 前端检查
+cd app && pnpm typecheck && pnpm test && pnpm build
 
-截图来自新版应用的 Android 布局，使用演示账号和示意地图。
+# 2) 通过 REST API 推送源码、触发 .github/workflows/ios-ipa.yml、下载 ipa
+#    需 classic PAT（repo + workflow），只从环境变量读取
+GH_TOKEN=<PAT> node scripts/publish-ios.mjs
+# 断点续跑：RUN_ID=<id> GH_TOKEN=<PAT> node scripts/publish-ios.mjs --watch
+```
 
-- 在**车况与远控**中查看续航、胎压和车辆状态。驻车时可按车型和账号权限操作门锁、车窗、后备箱和空调，支持操作密码或系统生物识别。[车况首页](docs/screenshots/vehicle.png) · [车辆控制](docs/screenshots/controls.png) · [空调与加热](docs/screenshots/climate.png)
-- **行程与充电**支持左右滑动切换。「最近一次」直接显示进行中或最近一次记录的地图和详情，历史记录可按周、月或全部查看。有采样时，可以分别查看车速或充电功率、电量和电池最低温曲线。在行程列表左滑或打开详情，可把轨迹导出为 CSV 或带地图和图表的 PNG 长图。分享前请留意起终点等位置隐私。每笔充电都可修改电费和电价，也可恢复自动估算。[行程卡片](docs/screenshots/trip-cards.png) · [行程详情](docs/screenshots/trips.png) · [充电记录](docs/screenshots/charges.png)
-- **能耗统计**可查看本周、本月行驶里程，以及累计天数、里程和能耗。可按需添加、移除或拖动卡片。手机与 HA 记录支持合并和导出 CSV。[能耗统计](docs/screenshots/statistics.png) · [记录与数据源](docs/screenshots/data-sources.png)
-- **蓝牙钥匙**支持 Android 和 iOS。车辆与账号获得授权后，可先在手机开通并保存钥匙，靠近车辆时再尝试自动识别和连接。共享账号需要车辆授予对应权限。具体可用功能取决于车型、车辆广播和系统蓝牙权限。
-- **自定义车衣**为车头、车尾、左右侧和车顶各提供 4 个独立槽位，可叠放图片或内置图案、设置渐变两端颜色，并按车辆保存预设。
-- **桌面小组件**在 Android、iOS 和鸿蒙提供小、中、大三种布局。中、大卡片右上角使用 LeapMore 的 L+ 标识。在「我的 → 桌面卡片与快捷方式」（iOS 为「桌面卡片与控制中心」）可查看各尺寸，并按车辆开启小组件免密码控车。验证一次操作密码后，即可在已解锁的设备上点按卡片发送指令。iOS / iPadOS 的桌面直控从 17 起可用。[小组件预览](docs/screenshots/widgets.png)
-- **系统快捷方式**支持 iOS 快捷指令与控制中心、Android 快捷设置磁贴。在同一页可为每辆车单独开启「快捷方式免密码控车」。首次开启需验证操作密码，之后确认操作即可发送。
-- **侧滑返回**：有返回按钮的二级页面可从内容区向右滑动，iOS / iPadOS 也可从屏幕左缘起手，返回目标与按钮一致。有匹配快照时，拖动会露出返回页预览；没有快照时，只拖动当前页，松手后返回。弹层打开时不退页，地图、图表、车模和滑块保留原有手势；显示底部导航的一级标签页不退页。
-- **一级页面横滑切换**：在内容区左右拖动，页面跟手移动；松手续滑或回弹。顺序为「车辆 → 行程 → 充电 → 统计 → 我的」，到两端停止。行程和充电共用底部的「记录」入口，首次在这两页之间横滑也会跟手露出目标页。Android 默认使用轻量底栏，可在「我的 → 应用外观 → 底部导航」切换为液态玻璃。iPhone 和 iPad 统一使用系统原生标签栏，外观跟随系统版本和辅助功能设置。
-- **弹层下滑**：可关闭的底部弹层支持从拖动条下拉，内容已在顶部时也能从弹层内下拉。滚动列表和输入控件保留原操作；下拉只取消或关闭弹层，不会执行确认操作。
+- workflow 用 `macos-15-intel` / `macos-14` / `macos-15` 三个镜像并行抢队列（`fail-fast: false`），任一出包即可下载。
+- `scripts/package-ios.sh` 会构建主 App + `LeapWidget` 小组件，输出 `零控-v<version>-ios.ipa` 到 `app/ios/build/`。
+- 产物为**未签名包**，用 AltStore / Sideloadly / 爱思助手选自己的 Apple ID 重签后安装；使用 SideStore 时勾选「Keep App Extensions」以保留桌面小组件。
 
-## 开始使用
+## 验证状态
 
-1. 打开 App 后使用你自己的零跑账号登录并选车。首次选车时，可以选择车型的电池容量预设，或在「我的 → 车辆管理」中稍后填写。也可以先使用演示账号体验界面。
-2. 行程和充电采样默认关闭。在「记录 → 记录设置」选择「手机记录」或「手机记录 + HA 同步」，支持后台采样的手机会随即开始记录。选择「HA 同步」可读取已连接的 HA 行程。切换数据源或关闭采样后，仍可查看本车已保存的手机和 HA 历史，重叠里程只计一次。
-3. 如需连接 HA，在记录设置中进入「HA 同步设置」，填写自己的服务器地址并授权。只想查看 HA 历史时，也可直接从登录页连接。[LeapToHA 集成](https://github.com/MiRaToo/ha-leapmotor-cn)提供所需的车辆记录。
-4. iOS 默认使用 Apple 地图，也可切换至高德。在「我的 → 高德地图 Key」可配置个人 Web 服务 Key，Android 保存后自动使用高德高清底图。静态地图和带地图的长图导出可能消耗个人 Key 额度。
+- `pnpm typecheck` 通过、`pnpm build` 成功（主 JS ~1.15 MB）。
+- 全量测试 170 项中 167 通过（含新增魔搭映射 4 项）；剩余 3 个鸿蒙 release 测试因 Windows 缺 `unzip`/`openssl` 失败，与本次改动无关。（另修正了一处遗留断言：诊断报告标题已随品牌改为「零控」。）
+- 云端接口端到端验证通过：上传→拉取字段完整、重复上传幂等、不同 vin 隔离、测试数据已清理。
+- 新入口文案与同步状态键已确认编译进 IPA 的 JS bundle。
 
-手机采样可能受到车辆上报、网络和后台限制影响。耗电量与电费包含按 SOC、容量及电价计算的估算，实际金额以充电账单为准。
+## iOS 构建修复（iOS 26 API 兼容）
 
-## 隐私与反馈
+上游 LeapMore 原生 Swift 里有一组 iOS 26 专属功能（后台连续采集 `BGContinuedProcessingTask`、开始/结束记录快捷指令 `IntentModes`、屏幕方向锁 `prefersInterfaceOrientationLocked`），只有 Xcode 26（iOS 26 SDK）才有这些符号；而 workflow 用的是 Xcode 16.4（iOS 18.5 SDK），首次构建在 `pnpm package:ios` 报 `cannot find type 'BGContinuedProcessingTask'` 等 4 类错误。
 
-系统版本将会话凭据放在设备的安全存储中，历史记录保存在本机。零跑车况、HA 同步和地址查询会访问相应服务。显示或导出地图时，应用会向地图服务请求对应区域的底图，轨迹和图表在本机合成。在「我的 → 实验功能」为当前账号开启自动签到后，App 会通过零跑官方页面检查并办理当日签到。反馈问题前，请移除手机号、车架号、精确位置、令牌和操作密码。
+处理：用 `#if compiler(>=6.2)` 条件编译守卫把这段 iOS 26 功能组排除（Xcode 26 = Swift 6.2，届时自动恢复），涉及 `LeapPlugins.swift`、`TripRecorder.swift`、`LeapTripPlugin.swift`、`RecordingShortcuts.swift`、`VehicleShortcuts.swift` 及 `ios-project.rb` 注入的 AppDelegate 代码。这些功能在 iOS 17/18 本就不可用；本改造的行程/充电同步走 JS 层 selfhost，不受影响。前端 `iosTrip.ts` 已用 `isPluginAvailable('LeapTrip')` 做优雅降级。
 
-遇到网络或车况异常，可从登录页或「我的 → 故障诊断与导出」检测连接。登录并选车后，还可以检查车辆列表、车况和 3D 车模，查看动力类型与续航的判定依据。诊断支持导出 TXT 和 CSV，分享前可先查看文件内容。
+## 设置里的「腾讯云同步」入口
 
-LeapMore 与零跑汽车无隶属关系。遇到问题可在 [GitHub Issues](https://github.com/MiRaToo/LeapMore/issues) 提交版本号、设备系统和复现步骤。
+路径：**行程 → 记录与数据源 → 数据管理 → 腾讯云同步**。
 
-## 赞赏
+- **自动同步开关**：默认开启；关闭后不再自动拉取/上传，仍可手动同步一次。
+- **上次同步**时间与**云端记录**条数（行程 / 充电）。
+- **立即同步**：手动拉取云端记录并合并显示，同时把本地记录推回云端；不受自动同步开关限制。
+- 同步失败时显示原因（如「拉取云端记录失败」「N 条记录上传失败」）。
+- 状态保存在 `localStorage` 的 `selfhost-status-v2`（`enabled`/`lastSyncAt`/`tripCount`/`chargeCount`/`lastError`），由 `selfhost.ts` 读写、`context.tsx` 接入主数据流。
 
-如果 LeapMore 对你有帮助，欢迎自愿支持项目维护。下载、使用及全部功能均免费。
+## 魔搭云端采集数据源（24 小时后台采集，手机关机也照录）
 
-- 爱发电：[支持 LeapMore](https://afdian.com/a/mirato)
-- 微信：扫一扫下方赞赏码。
+参考 `lpauto-release` 项目的 `lp-tracker-ms`，新增**魔搭创空间（ModelScope）**作为第二种数据源。与腾讯云 selfhost 的区别：
 
-<img src="docs/wechat-reward.png" alt="LeapMore 微信赞赏码" width="220">
+| | 腾讯云 selfhost | 魔搭云端采集 |
+| --- | --- | --- |
+| 采集端 | 手机 / HA 采集后上传 | 云端服务 24h 轮询零跑只读接口 |
+| 手机关机 | 不采集 | **照常采集** |
+| 数据方向 | 双向（拉取+上传） | 只读拉取 |
+| 免费政策 | 体验版 6 个月一续（活动至 2026-12-30） | 免费 CPU 档长期免费，仅需一次性实名 |
+
+实现：
+- `app/src/data/modelsource.ts`：魔搭协议客户端，鉴权头 `X-Tracker-Secret`（非 Bearer），`GET /api/trips`、`GET /api/charge-ledger`、`GET /api/tracks`、`POST /api/trips/stop`；字段映射成零控 `Trip`/`Charge`（魔搭 `start_time_ms`/`distance_km`/`energy_kwh`/`start_soc` 等）；active 行程的 `end_time_ms` 只是最后采样时刻，映射为 `endedAt: null`，App 才会显示为进行中；轨迹点逐段拉取并按 8 并发，失败降级为起终点两点。配置存 `localStorage` 的 `modelscope-config-v1`（`baseUrl` 魔搭 `.ms.show` 域名 / `secret` 即 API_SECRET）。
+- `context.tsx`：`recordSource`（`local`/`modelscope`）来源切换，魔搭记录独立存储、不与腾讯云/本地合并；`findTrip`/`findCharge` 兼容 `ms-`/`msc-` 前缀 id 以便详情页查看；新增 `modelscope.stopCurrentTrip()`，结束云端当前行程后自动重新拉取。
+- 行程/充电列表页顶部加**来源切换**（本机/腾讯云 ↔ 魔搭云端），魔搭来源可手动刷新、显示错误。设置页「数据管理」加「魔搭云端采集」入口，可填服务地址+密码并测试连通，再点「同步凭据」把本机已登录零跑会话推送到魔搭（单一按钮，不需要二次确认弹窗）。
+- **手动结束行程**：行程页与行程详情页都有「结束行程」按钮，带确认弹窗；解决地库无信号时车机状态冻结、行程一直记录的问题。云端同步登记冻结保护，下一段行程须有里程/GPS 位移或驻车挡→行驶挡切换才开新单。
+- **腾讯云功能全部移除**：删除 `src/data/selfhost.ts` 与对应测试；`context.tsx` 不再拉取/合并/上传腾讯云记录，也不再暴露 `selfhost` 与 `recordSource`；行程/充电页去掉「本机/腾讯云 ↔ 魔搭云端」来源切换，默认且仅显示魔搭记录；「记录与数据源」页去掉「选择数据源」模块与「腾讯云同步」入口，标题改为「记录设置」。App 内不再出现任何腾讯云配置或同步按钮。
+
+服务端部署（用户自行操作，涉及账号与隐私）：见 `leapcontrol/魔搭部署/魔搭云端采集部署步骤.md` 和 `lp-tracker-ms.zip`（12 个部署文件，从上游官方仓库原样打包）。魔搭免费 CPU 实例空闲会休眠，需配免费 UptimeRobot 每 5 分钟访问 `/health` 保活；零跑凭据用「同步凭据」推给云端，建议用家庭共享副账号避免与手机主账号互踢。
+
+## 本次出包（已验证）
+
+- 最终产物：`leapcontrol/零控-v0.1.13-ios.ipa`（6.6 MB，未签名，SHA256 `dc036c34f40778a526b37288d712611f5bcded8d88bc503560407ea6ccdb27cd`），含魔搭「同步凭据」「结束行程」按钮，且已移除全部腾讯云入口。
+- 由 GitHub Actions `iOS IPA` workflow run `50749861697`（`macos-15-intel`）构建；源码 commit `42172ca`，tag `v0.1.13-msonly`。
+- IPA 结构校验：bundle id `com.leapcontrol.app`、显示名「零控」、版本 `0.1.13`、`MinimumOSVersion = 15.0`（兼容 iOS 17）、含 App 扩展与 `_CodeSignature`。
+- 已确认 JS bundle 内嵌 `/api/trips/stop` 与「结束行程」文案；不再包含 `selfhost-config-v2`、「腾讯云同步」「本机 / 腾讯云」等旧字符串。魔搭地址与管理密码仍需在 App 内手动填写，未写入公开仓库。
+- **CORS 修复**：魔搭网关的 CORS 白名单不含 `X-Tracker-Secret`，WebView 的 `fetch` 带该头会被预检拦截（`TypeError: Failed to fetch`，App 显示「无法连接」）。`modelsource.ts` 的 `request()` 改为原生平台走 `CapacitorHttp.request()`（原生网络层无 CORS 限制），Web 仍用 `fetch`。已用真实浏览器复现确认修复有效。
+- 验证：`pnpm typecheck` 通过；`tests/modelsource.test.ts` 6/6 通过（字段映射/降级/active 行程/快慢充/默认状态/凭据载荷）；全量 166 项中 163 通过，剩余 3 个鸿蒙 release 测试因 Windows 缺 `unzip`/`openssl` 失败，与改动无关。服务端 Python 文件 `py_compile` 通过，手动结束与冻结保护逻辑已用桩测试验证（冻结旧值不开单、真实位移后开新单）。
+- 安装：用 AltStore / Sideloadly / 爱思助手选自己的 Apple ID 重签侧载；SideStore 勾选「Keep App Extensions」保留桌面小组件。
