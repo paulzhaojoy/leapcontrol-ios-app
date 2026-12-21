@@ -123,9 +123,11 @@ struct LeapMoreShortcuts: AppShortcutsProvider {
         AppShortcut(intent: StopClimateShortcut(), phrases: ["用\(.applicationName)关闭空调"], shortTitle: "关闭空调", systemImageName: "power")
         AppShortcut(intent: LockVehicleShortcut(), phrases: ["用\(.applicationName)锁车"], shortTitle: "锁车", systemImageName: "lock")
         AppShortcut(intent: FindVehicleShortcut(), phrases: ["用\(.applicationName)鸣笛寻车"], shortTitle: "鸣笛寻车", systemImageName: "speaker.wave.2")
+        #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             AppShortcut(intent: StartRecordingShortcut(), phrases: ["用\(.applicationName)开始记录行程和充电"], shortTitle: "开始记录", systemImageName: "record.circle")
             AppShortcut(intent: StopRecordingShortcut(), phrases: ["用\(.applicationName)结束记录行程和充电"], shortTitle: "结束记录", systemImageName: "stop.circle")
         }
+        #endif
     }
 }

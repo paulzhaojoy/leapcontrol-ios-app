@@ -2,6 +2,8 @@ import BackgroundTasks
 import Foundation
 import JavaScriptCore
 
+#if compiler(>=6.2)
+
 private struct RecordingProblem: LocalizedError {
     let message: String
     init(_ message: String) { self.message = message }
@@ -199,3 +201,5 @@ final class TripRecorder {
     func ack(_ car: TripBinding, cursor: Int) throws { try database().ack(car.key, cursor: cursor) }
     func clear(_ car: TripBinding) throws { try stop(scope: car.key); try database().clear(car.key) }
 }
+
+#endif

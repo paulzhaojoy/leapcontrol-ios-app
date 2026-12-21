@@ -52,7 +52,8 @@ source = File.read(app_delegate)
 unless source.include?('TripRecorder.shared.register()')
   pattern = /(func application\(_ application: UIApplication, didFinishLaunchingWithOptions [^\n]+\{)/
   raise '找不到 App 启动入口' unless source.match?(pattern)
-  File.write(app_delegate, source.sub(pattern) { |signature| signature + "\n        if #available(iOS 26.0, *) { TripRecorder.shared.register() }" })
+  injection = "\n        #if compiler(>=6.2)\n        if #available(iOS 26.0, *) { TripRecorder.shared.register() }\n        #endif"
+  File.write(app_delegate, source.sub(pattern) { |signature| signature + injection })
 end
 source = File.read(app_delegate)
 unless source.include?('VehicleBluetoothPlugin.bootstrap()')

@@ -11,8 +11,10 @@ import WidgetKit
 final class LeapBridgeViewController: CAPBridgeViewController, UIGestureRecognizerDelegate {
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .portrait }
     override var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation { .portrait }
+    #if compiler(>=6.2)
     @available(iOS 26.0, *)
     override var prefersInterfaceOrientationLocked: Bool { true }
+    #endif
 
     private enum EdgeBackPhase: String { case began, moved, committed, cancelled }
     private var lastEdgeBackUpdate: TimeInterval = 0
@@ -38,9 +40,11 @@ final class LeapBridgeViewController: CAPBridgeViewController, UIGestureRecogniz
         bridge?.registerPluginInstance(VehicleBluetoothPlugin())
         bridge?.registerPluginInstance(LeapCheckInPlugin())
         bridge?.registerPluginInstance(LeapRecorderPlugin())
+        #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             bridge?.registerPluginInstance(LeapTripPlugin())
         }
+        #endif
 
         webView?.addGestureRecognizer(edgeBack)
     }
@@ -190,7 +194,9 @@ final class LeapVaultPlugin: CAPPlugin, CAPBridgedPlugin {
             if key == "leapmotor-session" {
                 DispatchQueue.main.async {
                     VehicleBluetoothPlugin.accountSignedOut()
+                    #if compiler(>=6.2)
                     if #available(iOS 26.0, *) { try? TripRecorder.shared.configure(account: "", cars: [:]) }
+                    #endif
                     call.resolve()
                 }
             } else { call.resolve() }

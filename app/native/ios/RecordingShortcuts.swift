@@ -1,6 +1,8 @@
 import AppIntents
 import Foundation
 
+#if compiler(>=6.2)
+
 @available(iOS 26.0, *)
 struct StartRecordingShortcut: AppIntent {
     static let title: LocalizedStringResource = "开始记录行程和充电"
@@ -101,3 +103,5 @@ struct RecordingShortcutRequest {
         continuation.resume(returning: message)
     }
 }
+
+#endif

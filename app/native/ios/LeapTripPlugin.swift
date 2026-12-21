@@ -1,6 +1,8 @@
 import Capacitor
 import Foundation
 
+#if compiler(>=6.2)
+
 @available(iOS 26.0, *)
 @objc(LeapTripPlugin)
 final class LeapTripPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -72,3 +74,5 @@ final class LeapTripPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func ack(_ call: CAPPluginCall) { bound(call) { try $0.ack($1, cursor: call.getInt("cursor") ?? 0); return [:] } }
     @objc func clear(_ call: CAPPluginCall) { bound(call) { try $0.clear($1); return [:] } }
 }
+
+#endif
