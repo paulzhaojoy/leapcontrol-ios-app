@@ -132,7 +132,7 @@ export function diagnosticCsv(environment: Record<string, string>, runs: Diagnos
 }
 
 export function diagnosticText(environment: Record<string, string>, runs: DiagnosticRun[]) {
-  const lines = ['LeapMore 诊断报告', '', '设备与服务'];
+  const lines = ['零控 诊断报告', '', '设备与服务'];
   for (const [key, value] of Object.entries(environment)) lines.push(key + '  ' + value);
   runs.forEach((run, index) => {
     lines.push('', '车模检测 ' + (index + 1) + '  ' + new Date(run.at).toISOString(), modelFinding(run));

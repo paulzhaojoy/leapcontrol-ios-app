@@ -218,8 +218,8 @@ export function WidgetControl({ request }: { request: WidgetControlRequest }) {
     const timer = setTimeout(() => setShowProgress(true), 800);
     return () => clearTimeout(timer);
   }, [waiting]);
-  const error = waiting ? '' : model.expired || !model.vehicle ? '请打开 LeapMore 登录并同步车况。' :
-    request.vehicle !== widgetVehicle(model) ? '桌面卡片里的车辆已切换，请打开 LeapMore 更新卡片。' :
+  const error = waiting ? '' : model.expired || !model.vehicle ? '请打开 零控 登录并同步车况。' :
+    request.vehicle !== widgetVehicle(model) ? '桌面卡片里的车辆已切换，请打开 零控 更新卡片。' :
     !intent?.enabled ? commands.reason(intent?.id ?? 'find')?.[0] ?? '当前状态无法执行该控车操作。' : '';
   const started = useRef(false);
   useEffect(() => {
@@ -237,12 +237,12 @@ export function WidgetControl({ request }: { request: WidgetControlRequest }) {
 const widgetSteps = {
   ios: [
     ['编辑主屏幕', '长按主屏幕空白处，轻点「编辑」或左上角的加号，然后选择「添加小组件」。'],
-    ['选择 LeapMore', '搜索 LeapMore，左右滑动选择小号、中号或大号。'],
+    ['选择 零控', '搜索 零控，左右滑动选择小号、中号或大号。'],
     ['添加小组件', '轻点「添加小组件」，拖到合适的位置后轻点「完成」。'],
   ],
   android: [
     ['打开小组件列表', '长按桌面空白处，选择「小组件」或「桌面工具」。'],
-    ['放置卡片', '找到 LeapMore，长按想要的尺寸，拖到桌面。'],
+    ['放置卡片', '找到 零控，长按想要的尺寸，拖到桌面。'],
     ['调整宽度', '五列桌面可直接选 5×2 或 5×4。也可以长按中号或大号卡片，拖动边缘调整宽度。'],
   ],
 };
@@ -330,7 +330,7 @@ export function WidgetPreview() {
           <button key={c.id} className={'widget-action' + (c.active ? ' on' : '')} disabled={!c.enabled} onClick={c.invoke} aria-label={c.title}>
             <Icon name={c.icon} size={18} /><span>{c.label}</span></button>)}</div>
       </section>
-      <figcaption>LeapMore</figcaption>
+      <figcaption>零控</figcaption>
     </figure>
     <div className="widget-picker" role="group" aria-label="卡片尺寸">
       {([['small','小号','2×2'], ['medium','中号',columns + '×2'], ['large','大号',columns + '×4']] as const).map(([id, label, dimensions]) =>

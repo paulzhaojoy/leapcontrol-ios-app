@@ -40,7 +40,7 @@ function iconMask(svg: SVGSVGElement) {
 }
 
 // UIKit owns the only visible tab bar on every supported iOS version. The
-// hidden SVGs just supply LeapMore's original icons to UITabBarController.
+// hidden SVGs just supply 零控's original icons to UITabBarController.
 export function useIosGlassNavigation(source: RefObject<HTMLDivElement>, selected: number, dark: boolean,
   concealed: boolean, change: (index: number) => void) {
   const current = useRef({ selected, dark, concealed, change });

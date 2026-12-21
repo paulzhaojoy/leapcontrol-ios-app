@@ -180,12 +180,12 @@ export function Mine({ showBack = true }: { showBack?: boolean }) {
     <Section title="帮助与支持">
       <Row list icon="file" title="故障诊断与导出" to="/states" keepOrigin />
       <Row list icon="shield" title="隐私与免责声明" to="/mine/privacy" keepOrigin />
-      <Row list icon="info" title="关于 LeapMore" to={aboutPath} keepOrigin />
+      <Row list icon="info" title="关于 零控" to={aboutPath} keepOrigin />
       <Row list icon="heart" title="赞赏作者" to="/mine/reward" keepOrigin />
       {m.demo && <Row list icon="climatePresets" title="演示情景" onClick={() => setSheet('demo')} />}
     </Section>
     <button type="button" className="logout-action" onClick={() => setSheet('logout')}>退出登录</button>
-    <p className="tiny muted settings-footer">LeapMore 是免费提供的非官方项目</p>
+    <p className="tiny muted settings-footer">零控 是基于 零控 的非官方项目</p>
     {sheet === 'demo' && m.demo && <DemoSettings close={close} />}
     {sheet === 'logout' && <Sheet title="退出登录？" close={close}><p className="confirm-desc">退出后需重新登录。本机的记录与设置会保留。</p>
       <SheetButtons cancel={close} label="退出登录" action={() => { void m.logout().then(() => navigate('/login', { replace: true })).catch(() => setNote('退出失败，请重试。')); }} />{note && <p role="status">{note}</p>}</Sheet>}
@@ -195,7 +195,7 @@ export function Mine({ showBack = true }: { showBack?: boolean }) {
 export function PrivacyPage() {
   return <SettingsPage title="隐私与免责声明" className="privacy-page">
     <Section title="免责声明">
-      <p>你自愿使用 LeapMore，请以车辆实际状态为准。因应用或第三方服务异常造成的损失，开发者不承担责任。因误操作或未核实车况造成的损失，由你承担相应责任。</p>
+      <p>你自愿使用 零控，请以车辆实际状态为准。因应用或第三方服务异常造成的损失，开发者不承担责任。因误操作或未核实车况造成的损失，由你承担相应责任。</p>
     </Section>
     <Section title="隐私说明">
       <p>应用经你授权读取车况，行程和充电记录保存在本机。使用位置服务时，相关服务商会收到必要的位置或查询信息。</p>
@@ -296,12 +296,12 @@ function DemoOperationPin() {
 }
 
 const backgroundBrands = {
-  xiaomi: { label: '小米 / Redmi / POCO', path: '在设置中搜索「自启动」，并在 LeapMore 的应用电池设置中选择「无限制」。' },
-  huawei: { label: '华为 / 荣耀', path: '在设置中搜索「应用启动管理」，打开 LeapMore 的自动启动与后台活动设置。' },
-  oppo: { label: 'OPPO / 一加 / realme', path: '在设置中搜索「自启动」或「应用耗电管理」，检查 LeapMore 的后台运行权限。' },
-  vivo: { label: 'vivo / iQOO', path: '在设置或 i 管家中搜索「自启动」，并检查 LeapMore 的后台耗电管理。' },
-  samsung: { label: '三星', path: '在设置中搜索「后台使用限制」，将 LeapMore 加入「永不自动休眠的应用」。' },
-  native: { label: '其他 Android', path: '在 LeapMore 的应用信息中打开电池设置，检查后台使用权限。' },
+  xiaomi: { label: '小米 / Redmi / POCO', path: '在设置中搜索「自启动」，并在 零控 的应用电池设置中选择「无限制」。' },
+  huawei: { label: '华为 / 荣耀', path: '在设置中搜索「应用启动管理」，打开 零控 的自动启动与后台活动设置。' },
+  oppo: { label: 'OPPO / 一加 / realme', path: '在设置中搜索「自启动」或「应用耗电管理」，检查 零控 的后台运行权限。' },
+  vivo: { label: 'vivo / iQOO', path: '在设置或 i 管家中搜索「自启动」，并检查 零控 的后台耗电管理。' },
+  samsung: { label: '三星', path: '在设置中搜索「后台使用限制」，将 零控 加入「永不自动休眠的应用」。' },
+  native: { label: '其他 Android', path: '在 零控 的应用信息中打开电池设置，检查后台使用权限。' },
 } as const;
 type BackgroundBrand = keyof typeof backgroundBrands;
 function detectedBackgroundBrand(check: AndroidBackgroundCheck | undefined): BackgroundBrand {
@@ -335,11 +335,11 @@ function IOSBackgroundGuide() {
     <Section title="iPhone 记录方式">
       {supportsManualTrips() ? <><p>选择「App 后台记录」或「App 后台记录 + HA 同步」会向 iOS 申请后台记录。运行时间由系统决定。中断前的采样会保存在本机，可在数据源、行程或充电页点「继续记录」。</p>
         <p>后台记录运行时，可在锁定屏幕查看进度，或长按灵动岛展开。停车等候下一次行程或充电时，实时活动也可能继续显示。点「结束记录」会同时停止手机后台采样。</p>
-        <Row icon="route" title="前往行程记录" to="/records?tab=trips" /></> : <><p>打开 LeapMore 并保持在前台时，手机可以采集车辆上报。锁屏或切换 App 后，iOS 可能挂起采样。</p>
+        <Row icon="route" title="前往行程记录" to="/records?tab=trips" /></> : <><p>打开 零控 并保持在前台时，手机可以采集车辆上报。锁屏或切换 App 后，iOS 可能挂起采样。</p>
       <p className="small muted">iOS 没有为车况轮询提供永久常驻开关。</p></>}
     </Section>
     <Section title="锁屏期间持续记录">
-      <p>在持续运行的 Home Assistant 中配置零跑车辆集成，并启用历史记录。然后在 LeapMore 连接 Home Assistant，在「记录与数据源」选择「HA 同步」或「App 后台记录 + HA 同步」。</p>
+      <p>在持续运行的 Home Assistant 中配置零跑车辆集成，并启用历史记录。然后在 零控 连接 Home Assistant，在「记录与数据源」选择「HA 同步」或「App 后台记录 + HA 同步」。</p>
       <Row icon="server" title={m.ha.connected && !m.ha.expired ? '管理 Home Assistant 连接' : '连接 Home Assistant'} to="/ha" keepOrigin />
       <Row icon="route" title="选择记录数据源" to="/records-source" keepOrigin />
     </Section>
@@ -362,15 +362,15 @@ function BackgroundRecorderGuide() {
   async function open(target: string) {
     setNote('');
     try { await nativeSettings.open({ target }); }
-    catch { setNote('请在系统设置中打开 LeapMore 的权限页。'); }
+    catch { setNote('请在系统设置中打开 零控 的权限页。'); }
   }
   return <><AppBar title="后台常驻设置" back="/records-source" returnToOrigin sub={status ? `${status.brand} · Android ${status.release}` : undefined} /><div className="page no-nav">
     <Hint>App 后台记录通过零跑云查询车辆车况。轨迹使用车辆上报的位置，需要车辆定位授权。</Hint>
     {supported && <>
       <Section className="background-check" title="后台检查">
         <div className="background-lock-note"><Icon name="lock" size={18} />
-          <div><strong>在最近任务中锁住 LeapMore</strong>
-            <p>打开手机的最近任务，长按 LeapMore 卡片或点卡片菜单。若有「锁定」或「保持打开」，请选中它，减少一键清理打断后台记录的情况。</p></div>
+          <div><strong>在最近任务中锁住 零控</strong>
+            <p>打开手机的最近任务，长按 零控 卡片或点卡片菜单。若有「锁定」或「保持打开」，请选中它，减少一键清理打断后台记录的情况。</p></div>
         </div>
         <Row icon="refresh" title="后台轮询服务" right={<CheckPill positive={running} labels={['运行中', '未运行']} />}
           sub={m.background.lastPollAt ? '最近原生查询成功 ' + stamp(m.background.lastPollAt) : undefined} />
@@ -393,8 +393,8 @@ function BackgroundRecorderGuide() {
         <p>划掉最近任务后，手机会继续记录。点常驻通知中的「停止后台记录」可随时结束。系统清理应用或网络中断时，采样可能出现缺口。</p>
       </Section>}
       {status && status.sdk >= 35 && status.recordingType === 'dataSync' && <Section title="后台记录时限">
-        <p>Android 15 及以上允许 LeapMore 在 24 小时内累计运行后台数据同步服务 6 小时。停车时，只要服务还在运行，也会计时。打开 App 回到前台后，系统会重置这项额度。</p>
-        <p>达到上限时，手机会暂停采样并发送「打开并继续记录」通知。点通知或直接打开 LeapMore，都会按当前车辆和记录设置自动续录。暂停期间的车况可能漏记。</p>
+        <p>Android 15 及以上允许 零控 在 24 小时内累计运行后台数据同步服务 6 小时。停车时，只要服务还在运行，也会计时。打开 App 回到前台后，系统会重置这项额度。</p>
+        <p>达到上限时，手机会暂停采样并发送「打开并继续记录」通知。点通知或直接打开 零控，都会按当前车辆和记录设置自动续录。暂停期间的车况可能漏记。</p>
         <Row icon="bell" title="到时提醒" onClick={() => void open('timeout-notifications')}
           sub="主动停止记录时不会提醒。关闭通知后，可自行打开 App 续录。"
           right={<CheckPill positive={status?.timeoutNotifications} labels={['已允许', '已关闭']} />} />

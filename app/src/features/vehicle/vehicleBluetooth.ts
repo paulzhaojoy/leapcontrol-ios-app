@@ -141,7 +141,7 @@ export function useVehicleBluetooth() {
       if (android && !enroll) {
         const radio = await nativeSettings.checkBluetooth({ request: true });
         if (radio.state !== 'ready' || radio.permission !== 'granted' || radio.locationEnabled === false) {
-          throw new Error('请开启蓝牙，并检查 LeapMore 的设备权限。');
+          throw new Error('请开启蓝牙，并检查 零控 的设备权限。');
         }
       }
       if (!current('key')) throw new Error('蓝牙钥匙连接已取消。');

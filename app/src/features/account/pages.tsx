@@ -22,7 +22,7 @@ export const grantsList = [
   ['location', 'locate', '车辆定位', '车辆位置与驻车照片'],
   ['mileage', 'chart', '里程能耗', '查看车辆里程和能耗'],
 ] as const;
-export const disclaimer = 'LeapMore 是免费提供的非官方工具，与零跑汽车无隶属关系。车况来自你授权的数据源，历史记录存于本机。';
+export const disclaimer = '零控 是免费提供的非官方工具，与零跑汽车无隶属关系。车况来自你授权的数据源，历史记录存于本机。';
 export function Login() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -179,7 +179,7 @@ export function Login() {
   </div>;
   return <div className="login">
     <header className="login-bar">
-      <span className="login-brand"><img src={asset('leaplink-icon-simple.png')} alt="" width={32} height={32} />LeapMore</span>
+      <span className="login-brand"><img src={asset('leaplink-icon-simple.png')} alt="" width={32} height={32} />零控</span>
       {help}
     </header>
     <div className="login-title">
@@ -212,7 +212,7 @@ export function Login() {
       <button className="link" disabled={!!busy} onClick={() => { model.chooseMode('ha'); navigate('/ha'); }}><Icon name="home" size={18} />连接 Home Assistant</button>
       {canResume && !(model.mode === 'cloud' && model.expired) && <button className="link resume-login" disabled={!!busy} onClick={() => void resumeCloud()}>继续使用已登录账号</button>}
     </div>
-    {(pathname === '/welcome' || terms) && <Sheet className="welcome-sheet" title={terms ? '用户协议与隐私说明' : '欢迎使用 LeapMore'} close={terms ? () => setTerms(false) : undefined}>
+    {(pathname === '/welcome' || terms) && <Sheet className="welcome-sheet" title={terms ? '用户协议与隐私说明' : '欢迎使用 零控'} close={terms ? () => setTerms(false) : undefined}>
       <div className="welcome-note"><Icon name="shield" size={21} /><p>{disclaimer}</p></div>
       <div className="welcome-note"><Icon name="user" size={21} /><p>建议使用零跑子账号，以免官方 App 上的主账号下线。请只绑定你有权使用的车辆。</p></div>
       <button className="btn accent" onClick={() => { if (terms) setTerms(false); else navigate('/login', { replace: true }); }}>{terms ? '完成' : '我知道了'}</button>

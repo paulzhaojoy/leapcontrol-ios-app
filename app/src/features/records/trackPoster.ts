@@ -72,7 +72,7 @@ function heading(c: Pen, trip: Trip) {
   c.beginPath();
   c.moveTo(95, 73); c.lineTo(95, 87); c.moveTo(88, 80); c.lineTo(102, 80);
   c.strokeStyle = '#08796b'; c.stroke();
-  text(c, 'LeapMore', 138, 102, 41, ink, 650, 'left', 208);
+  text(c, '零控', 138, 102, 41, ink, 650, 'left', 208);
   text(c, '行程轨迹', 375, 100, 34, '#445d72');
   const date = new Date(trip.startedAt);
   const label = date.getFullYear() + '年' + (date.getMonth() + 1) + '月' + date.getDate() + '日';

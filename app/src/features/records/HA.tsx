@@ -62,7 +62,7 @@ export function HAConnect() {
     try {
       if (!manual) {
         await beginAuth(server);
-        if (Capacitor.isNativePlatform()) { setNote('请在授权窗口登录，完成后返回 LeapMore。'); setBusy(false); }
+        if (Capacitor.isNativePlatform()) { setNote('请在授权窗口登录，完成后返回 零控。'); setBusy(false); }
         return;
       }
       if (!token.trim()) { setNote('请输入长期访问令牌。'); return; }

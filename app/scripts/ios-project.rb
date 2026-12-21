@@ -104,7 +104,7 @@ widget_sources = ['LeapWidget.swift', 'QuickVehicleControls.swift'] + shared_wid
 widget_sources.each { |name| FileUtils.cp(File.join(native, name), widget_folder) }
 Xcodeproj::Plist.write_to_path(groups, File.join(widget_folder, 'LeapWidget.entitlements'))
 Xcodeproj::Plist.write_to_path({
-  'CFBundleDisplayName' => 'LeapMore 车辆',
+  'CFBundleDisplayName' => '零控 车辆',
   'CFBundleName' => '$(PRODUCT_NAME)',
   'CFBundleIdentifier' => '$(PRODUCT_BUNDLE_IDENTIFIER)',
   'CFBundleExecutable' => '$(EXECUTABLE_NAME)',

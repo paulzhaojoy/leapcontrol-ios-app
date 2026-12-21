@@ -108,7 +108,7 @@ function ControlCenterGuide({ back }: { back: string }) {
     {status.data?.available === false ? <p>添加车辆控制需要 iOS 18 或更高版本。</p> : <>
       <ol>
         <li><span>1</span><div><b>打开控制中心</b><p>从屏幕右上角向下轻扫。有主屏幕按钮的机型从底部向上轻扫。</p></div></li>
-        <li><span>2</span><div><b>添加控制</b><p>轻点左上角的「+」，再点「添加控制」，搜索 LeapMore。</p></div></li>
+        <li><span>2</span><div><b>添加控制</b><p>轻点左上角的「+」，再点「添加控制」，搜索 零控。</p></div></li>
         <li><span>3</span><div><b>选择车辆</b><p>轻点想添加的控制，选择车辆或备车预设。轻点空白处完成。</p></div></li>
       </ol>
       <div className="control-catalog">

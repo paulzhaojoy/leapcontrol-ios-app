@@ -211,7 +211,7 @@ export function AboutPage({ simulateUpdate }: { simulateUpdate: boolean }) {
   const latest = simulateUpdate ? simulatedRelease : availableRelease;
   const destinations = downloadLinks(latest);
   const installer = destinations.find(link => link.file);
-  const website = { label: 'LeapMore 官网', url: officialWebsite, file: false };
+  const website = { label: '零控 官网', url: officialWebsite, file: false };
   const targets = [website, ...destinations];
   const probes = useQueries({ queries: targets.map(({ url, file }) => ({
     queryKey: ['release-link', checkedAt, url], queryFn: () => checkLinkAccess(url, file), enabled: checkedAt > 0,
@@ -235,10 +235,10 @@ export function AboutPage({ simulateUpdate }: { simulateUpdate: boolean }) {
     newer ? '发现新版本 ' + newer.tag + (simulateUpdate ? ' · 模拟' : newer.prerelease ? ' · 预发布' : '') :
     result === 'idle' ? '' : latest ? compareVersions(latest.tag, __LEAPMORE_VERSION__) < 0
       ? '当前版本高于公开版本' : '当前已是最新版本' : '暂无 ' + packageFormats[platform] + ' 安装包';
-  return <SettingsPage title="关于 LeapMore" className="about-sheet">
+  return <SettingsPage title="关于 零控" className="about-sheet">
     <div className="about-brand">
       <img alt="" src={asset('leaplink-icon-simple.png')} width="66" height="66" />
-      <div><strong>LeapMore</strong><div>当前版本 v{__LEAPMORE_VERSION__} · {{ android: 'Android', ios: 'iOS', openharmony: 'HarmonyOS' }[platform]}</div>
+      <div><strong>零控</strong><div>当前版本 v{__LEAPMORE_VERSION__} · {{ android: 'Android', ios: 'iOS', openharmony: 'HarmonyOS' }[platform]}</div>
         {__LEAPMORE_COMMIT__ && <small>构建 {__LEAPMORE_COMMIT__}</small>}</div>
     </div>
     <div className="about-update-actions">
