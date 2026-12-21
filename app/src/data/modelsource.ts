@@ -1,9 +1,7 @@
 /**
  * 魔搭创空间采集源（ModelScope lp-tracker-ms）：云端 24 小时轮询零跑只读接口，
- * 自动切分行程 / 充电并存入魔搭持久盘。本模块只负责从该服务**拉取**记录并映射成
- * 零控的 Trip / Charge 结构，用于「来源切换」里的「魔搭云端」独立展示。
- *
- * 与 selfhost（腾讯云，双向同步）完全解耦：这里只读、不上传，不影响腾讯云同步。
+ * 自动切分行程 / 充电并存入魔搭持久盘。本模块是行程/充电记录的唯一来源，
+ * 只负责从该服务**拉取**记录并映射成零控的 Trip / Charge 结构。
  *
  * 协议（服务鉴权头为 X-Tracker-Secret，不是 Bearer）：
  *   GET /health                         -> { status, service, version }
@@ -23,11 +21,9 @@ import { readSetting, saveSetting } from './localDatabase.ts';
 import { secureGet } from '../platform/secure.ts';
 
 export const MODELSCOPE_CONFIG_KEY = 'modelscope-config-v1';
-export const MODELSCOPE_SOURCE_KEY = 'modelscope-source-v1';
 export const MODELSCOPE_STATUS_KEY = 'modelscope-status-v1';
 
 export type ModelScopeConfig = { baseUrl: string; secret: string };
-export type RecordSource = 'local' | 'modelscope';
 
 export type ModelScopeStatus = {
   configured: boolean;
@@ -68,17 +64,6 @@ export function setModelScopeConfig(config: ModelScopeConfig) {
     baseUrl: config.baseUrl.replace(/\/+$/, ''),
     secret: config.secret,
   });
-}
-
-export function readRecordSource(): RecordSource {
-  try {
-    return localStorage.getItem(MODELSCOPE_SOURCE_KEY) === 'modelscope' ? 'modelscope' : 'local';
-  } catch { return 'local'; }
-}
-
-export function writeRecordSource(next: RecordSource): RecordSource {
-  try { localStorage.setItem(MODELSCOPE_SOURCE_KEY, next); } catch { /* noop */ }
-  return next;
 }
 
 function headers(config: ModelScopeConfig): Record<string, string> {

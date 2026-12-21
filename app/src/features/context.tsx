@@ -12,9 +12,8 @@ import { dailyEnergy, drivingOf, numberOf } from '../data/ha/measurements';
 import type { Charge, Trip } from '../data/ha/measurements';
 import { normalizeRecordPeriod, type RecordPeriod } from '../data/recordPeriod';
 import { combineCharges, combineTrips } from '../data/combinedRecords';
-import { fetchSelfhostRecords, pushCharges, pushTrips, heartbeat, readSelfhostStatus, writeSelfhostStatus, type SelfhostStatus } from '../data/selfhost';
-import { fetchModelScopeRecords, modelScopeConfig, readModelScopeStatus, writeModelScopeStatus, readRecordSource, writeRecordSource,
-  stopModelScopeCurrentTrip, type ModelScopeStatus, type ModelScopeStopResult, type RecordSource } from '../data/modelsource';
+import { fetchModelScopeRecords, modelScopeConfig, readModelScopeStatus, writeModelScopeStatus,
+  stopModelScopeCurrentTrip, type ModelScopeStatus, type ModelScopeStopResult } from '../data/modelsource';
 import { useChargeFees } from './records/useChargeFees';
 import { allGrants, defaultRecordSource, defaultTariff, sourceUsesHA, sourceUsesPhone, themeAccents, themeModes, useSetting } from '../data/preferences';
 import type { Favorite, Grant, Source, ThemeAccent, ThemeMode } from '../data/preferences';
@@ -611,47 +610,14 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
   const combinedTrips = useMemo(() => combineTrips(cloudRecords.trips, ha.records.trips), [cloudRecords.trips, ha.records.trips]);
   const combinedCharges = useMemo(() => combineCharges(cloudRecords.charges, ha.records.charges), [cloudRecords.charges, ha.records.charges]);
 
-  // 自有云同步：启动时拉取云端记录，与本地记录合并；本地记录变化时把全部记录推回云端。
-  // 演示数据（simulated / 未登录）不参与同步，避免污染自有云。
-  const selfhostVin = (currentId && !simulated) ? (vehicle?.vin || currentId) : '';
-  const [selfhostRecords, setSelfhostRecords] = useState<{ trips: Trip[]; charges: Charge[] }>({ trips: [], charges: [] });
-  const [selfhostStatus, setSelfhostStatus] = useState<SelfhostStatus>(readSelfhostStatus);
-  const updateSelfhostStatus = useCallback((patch: Partial<SelfhostStatus>) => {
-    setSelfhostStatus(prev => writeSelfhostStatus({ ...prev, ...patch }));
-  }, []);
-  useEffect(() => {
-    if (!selfhostVin || !selfhostStatus.enabled) { setSelfhostRecords({ trips: [], charges: [] }); return; }
-    let cancelled = false;
-    fetchSelfhostRecords(selfhostVin)
-      .then(rows => {
-        if (cancelled) return;
-        setSelfhostRecords(rows);
-        updateSelfhostStatus({ lastSyncAt: Date.now(), tripCount: rows.trips.length, chargeCount: rows.charges.length, lastError: null });
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setSelfhostRecords({ trips: [], charges: [] });
-        updateSelfhostStatus({ lastError: '拉取云端记录失败' });
-      });
-    return () => { cancelled = true; };
-  }, [selfhostVin, selfhostStatus.enabled, updateSelfhostStatus]);
-  useEffect(() => {
-    heartbeat(null).catch(() => {});
-  }, []);
-  const mergedTrips = useMemo(
-    () => combineTrips(combinedTrips.trips, selfhostRecords.trips).trips,
-    [combinedTrips.trips, selfhostRecords.trips]);
-  const mergedCharges = useMemo(
-    () => combineCharges(combinedCharges.charges, selfhostRecords.charges).charges,
-    [combinedCharges.charges, selfhostRecords.charges]);
   const rawRecords = useMemo(() => {
     if (!grants.mileage || expired || !currentId) return { trips: [], charges: [] };
     if (simulated) {
       const sample = localRecords ? demoRecords() : { trips: [], charges: [] };
       return { ...sample, trips: [...(finishedDemoTrips[currentId] ?? []), ...sample.trips] };
     }
-    return { trips: mergedTrips, charges: mergedCharges };
-  }, [grants.mileage, expired, currentId, simulated, localRecords, finishedDemoTrips, mergedTrips, mergedCharges]);
+    return { trips: combinedTrips.trips, charges: combinedCharges.charges };
+  }, [grants.mileage, expired, currentId, simulated, localRecords, finishedDemoTrips, combinedTrips.trips, combinedCharges.charges]);
   const phoneTripScope = canSee('mileage') && (simulated || readCloudHistory) ?
     JSON.stringify(simulated ? ['demo', currentId] : ['phone', cloudKey]) : '';
   const haTripScope = canSee('mileage') && ha.config?.localScope && ha.vin ? JSON.stringify(['ha', ha.config.localScope, ha.vin]) : '';
@@ -680,51 +646,13 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
       charges: visibleCharges(rawRecords.charges, combinedCharges?.aliases),
     };
   }, [removedLocal.data, removedLocal.isLoading, visibleCharges, rawRecords, combinedTrips, combinedCharges]);
-  // 本地合并后的记录推回自有云（仅在真实数据、有 vin 且非删除过滤中时执行）。
-  const selfhostUploadKey = JSON.stringify([selfhostVin, records.trips.map(t => t.id), records.charges.map(c => c.id)]);
-  useEffect(() => {
-    if (!selfhostVin || !selfhostStatus.enabled || tripsLoading || chargesLoading) return;
-    void Promise.all([pushTrips(records.trips, selfhostVin), pushCharges(records.charges, selfhostVin)])
-      .then(([tripsResult, chargesResult]) => {
-        const failed = tripsResult.failed + chargesResult.failed;
-        updateSelfhostStatus({
-          lastSyncAt: Date.now(), tripCount: records.trips.length, chargeCount: records.charges.length,
-          lastError: failed ? `${failed} 条记录上传失败` : null,
-        });
-      })
-      .catch(() => updateSelfhostStatus({ lastError: '上传记录失败' }));
-    // selfhostUploadKey 覆盖记录增减；其余依赖通过 key 间接触发
-  }, [selfhostUploadKey, selfhostVin, selfhostStatus.enabled, tripsLoading, chargesLoading, updateSelfhostStatus]);
-  /** 手动同步：拉取云端记录并合并显示，同时把本地记录推回云端（不受自动同步开关限制） */
-  async function syncSelfhostNow() {
-    if (!selfhostVin) throw new Error('请先登录并选中车辆');
-    const rows = await fetchSelfhostRecords(selfhostVin);
-    setSelfhostRecords(rows);
-    const [tripsResult, chargesResult] = await Promise.all([
-      pushTrips(records.trips, selfhostVin), pushCharges(records.charges, selfhostVin),
-    ]);
-    const failed = tripsResult.failed + chargesResult.failed;
-    updateSelfhostStatus({
-      lastSyncAt: Date.now(), tripCount: rows.trips.length, chargeCount: rows.charges.length,
-      lastError: failed ? `${failed} 条记录上传失败` : null,
-    });
-    return { trips: rows.trips.length, charges: rows.charges.length, failed, enabled: selfhostStatus.enabled };
-  }
-  function setSelfhostSyncEnabled(enabled: boolean) {
-    updateSelfhostStatus({ enabled });
-  }
-
-  // 魔搭云端采集源：只读拉取，独立展示，不与腾讯云 / 本地记录合并。
-  const [recordSource, setRecordSourceState] = useState<RecordSource>(readRecordSource);
+  // 魔搭云端采集：作为唯一的行程/充电记录来源，只读拉取，不与本地记录合并。
   const [modelscopeRecords, setModelscopeRecords] = useState<{ trips: Trip[]; charges: Charge[] }>({ trips: [], charges: [] });
   const [modelscopeStatus, setModelscopeStatus] = useState<ModelScopeStatus>(readModelScopeStatus);
   const updateModelscopeStatus = useCallback((patch: Partial<ModelScopeStatus>) => {
     setModelscopeStatus(prev => writeModelScopeStatus({ ...prev, ...patch }));
   }, []);
   const modelscopeVin = (currentId && !simulated) ? (vehicle?.vin || currentId) : '';
-  const setRecordSource = useCallback((next: RecordSource) => {
-    setRecordSourceState(writeRecordSource(next));
-  }, []);
   const refreshModelscope = useCallback(async () => {
     const configured = !!modelScopeConfig().baseUrl && !!modelScopeConfig().secret;
     if (!configured) {
@@ -743,10 +671,10 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
     }
   }, [modelscopeVin, updateModelscopeStatus]);
   useEffect(() => {
-    if (recordSource !== 'modelscope' || !modelscopeVin) return;
+    if (!modelscopeVin) return;
     void refreshModelscope().catch(() => {});
-    // 切换到魔搭来源或车辆变化时自动拉取一次
-  }, [recordSource, modelscopeVin, refreshModelscope]);
+    // 车辆变化时自动拉取一次魔搭记录
+  }, [modelscopeVin, refreshModelscope]);
   const stopModelscopeTrip = useCallback(async (): Promise<ModelScopeStopResult> => {
     const result = await stopModelScopeCurrentTrip();
     if (result.ok) await refreshModelscope().catch(() => {});
@@ -879,9 +807,7 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
     },
     demo: mode === 'demo', simulated, debug, setDebug, expired, canSee, grants, scenario, current, canResolveVehicleAddress, records, tripsLoading, chargesLoading, tripScope, canDeleteTrip, deleteTrip, canDeleteCharge, deleteCharge, ha, background, client, cloudKey, cloudRecords, manualTrip: demoRecorder.available ? demoRecorder : { ...manualTrip, issue: manualTrip.issue || historyIssue }, operationScope,
     chargeFees, visibleCharges,
-    selfhost: { status: selfhostStatus, vin: selfhostVin, setEnabled: setSelfhostSyncEnabled, syncNow: syncSelfhostNow },
-    modelscope: { status: modelscopeStatus, records: modelscopeRecords, setSource: setRecordSource, syncNow: refreshModelscope, stopCurrentTrip: stopModelscopeTrip },
-    recordSource,
+    modelscope: { status: modelscopeStatus, records: modelscopeRecords, syncNow: refreshModelscope, stopCurrentTrip: stopModelscopeTrip },
     demoTrip, endDemoTrip,
     findTrip: (id?: string) => records.trips.find(row => row.id === id || !!id && (row.formerIds?.includes(id) || combinedTrips?.aliases.get(row.id)?.includes(id)))
       ?? modelscopeRecords.trips.find(row => row.id === id),

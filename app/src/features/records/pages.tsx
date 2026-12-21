@@ -1,7 +1,6 @@
 import { TariffSheet } from './TariffSheet';
 import { EndTripButton, ManualTripCard } from './ManualTripCard';
 import { supportsManualTrips } from '../../platform/iosTrip';
-import { harmonyPhoneRecordingIssue } from '../../platform/recorder';
 import { Capacitor } from '@capacitor/core';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -10,13 +9,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ChildPageLink, useOpenChildPage, useSavedPageView } from '../../ui/pageNavigation';
 import { useModelContext } from '../context';
-import { AppBar, Hint, Row, Section, Seg, Sheet, SheetButtons, Switch, clock, stamp, value } from '../../ui/components';
+import { AppBar, Hint, Row, Section, Seg, Sheet, SheetButtons, clock, stamp, value } from '../../ui/components';
 import { SlidingSelector } from '../../ui/SlidingSelector';
 import { Icon } from '../../ui/Icon';
 import { MileageNotice } from './Energy';
 import { localDay } from '../../data/ha/measurements';
 import { haTripTrack } from '../../data/ha/ledger';
-import { defaultRecordSource, sourceUsesPhone } from '../../data/preferences';
 import { modelScopeConfig, setModelScopeConfig, modelScopeHealth, syncModelScopeCredentials } from '../../data/modelsource';
 import { demoActiveCharge } from '../../data/demo';
 import type { Charge, TrackSample, Trip } from '../../data/ha/measurements';
@@ -131,7 +129,7 @@ export function RecordsPage({ tab, active, view, changeView, readings }: {
   tab: 0 | 1; active: boolean; view: RecordView; changeView: (view: RecordView) => void;
 }) {
   const m = useModelContext();
-  const sourceRecords = m.recordSource === 'modelscope' ? m.modelscope.records : m.records;
+  const sourceRecords = m.modelscope.records;
   const [, update] = useSearchParams();
   const savedView = useSavedPageView();
   const folds = active ? savedView?.folds : undefined;
@@ -196,7 +194,7 @@ export function RecordsPage({ tab, active, view, changeView, readings }: {
   const tomorrow = new Date().setHours(24, 0, 0, 0);
   const trips = useMemo(() => sourceRecords.trips.filter(row => row.startedAt >= from && row.startedAt < tomorrow), [sourceRecords.trips, from, tomorrow]);
   const charges = useMemo(() => sourceRecords.charges.filter(row => row.startedAt >= from && row.startedAt < tomorrow), [sourceRecords.charges, from, tomorrow]);
-  const msActiveTrip = m.recordSource === 'modelscope' && !tab
+  const msActiveTrip = !tab
     ? m.modelscope.records.trips.find(row => row.endedAt == null) : undefined;
   const currentTrip = activeTrip || undefined;
   const liveTripRecord = currentTrip?.record, liveTripDistance = currentTrip?.distanceKm;
@@ -293,15 +291,12 @@ export function RecordsPage({ tab, active, view, changeView, readings }: {
             </div>
           </div>
           <div className="record-source-switch">
-            <Seg label="记录来源" current={m.recordSource} choose={key => m.modelscope.setSource(key)}
-              options={[['local', '本机 / 腾讯云'], ['modelscope', '魔搭云端']]} />
-            {m.recordSource === 'modelscope' && <>
-              {m.modelscope.status.lastError && <span className="tiny" style={{ color: 'var(--status-danger)' }}>{m.modelscope.status.lastError}</span>}
-              {!m.modelscope.status.configured && <span className="tiny muted">先在「记录设置 → 魔搭云端采集」里填服务地址和密码</span>}
-              <button type="button" className="btn secondary sm" disabled={!m.modelscope.status.configured}
-                onClick={() => void m.modelscope.syncNow().then(() => m.setToast('已刷新魔搭记录')).catch(() => m.setToast('刷新失败'))}>刷新</button>
-              {msActiveTrip && <StopModelScopeTripButton className="btn danger sm" />}
-            </>}
+            <span className="tiny muted">魔搭云端记录</span>
+            {m.modelscope.status.lastError && <span className="tiny" style={{ color: 'var(--status-danger)' }}>{m.modelscope.status.lastError}</span>}
+            {!m.modelscope.status.configured && <span className="tiny muted">先在「记录设置 → 魔搭云端采集」里填服务地址和密码</span>}
+            <button type="button" className="btn secondary sm" disabled={!m.modelscope.status.configured}
+              onClick={() => void m.modelscope.syncNow().then(() => m.setToast('已刷新魔搭记录')).catch(() => m.setToast('刷新失败'))}>刷新</button>
+            {msActiveTrip && <StopModelScopeTripButton className="btn danger sm" />}
           </div>
         </>}
         {m.mode === 'cloud' && tab === 0 && m.cloudRecords.issue && <Hint>{m.cloudRecords.issue}</Hint>}
@@ -513,7 +508,7 @@ export function TripDetail({ restoringSession = false }: { restoringSession?: bo
   const liveDistance = live ? live.distanceKm : null;
   const trip = useMemo(() => liveRecord ? { ...liveRecord, distanceKm: liveDistance } : saved, [liveRecord, liveDistance, saved]);
   const loading = restoringSession || (!trip && m.tripsLoading);
-  const msLive = m.recordSource === 'modelscope' && !!trip?.id.startsWith('ms-') && trip.endedAt == null;
+  const msLive = !!trip?.id.startsWith('ms-') && trip.endedAt == null;
   const detailActive = !!live || msLive;
   const [exporting, setExporting] = useState<string>();
   const swipe = useRef<{ x: number; y: number }>();
@@ -687,10 +682,6 @@ function ChargeDetailContent({ charge, loading = false }: { charge?: Charge; loa
   </div>;
 }
 
-const sources = [
-  ['phone', 'App 后台记录'], ['ha', 'HA 同步'],
-  ['hybrid', 'App 后台记录 + HA 同步'], ['off', '关闭记录'],
-] as const;
 export function RecordsSource() {
   const m = useModelContext();
   const [settings, setSettings] = useSearchParams();
@@ -702,8 +693,6 @@ export function RecordsSource() {
   const [busy, setBusy] = useState(false);
   const [selection, setSelection] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
-  const [cloudSyncOpen, setCloudSyncOpen] = useState(false);
-  const [cloudSyncing, setCloudSyncing] = useState(false);
   const [modelscopeOpen, setModelscopeOpen] = useState(false);
   const [msForm, setMsForm] = useState(() => modelScopeConfig());
   const [msTesting, setMsTesting] = useState(false);
@@ -722,15 +711,7 @@ export function RecordsSource() {
     if (state?.tariffFromSettings) navigate(-1);
     else setSettings({}, { replace: true, state });
   }
-  return <><AppBar title="记录与数据源" back="/records" returnToOrigin /><div className="page no-nav records-source">
-    <Section title="选择数据源">{sources.filter(([key]) => key !== 'hybrid' || m.mode !== 'ha').map(([key, label]) => {
-      const disabled = !m.phoneRecordingAvailable && sourceUsesPhone(key);
-      const badge = disabled ? '无法使用' : key === defaultRecordSource ? '默认' : key === 'ha' ? '推荐' : '';
-      return <button type="button" key={key} className={'source-opt' + (key === m.source ? ' on' : '')} aria-pressed={key === m.source}
-        disabled={disabled} aria-description={disabled ? harmonyPhoneRecordingIssue : undefined}
-        onClick={() => { m.selectRecordSource(key); if (key === 'ha' || key === 'hybrid' && m.mode === 'cloud' && !haConnected) openChild('/ha'); }}>
-        <span className="radio" /><span className="so-body"><b>{label}</b></span>{badge && <span className="pill">{badge}</span>}</button>;
-    })}{m.phoneRecordingAvailable && <p className="tiny muted">App 后台记录会持续同步车况，可能加快手机耗电。</p>}</Section>
+  return <><AppBar title="记录设置" back="/records" returnToOrigin /><div className="page no-nav records-source">
     {m.usesPhone && (m.manualTrip.available ? <ManualTripCard settings /> : <Section>
       <Row icon="phone" title={ios ? '查看 iPhone 后台记录指南' : '打开后台常驻设置'} right={status} to="/background-guide" keepOrigin />
       {background.notice && <div role="status">{background.notice}</div>}
@@ -745,8 +726,6 @@ export function RecordsSource() {
       <Row icon="bolt" title="电价设置" onClick={() => setSettings({ setting: 'tariff' }, { state: { ...state, tariffFromSettings: true } })} />
     </Section>
     <Section title="数据管理">
-      <Row icon="cloud" title="腾讯云同步" right={m.selfhost.status.enabled ? (m.selfhost.status.lastSyncAt ? stamp(m.selfhost.status.lastSyncAt) : '已开启') : '已关闭'}
-        onClick={() => setCloudSyncOpen(true)} />
       <Row icon="server" title="魔搭云端采集" right={m.modelscope.status.configured ? (m.modelscope.status.lastError ? '连接异常' : '已配置') : '未配置'}
         onClick={() => { setMsForm(modelScopeConfig()); setMsTestResult(''); setMsSyncResult(''); setModelscopeOpen(true); }} />
       <Row icon="clock" title="同步范围" right={(m.ha.config?.days ?? 30) + ' 天'}
@@ -768,24 +747,8 @@ export function RecordsSource() {
           void m.clearLocal().then(() => { m.setToast('本车本地记录已清理'); setCleanup(false); }).catch(() => m.setToast('本地记录清理失败')).finally(() => setBusy(false));
         }} />
       </Sheet>}
-      {cloudSyncOpen && <Sheet title="腾讯云同步" close={cloudSyncing ? undefined : () => setCloudSyncOpen(false)}>
-        <div className="list-card">
-          <Row list icon="cloud" title="自动同步" right={<Switch label="腾讯云自动同步" checked={m.selfhost.status.enabled} action={() => m.selfhost.setEnabled(!m.selfhost.status.enabled)} />} />
-          <Row list icon="clock" title="上次同步" right={m.selfhost.status.lastSyncAt ? stamp(m.selfhost.status.lastSyncAt) : '尚未同步'} />
-          <Row list icon="file" title="云端记录" right={`行程 ${m.selfhost.status.tripCount} 条 · 充电 ${m.selfhost.status.chargeCount} 条`} />
-        </div>
-        <p className="tiny muted">行程与充电记录会自动同步到你自己搭建的腾讯云。{m.selfhost.vin ? '已识别当前车辆，可以同步。' : '请先用真实手机号登录并选中车辆。'}关闭自动同步后仍可手动同步一次。</p>
-        {m.selfhost.status.lastError && <Hint kind="warn">{m.selfhost.status.lastError}</Hint>}
-        <SheetButtons cancel={() => setCloudSyncOpen(false)} label={cloudSyncing ? '同步中…' : '立即同步'} disabled={cloudSyncing || !m.selfhost.vin} action={() => {
-          setCloudSyncing(true);
-          void m.selfhost.syncNow().then(result => {
-            m.setToast(`同步完成 · 云端 ${result.trips} 段行程 / ${result.charges} 次充电${result.failed ? `，${result.failed} 条上传失败` : ''}`);
-            setCloudSyncOpen(false);
-          }).catch(error => m.setToast('同步失败：' + (error instanceof Error ? error.message : '网络错误'))).finally(() => setCloudSyncing(false));
-        }} />
-      </Sheet>}
       {modelscopeOpen && <Sheet title="魔搭云端采集" close={() => setModelscopeOpen(false)}>
-        <p className="tiny muted">在魔搭创空间免费部署的 lp-tracker-ms 会 24 小时后台采集行程与充电（手机关机也照录）。填入它的服务地址和管理密码后，就能在行程/充电页的「魔搭云端」来源里查看。</p>
+        <p className="tiny muted">在魔搭创空间免费部署的 lp-tracker-ms 会 24 小时后台采集行程与充电（手机关机也照录）。填入它的服务地址和管理密码后，行程/充电页默认显示这里的记录。</p>
         <div className="field"><label htmlFor="ms-url">服务地址（HTTPS）</label>
           <input id="ms-url" inputMode="url" placeholder="https://xxxx-lp-tracker.ms.show" value={msForm.baseUrl}
             onChange={e => setMsForm(v => ({ ...v, baseUrl: e.target.value }))} /></div>
