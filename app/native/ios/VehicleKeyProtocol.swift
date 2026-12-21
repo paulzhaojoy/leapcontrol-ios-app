@@ -185,6 +185,10 @@ final class VehicleKeyProtocol {
         var certificateFields = Array(certificate.fields)
         guard certificateFields.count >= 6 else { throw VehicleKeyError.invalidCertificate }
         // 官方 1.22.66 口径：保留完整 plainText，只替换账号与设备号，不能丢掉后续字段。
+        // 账号/设备号不得包含分号，否则车机按分号解析参数时会错位（resultCode=9 参数解析错误）。
+        guard !account.isEmpty, !device.isEmpty, !account.contains(";"), !device.contains(";") else {
+            throw VehicleKeyError.invalidCertificate
+        }
         certificateFields[1] = account[...]
         certificateFields[2] = device[...]
         let distance = zone.distance(modernCar: modernCar)

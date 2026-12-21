@@ -755,9 +755,10 @@ final class VehicleKeyConnection {
             Long sharedUntil = Boolean.TRUE.equals(call.getBoolean("sharedKey", false))
                 ? currentGrant(context, account, device, vin, true) : null;
             if (sharedUntil != null && sharedUntil < 0) return null;
+            // 官方口径：广播缺少版本 UUID 不能推断为 1.8，默认按 1.9（4 个开关字段）认证。
             return new Credential(vin, account, device, address, call.getString("ecdhPublicKey", ""),
                 call.getString("passwordCard", ""), call.getString("plainText", ""), call.getString("signResult", ""),
-                modern, modern ? 9 : 8, Boolean.TRUE.equals(call.getBoolean("autoUnlock", false)),
+                modern, 9, Boolean.TRUE.equals(call.getBoolean("autoUnlock", false)),
                 Boolean.TRUE.equals(call.getBoolean("autoLock", false)), sharedUntil, true, type, zone, Zone.DEFAULT);
         }
 

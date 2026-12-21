@@ -243,6 +243,7 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
         let crypto: VehicleKeyProtocol
         var certificate: VehicleKeyCertificate?
         var minor: Int
+        var authenticationRetried = false
         var configurationConfirmed = false
         var phase = Phase.starting
         var connecting: CAPPluginCall?
@@ -473,8 +474,11 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
             return
         }
         let mode = VehicleKeyMode(autoUnlock: call.getBool("autoUnlock") == true, autoLock: call.getBool("autoLock") == true)
+        // 官方口径：广播缺少 000001xx 版本 UUID 不能推断为 1.8（iOS 扫描响应常省略该 UUID）。
+        // 默认按 1.9（4 个开关字段）认证；旧车若确为 1.8，车机会返回 resultCode=9，再由认证重试降级。
+        let initialMinor = enrollment?.minor ?? 9
         let saved = VehicleKeyEnrollment(identity: identity, material: material, modernCar: modern,
-            peripheral: enrollment?.peripheral, minor: enrollment?.minor ?? (modern ? 9 : 8), mode: mode, pending: true,
+            peripheral: enrollment?.peripheral, minor: initialMinor, mode: mode, pending: true,
             zone: zone, appliedZone: enrollment?.appliedZone)
         do { try saved.save() }
         catch { call.reject("无法安全保存蓝牙钥匙。"); return }
@@ -744,8 +748,12 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
         guard let link, link.peripheral === peripheral, link.characteristic === characteristic else { return }
         guard error == nil, characteristic.isNotifying else { close("车辆蓝牙回执通道已断开。"); return }
-        guard link.phase == .discovering, let certificate = link.certificate else { return }
-        link.certificate = nil
+        guard link.phase == .discovering, link.certificate != nil else { return }
+        sendAuthentication(link)
+    }
+
+    private func sendAuthentication(_ link: Link) {
+        guard let certificate = link.certificate else { close("蓝牙钥匙证书无效。"); return }
         do {
             let frame = try link.crypto.authenticate(certificate, account: link.identity.account, device: link.identity.device,
                 modernCar: link.modernCar, mode: link.restoring && link.discovery == nil ? link.mode : nil,
@@ -833,6 +841,21 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
                 link.pending = nil
                 close("车辆拒绝了蓝牙指令\(detail)。")
             } else if link.phase == .authenticating {
+                // code9=参数解析错误：多为协议版本判定过低（发 2 个开关字段，车机 1.9 期待 4 个）。
+                // 旧绑定记录可能存着 minor=8，这里自动升级到 9 重发一次认证帧。
+                if code == 9 && link.minor < 9 && !link.authenticationRetried {
+                    link.authenticationRetried = true
+                    link.minor = 9
+                    if let saved = enrollment, saved.minor < 9 {
+                        let upgraded = VehicleKeyEnrollment(identity: saved.identity, material: saved.material,
+                            modernCar: saved.modernCar, peripheral: saved.peripheral, minor: 9, mode: saved.mode,
+                            pending: saved.pending, zone: saved.zone, appliedZone: saved.appliedZone)
+                        try? upgraded.save()
+                        enrollment = upgraded
+                    }
+                    sendAuthentication(link)
+                    return
+                }
                 if link.restoring && link.discovery != nil { close("车辆未确认首次连接，请手动选择本车蓝牙。", retry: false) }
                 else if link.restoring { _ = clearPassive() }
                 else { close("车辆拒绝了蓝牙钥匙认证\(detail)。") }
