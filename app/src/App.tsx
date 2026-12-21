@@ -11,6 +11,7 @@ import { LocationPage } from './features/vehicle/Location';
 import { VehicleSurfaces } from './features/appearance/VehicleSurfaces';
 import { useVehicleScene, VehicleVisualProvider } from './features/appearance/VehicleModel';
 import { ChargeDetail, RecordsSource, TripDetail } from './features/records/pages';
+import { ParkedDrains } from './features/records/ParkedDrains';
 import { RecordSurfaces } from './features/records/RecordSurfaces';
 import { EnergyPage } from './features/records/Energy';
 import { HAConnect } from './features/records/HA';
@@ -306,6 +307,7 @@ function Screen() {
         <Route path="/trips/:id" element={<TripDetail />} />
         <Route path="/charges/:id" element={<ChargeDetail />} />
         <Route path="/records-source" element={<RecordsSource />} />
+        <Route path="/parked-drains" element={<ParkedDrains />} />
         <Route path="/energy" element={null} />
         <Route path="/ha" element={<HAConnect />} />
         <Route path="/ha-mapping" element={<Navigate to="/ha" replace />} />

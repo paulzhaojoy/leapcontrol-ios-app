@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mapModelscopeTrip, mapModelscopeCharge, defaultModelScopeStatus, buildModelScopeRawAuth } from '../src/data/modelsource.ts';
+import { mapModelscopeTrip, mapModelscopeCharge, mapParkedDrain, defaultModelScopeStatus, buildModelScopeRawAuth } from '../src/data/modelsource.ts';
 
 test('魔搭行程映射：时间/里程/SOC/能耗/轨迹点正确转成零控结构', () => {
   const raw = {
@@ -97,4 +97,56 @@ test('魔搭凭据同步载荷：旧账号令牌与新网关会话都带上，�
   assert.equal(raw.newAuth.accessToken, 'new-token');
   assert.equal(raw.newAuth.refreshToken, 'new-refresh');
   assert.equal(raw.newAuth.signKeyBase64, Buffer.from('001122aabb', 'hex').toString('base64'));
+});
+
+test('魔搭行程映射：最高速度与车内温度采样（⚠️ 字段）正确带出', () => {
+  const trip = mapModelscopeTrip({
+    id: 51, status: 'completed', start_time_ms: 1000, end_time_ms: 3_600_000,
+    max_speed_kmh: 88, distance_km: 20,
+  }, [
+    { ts_ms: 1000, lat: 31, lon: 121, interior_temp_c: 24.5, speed_kmh: 0 },
+    { ts_ms: 2000, lat: 31.1, lon: 121.1, interior_temp_c: 26.0, speed_kmh: 50 },
+  ])!;
+  assert.equal(trip.maxSpeedKmh, 88);
+  assert.equal(trip.interiorTempSamples?.length, 2);
+  assert.equal(trip.interiorTempSamples?.[0].value, 24.5);
+});
+
+test('魔搭充电映射：里程锚点与 5 分钟电量桶（⚠️ 字段）正确带出', () => {
+  const charge = mapModelscopeCharge({
+    id: 22, start_time_ms: 1000, end_time_ms: 3_601_000, is_fast_charge: 1,
+    energy_kwh: 30, anchor_odometer_km: 1069, settled_driven_km: 367,
+    energy_slices: [
+      { s: 1000, e: 301_000, kwh: 8 },
+      { s: 301_000, e: 601_000, kwh: 0 }, // 无效桶应被过滤
+    ],
+  })!;
+  assert.equal(charge.anchorOdometerKm, 1069);
+  assert.equal(charge.settledDrivenKm, 367);
+  assert.equal(charge.energySlices?.length, 1);
+  assert.equal(charge.energySlices?.[0].kwh, 8);
+});
+
+test('驻车掉电映射：时长/SOC/电量/温度正确转换，缺字段不崩', () => {
+  const row = mapParkedDrain({
+    id: 3, start_time_ms: 1_700_000_000_000, end_time_ms: 1_700_000_000_000 + 18.8 * 3_600_000,
+    duration_hours: 18.8, start_soc: 72, end_soc: 71, soc_drop_pct: 1.0,
+    energy_kwh: 0.79, sentry_active_ratio: 0, min_battery_temp_c: 22, odometer_km: 12345,
+  })!;
+  assert.ok(row);
+  assert.equal(row.id, 'pd-3');
+  assert.equal(row.durationHours, 18.8);
+  assert.equal(row.socDropPct, 1.0);
+  assert.equal(row.energyKwh, 0.79);
+  assert.equal(row.minBatteryTempC, 22);
+  assert.equal(row.sentryRatio, 0);
+  // 折算日掉电率 = 1.0 / 18.8 * 24 ≈ 1.28 %/天
+  assert.ok(Math.abs((row.socDropPct / row.durationHours * 24) - 1.2766) < 0.01);
+
+  const fallback = mapParkedDrain({
+    id: 4, start_time_ms: 1000, end_time_ms: 3_601_000, start_soc: 50, end_soc: 49,
+  })!;
+  assert.equal(fallback.socDropPct, 1); // 缺 soc_drop_pct 时按起止差算
+  assert.ok(fallback.durationHours > 0);
+  assert.equal(mapParkedDrain({ id: 5 }), null); // 缺时间直接丢弃
 });

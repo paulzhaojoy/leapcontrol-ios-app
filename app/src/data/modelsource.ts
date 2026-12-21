@@ -8,13 +8,14 @@
  *   GET /api/trips?vin=&limit=          -> { trips: MS trip[], count, live_vehicle }
  *   GET /api/tracks?trip_id=&vin=       -> { points: MS point[], count, coord_system }
  *   GET /api/charge-ledger?vin=&limit=  -> { vin, anchor, cycles: MS cycle[], pricing }
+ *   GET /api/parked-drains?vin=&limit=   -> { vin, items: MS parked drain[], count }
  *   POST /api/trips/stop                -> { ok, stopped, trip_id, end_time_ms, message }
  *
  * 配置存 localStorage：modelscope-config-v1 = { baseUrl, secret }
  * baseUrl 即魔搭 .ms.show 域名，secret 即创空间密文变量 API_SECRET。
  */
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
-import type { Charge, Trip } from './ha/measurements';
+import type { Charge, Trip, MetricSample } from './ha/measurements';
 import type { Point } from './ha/measurements';
 import type { LiveVehicles } from './cloud/LiveClient';
 import { readSetting, saveSetting } from './localDatabase.ts';
@@ -144,6 +145,8 @@ export function mapModelscopeTrip(raw: Record<string, unknown>, points: Record<s
     .filter(s => s.value != null) as { at: number; value: number }[];
   const socSamples = points.map(p => ({ at: num(p.ts_ms ?? p.at) ?? 0, value: num(p.soc) }))
     .filter(s => s.value != null) as { at: number; value: number | null }[];
+  const interiorTempSamples = points.map(p => ({ at: num(p.ts_ms ?? p.at) ?? 0, value: num(p.interior_temp_c) }))
+    .filter(s => s.value != null) as MetricSample[];
   return {
     id: MS_TRIP_PREFIX + id,
     source: 'live',
@@ -165,6 +168,9 @@ export function mapModelscopeTrip(raw: Record<string, unknown>, points: Record<s
     socSamples,
     startOdometerKm: num(raw.start_mileage),
     endOdometerKm: num(raw.end_mileage),
+    // ⚠️ 服务端已存但此前 App 未映射的字段
+    maxSpeedKmh: num(raw.max_speed_kmh),
+    interiorTempSamples,
   } as Trip;
 }
 
@@ -176,6 +182,11 @@ export function mapModelscopeCharge(raw: Record<string, unknown>): Charge | null
   const endedAt = num(raw.end_time_ms ?? raw.endedAt);
   const inProgress = raw.is_in_progress === 1 || raw.is_in_progress === true;
   const fast = raw.is_fast_charge === 1 || raw.is_fast_charge === true;
+  const energySlices = arr(raw.energy_slices).map(s => ({
+    s: num(s.s) ?? num(s.start_time_ms) ?? 0,
+    e: num(s.e) ?? num(s.end_time_ms) ?? 0,
+    kwh: num(s.kwh) ?? num(s.energy_kwh) ?? 0,
+  })).filter(s => s.s > 0 && s.e > s.s && s.kwh > 0);
   return {
     id: MS_CHARGE_PREFIX + id,
     source: 'live',
@@ -188,6 +199,10 @@ export function mapModelscopeCharge(raw: Record<string, unknown>): Charge | null
     socEnd: num(raw.end_soc),
     cost: null,
     partial: inProgress || raw.soc_estimated === 1,
+    // ⚠️ 服务端已存但此前 App 未映射的字段
+    anchorOdometerKm: num(raw.anchor_odometer_km),
+    settledDrivenKm: num(raw.settled_driven_km),
+    energySlices,
   } as Charge;
 }
 
@@ -228,6 +243,57 @@ export async function fetchModelScopeRecords(vin: string): Promise<ModelScopeRec
   const cycles = arr((chargeRes.data as Record<string, unknown>)?.cycles);
   const charges = cycles.map(mapModelscopeCharge).filter(Boolean) as Charge[];
   return { trips, charges };
+}
+
+/* ---------------- 驻车掉电记录 ---------------- */
+
+/** 魔搭 parked_drain_logs -> App 驻车掉电记录（零经纬度，仅能量/时长/SOC）。 */
+export type ParkedDrain = {
+  id: string;
+  startedAt: number;
+  endedAt: number;
+  durationHours: number;
+  socStart: number | null;
+  socEnd: number | null;
+  socDropPct: number;
+  energyKwh: number;
+  sentryRatio: number;
+  minBatteryTempC: number | null;
+  odometerKm: number | null;
+};
+
+export function mapParkedDrain(raw: Record<string, unknown>): ParkedDrain | null {
+  const id = num(raw.id);
+  const startedAt = num(raw.start_time_ms);
+  const endedAt = num(raw.end_time_ms);
+  if (id == null || startedAt == null || endedAt == null) return null;
+  const durationHours = num(raw.duration_hours) ?? Math.max(0, (endedAt - startedAt) / 3_600_000);
+  return {
+    id: `pd-${id}`,
+    startedAt,
+    endedAt,
+    durationHours,
+    socStart: num(raw.start_soc),
+    socEnd: num(raw.end_soc),
+    socDropPct: num(raw.soc_drop_pct) ?? Math.max(0, (num(raw.start_soc) ?? 0) - (num(raw.end_soc) ?? 0)),
+    energyKwh: num(raw.energy_kwh) ?? 0,
+    sentryRatio: num(raw.sentry_active_ratio) ?? 0,
+    minBatteryTempC: num(raw.min_battery_temp_c),
+    odometerKm: num(raw.odometer_km),
+  };
+}
+
+export async function fetchModelScopeParkedDrains(vin: string): Promise<ParkedDrain[]> {
+  const config = modelScopeConfig();
+  if (!config.baseUrl || !config.secret) return [];
+  const query = vin ? `?vin=${encodeURIComponent(vin)}&limit=200` : '?limit=200';
+  try {
+    const { status, data } = await request('GET', `${config.baseUrl}/api/parked-drains${query}`, config);
+    if (status < 200 || status >= 300) return [];
+    return arr((data as Record<string, unknown>)?.items).map(mapParkedDrain).filter(Boolean) as ParkedDrain[];
+  } catch {
+    return [];
+  }
 }
 
 export async function modelScopeHealth(): Promise<{ ok: boolean; reason: string }> {

@@ -1,0 +1,94 @@
+import { useMemo } from 'react';
+import type { ParkedDrain } from '../../data/modelsource';
+import { AppBar, Hint, value } from '../../ui/components';
+import { Icon } from '../../ui/Icon';
+import { useModelContext } from '../context';
+import { MotionValue } from './MotionValue';
+
+/** 本地周一 00:00（与 App 的“本周”口径一致）。 */
+function weekStart(now = Date.now()): number {
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  const day = d.getDay() || 7; // 周日=7
+  d.setDate(d.getDate() - day + 1);
+  return d.getTime();
+}
+
+const clock = (ts: number) => new Date(ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+const monthDay = (ts: number) => {
+  const d = new Date(ts);
+  return `${d.getMonth() + 1}/${d.getDate()} ${clock(ts)}`;
+};
+
+/** 折算日掉电率：掉电幅度 ÷ 静置小时 × 24。 */
+function dailyRate(row: ParkedDrain): number | null {
+  return row.durationHours > 0 ? row.socDropPct / row.durationHours * 24 : null;
+}
+
+function WeeklySummary({ rows, price }: { rows: ParkedDrain[]; price: number | null }) {
+  const totalKwh = rows.reduce((s, r) => s + r.energyKwh, 0);
+  const rates = rows.map(dailyRate).filter((v): v is number => v != null);
+  const avgRate = rates.length ? rates.reduce((a, b) => a + b, 0) / rates.length : null;
+  const synced = rows.length > 0;
+  return <section className="parked-summary" aria-label="本周驻车掉电汇总">
+    <div className="parked-summary-head">
+      <b>驻车待机能耗总览</b>
+      <span className={'parked-sync' + (synced ? ' synced' : '')}><i aria-hidden="true" />{synced ? '已同步' : '暂无数据'}</span>
+    </div>
+    <dl className="parked-summary-metrics">
+      <div><dt>归档次数</dt><dd className="num"><b><MotionValue text={String(rows.length)} /></b> <small>次</small></dd></div>
+      <div><dt>累计待机耗电</dt><dd className="num"><b><MotionValue text={value(totalKwh, 1)} /></b> <small>kWh</small></dd></div>
+      <div><dt>日均掉电率</dt><dd className="num"><b><MotionValue text={value(avgRate, 1)} /></b> <small>%/天</small></dd></div>
+    </dl>
+    {price != null && totalKwh > 0 && <p className="tiny muted parked-summary-note">按 {value(price, 2)} 元/kWh 估算，累计约 ¥{value(totalKwh * price, 2)}</p>}
+  </section>;
+}
+
+function DrainCard({ row, price }: { row: ParkedDrain; price: number | null }) {
+  const rate = dailyRate(row);
+  const label = row.sentryRatio >= 0.5 ? '哨兵开启' : '休眠静置';
+  const cost = price != null && row.energyKwh > 0 ? row.energyKwh * price : null;
+  return <section className="parked-card" aria-label={`驻车 ${monthDay(row.startedAt)} 至 ${monthDay(row.endedAt)}`}>
+    <div className="parked-card-head">
+      <b>{monthDay(row.startedAt)} <Icon name="chevron" size={12} /> {monthDay(row.endedAt)}</b>
+      <span className="parked-tag">{label}</span>
+    </div>
+    <div className="parked-card-line">
+      静置 {value(row.durationHours, 1)}h · {socText(row.socStart)} → {socText(row.socEnd)}
+      {row.minBatteryTempC != null && <> · 电池最低 {value(row.minBatteryTempC, 1)}°C</>}
+    </div>
+    <dl className="parked-card-metrics">
+      <div><dt>掉电幅度</dt><dd className="num drop"><b><MotionValue text={(row.socDropPct > 0 ? '-' : '') + value(row.socDropPct, 1)} /></b> <small>%</small></dd></div>
+      <div><dt>待机耗电</dt><dd className="num kwh"><b><MotionValue text={value(row.energyKwh, 2)} /></b> <small>kWh{cost != null ? ` · ≈¥${value(cost, 2)}` : ''}</small></dd></div>
+      <div><dt>折算日掉电</dt><dd className="num rate"><b><MotionValue text={value(rate, 1)} /></b> <small>%/天</small></dd></div>
+    </dl>
+  </section>;
+}
+
+const socText = (soc: number | null) => soc == null ? '—' : `${value(soc, 1)}%`;
+
+export function ParkedDrains() {
+  const m = useModelContext();
+  const drains = m.modelscope.parkedDrains;
+  const from = weekStart();
+  const weekRows = useMemo(() => drains.filter(r => r.endedAt >= from), [drains, from]);
+  // 汇总按本周口径；下方记录展示最近所有驻车归档（与截图一致，跨周也可见）。
+  const allRows = useMemo(() => drains.slice().sort((a, b) => b.startedAt - a.startedAt), [drains]);
+  // 均价取交流峰谷均值，仅用于“≈¥”估算展示。
+  const price = useMemo(() => {
+    const ac = m.tariff?.ac;
+    return ac ? (Number(ac.peak) + Number(ac.valley)) / 2 : null;
+  }, [m.tariff]);
+  return <>
+    <AppBar title="驻车掉电" back="/records" returnToOrigin
+      action={<button type="button" className="appbar-action icon-action" aria-label="刷新驻车记录"
+        onClick={() => void m.modelscope.syncNow().catch(() => m.setToast('刷新失败'))}><Icon name="refresh" size={21} /></button>} />
+    <div className="page parked-page">
+      {!m.modelscope.status.configured && <Hint>先在「记录设置 → 魔搭云端采集」里填服务地址和密码，即可查看驻车掉电记录。</Hint>}
+      {m.modelscope.status.configured && !drains.length && <Hint>云端暂无驻车掉电记录。车辆长时间锁车静置、且电量下降后会自动归档。</Hint>}
+      {weekRows.length > 0 && <WeeklySummary rows={weekRows} price={price} />}
+      {allRows.length > 0 && <h2 className="parked-list-title">驻车记录</h2>}
+      {allRows.map(row => <DrainCard key={row.id} row={row} price={price} />)}
+    </div>
+  </>;
+}

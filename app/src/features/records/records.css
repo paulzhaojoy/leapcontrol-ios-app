@@ -173,3 +173,52 @@
 html[data-theme=dark] .charge-thumbnail [data-series=bolt] { color: #b7a4ff; }
 html[data-theme=dark] .charge-thumbnail [data-series=battery] { color: #64daa8; }
 html[data-theme=dark] .charge-thumbnail [data-series=thermometer] { color: #ffac72; }
+
+/* ---------------- 驻车掉电 ---------------- */
+.records-actions .parked-entry {
+  display: inline-flex; align-items: center; gap: 3px; min-height: var(--tap-size);
+  padding: 0 8px; border: 0; background: transparent; border-radius: 12px;
+  color: var(--text2); font-size: 12px; font-weight: 550; cursor: pointer;
+}
+.records-actions .parked-entry svg { color: inherit; }
+.records-actions .parked-entry:active { background: var(--card-2); }
+
+.parked-page { padding-inline: var(--page-side); }
+.parked-summary {
+  margin-top: 10px; padding: 16px; border-radius: var(--r);
+  background: linear-gradient(135deg, rgba(34,131,96,.10), rgba(34,131,96,.02)), var(--card);
+  box-shadow: var(--shadow-card);
+}
+.parked-summary-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.parked-summary-head > b { font-size: 15px; font-weight: 650; }
+.parked-sync { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text2); }
+.parked-sync i { width: 7px; height: 7px; border-radius: 50%; background: var(--text2); opacity: .6; }
+.parked-sync.synced { color: var(--success); }
+.parked-sync.synced i { background: var(--success); opacity: 1; }
+.parked-summary-metrics { display: flex; justify-content: space-between; gap: 8px; margin: 0; }
+.parked-summary-metrics > div { flex: 1; min-width: 0; }
+.parked-summary-metrics dt { font-size: 12px; color: var(--text2); margin-bottom: 5px; }
+.parked-summary-metrics dd { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
+.parked-summary-metrics dd small { font-size: 11px; font-weight: 500; color: var(--text2); letter-spacing: normal; }
+.parked-summary-metrics > div:nth-child(2) dd { color: var(--success); }
+.parked-summary-metrics > div:nth-child(3) dd { color: var(--warning); }
+.parked-summary-note { margin: 12px 0 0; }
+
+.parked-list-title { font-size: 14px; font-weight: 650; margin: 18px 2px 10px; }
+.parked-card {
+  margin-bottom: 12px; padding: 15px 16px; border-radius: var(--r);
+  background: var(--card); box-shadow: var(--shadow-card);
+}
+.parked-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.parked-card-head > b { display: inline-flex; align-items: center; gap: 2px; font-size: 14px; font-weight: 650; }
+.parked-card-head > b svg { color: var(--text2); }
+.parked-tag { flex: none; font-size: 11px; color: var(--text2); background: var(--card-2); padding: 3px 8px; border-radius: 8px; }
+.parked-card-line { font-size: 12px; color: var(--text2); line-height: 1.5; }
+.parked-card-metrics { display: flex; justify-content: space-between; gap: 8px; margin: 13px 0 0; }
+.parked-card-metrics > div { flex: 1; min-width: 0; text-align: center; }
+.parked-card-metrics dt { font-size: 12px; color: var(--text2); margin-bottom: 5px; }
+.parked-card-metrics dd { margin: 0; font-size: 19px; font-weight: 650; }
+.parked-card-metrics dd small { display: block; font-size: 10px; font-weight: 500; color: var(--text2); margin-top: 2px; }
+.parked-card-metrics .drop b { color: var(--error); }
+.parked-card-metrics .kwh b { color: var(--success); }
+.parked-card-metrics .rate b { color: var(--warning); }

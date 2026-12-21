@@ -14,9 +14,19 @@ export type Trip = TripSummary & { route: Point[]; speeds: { at: number; value: 
   rangeStartKm?: number | null; rangeEndKm?: number | null; rangeComparable?: boolean; reconstructed?: boolean;
   startOdometerKm?: number | null; endOdometerKm?: number | null; lastSampleAt?: number; formerIds?: string[];
   expiresAt?: number; manuallyEnded?: boolean;
-  mileageRemainder?: boolean };
+  mileageRemainder?: boolean;
+  /** 魔搭云端存储的最高速度（km/h），比轨迹采样更准。 */
+  maxSpeedKmh?: number | null;
+  /** 魔搭轨迹点车内温度采样（°C），用于行程详情温度展示。 */
+  interiorTempSamples?: MetricSample[] };
 export type Charge = ChargeSession & { position?: Point; powers: { at: number; value: number }[]; powerTimeline?: MetricSample[]; socSamples?: MetricSample[]; batteryTemperatures?: MetricSample[]; group?: 'archive'; active?: boolean;
-  energyBasis?: 'official' | 'soc'; sampledId?: string; minRecordedBatteryTempC?: number };
+  energyBasis?: 'official' | 'soc'; sampledId?: string; minRecordedBatteryTempC?: number;
+  /** 魔搭充电总里程锚点（km）：本次充电前表显总里程。 */
+  anchorOdometerKm?: number | null;
+  /** 魔搭上次停充到本次充电之间已行驶里程（km）。 */
+  settledDrivenKm?: number | null;
+  /** 魔搭 5 分钟电量桶 {s,e,kwh}，可换算最低/最高/平均功率与高功率占比。 */
+  energySlices?: { s: number; e: number; kwh: number }[] };
 
 const haRangeBases = new Set(['live', 'CLTC:ev', 'WLTC:ev', 'CLTC:total', 'WLTC:total', 't03:expected']);
 function rangeKm(value: unknown) {
