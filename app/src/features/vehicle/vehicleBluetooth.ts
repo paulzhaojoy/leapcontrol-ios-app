@@ -17,7 +17,7 @@ export const proximityFeatures = [
 type Feature = 'key' | typeof proximityFeatures[number][0];
 type Identity = { vin: string; accountId: string };
 type VehicleSession = Identity & { connected: boolean; authenticated: boolean; features: Feature[];
-  sessionId?: string; locked?: boolean | null; passiveKey?: KeyRuntime };
+  sessionId?: string; locked?: boolean | null; passiveKey?: KeyRuntime; diagnostic?: string };
 type KeyReadback = Identity & { sessionId: string; locked: boolean | null };
 type KeyCandidate = { id: string; name: string };
 export type KeyMode = { autoUnlock: boolean; autoLock: boolean };
@@ -68,6 +68,7 @@ export function useVehicleBluetooth() {
   const [session, setSession] = useState<VehicleSession | null>(null);
   const [key, setKey] = useState<(Identity & KeyRuntime) | null>(null);
   const [candidates, setCandidates] = useState<KeyCandidate[]>([]);
+  const [keyDiagnostic, setKeyDiagnostic] = useState('');
   const mounted = useRef(false);
   const revision = useRef(0);
   const connecting = useRef<{ id: string; abort: AbortController }>();
@@ -89,7 +90,10 @@ export function useVehicleBluetooth() {
         if (current === revision.current) setKey({ ...status, vin, accountId });
       }).catch(() => {});
       void driver.getSession({ vin, accountId }).then(session => {
-        if (current === revision.current) setSession(session);
+        if (current === revision.current) {
+          setSession(session);
+          setKeyDiagnostic(session?.diagnostic ?? '');
+        }
       }).catch(() => {});
     };
     const listeners = native ? [driver.addListener('sessionChanged', refresh), driver.addListener('lockStateChanged', refresh)] : [];
@@ -287,6 +291,7 @@ export function useVehicleBluetooth() {
   }
   return { allowed, demo, live, shared, keyIssue, keyLive, keySession, connected, supports, connect, openRemote,
     enrollKey, connectKey, disableKey, setKeyZone, keyConfig, selectKeyDevice, cancelKeyConnection, candidates, setLock,
+    keyDiagnostic,
     locked: keySession ? verified?.locked ?? null : null,
     label: demo ? '演示模式' : connected ? '蓝牙已连接' :
       keyConfig?.pending ? keyConfig.running === false ? '等待蓝牙就绪' : '等待靠近车辆' : '蓝牙未连接',

@@ -122,6 +122,10 @@ export function BluetoothKeyCard({ bluetooth, scope, compact }: { bluetooth: Veh
     </fieldset>
   </div>;
   return <Section className="bluetooth-key-card" title={<>蓝牙钥匙{toggleKey}</>}>
+    {!bluetooth.demo && bluetooth.keyDiagnostic && !bluetooth.connected && <div className="bt-diagnostic" role="status">
+      <strong>蓝牙诊断（长按可复制，发给开发者）：</strong>
+      <span>{bluetooth.keyDiagnostic}</span>
+    </div>}
     {firstDiscovery && <Row icon="bluetooth" title="手动选择本车蓝牙" disabled={busy} onClick={() => {
       show('pair');
       void apply(settings);

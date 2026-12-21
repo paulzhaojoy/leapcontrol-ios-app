@@ -636,6 +636,9 @@ html[data-theme="dark"] { color-scheme: dark; }
 .sentry-row.unavailable .control-icon { background: var(--card-2); color: inherit; }
 .sentry-slider:disabled { opacity: .55; }
 .control-help { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text2); }
+.bt-diagnostic { display: grid; gap: 4px; margin: 0 0 12px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--card-2); color: var(--text2); font-size: 12px; line-height: 1.5; user-select: text; -webkit-user-select: text; }
+.bt-diagnostic strong { color: var(--text1); }
+.bt-diagnostic span { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
 .ble-status { margin-left: auto; gap: 4px; color: var(--text2); font-size: 11px; font-weight: 500; }
 .ble-status svg { flex: none; }
 .bluetooth-key-card .secH .switch { margin-inline-start: auto; }
