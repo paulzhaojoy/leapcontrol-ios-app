@@ -1,0 +1,341 @@
+import CommonCrypto
+import CryptoKit
+import Foundation
+import Security
+import VehicleSM
+
+enum VehicleKeyError: Error {
+    case invalidCertificate, invalidFrame, encryption
+}
+
+enum VehicleKeyType: Int, Codable {
+    case ecc = 0, sm = 1
+}
+
+struct VehicleKeyMaterial: Codable {
+    // Keychain records saved before SM support contained only P-256 keys.
+    let keyType: VehicleKeyType?
+    let publicKey: String
+    let passwordCard: String
+    let template: String
+    let signature: String
+    var address: String?
+
+    func certificate() throws -> VehicleKeyCertificate {
+        try VehicleKeyCertificate(publicKey: publicKey, passwordCard: passwordCard, template: template,
+                                  signature: signature, keyType: keyType ?? .ecc)
+    }
+}
+
+// Discovery only narrows candidates. Trust and persist the system UUID only
+// after the encrypted vehicle response and configuration acknowledgement.
+struct VehicleKeyDiscovery {
+    private let vin: Data
+    private let address: Data?
+
+    init(vin: String, address: String?) {
+        self.vin = Data(vin.utf8)
+        let parts = address?.split(separator: ":", omittingEmptySubsequences: false) ?? []
+        let bytes = parts.compactMap { $0.count == 2 ? UInt8($0, radix: 16) : nil }
+        self.address = parts.count == 6 && bytes.count == 6 && !bytes.allSatisfy({ $0 == 0 }) &&
+            !bytes.allSatisfy({ $0 == 255 }) ? Data(bytes) : nil
+    }
+
+    func matches(name: String?, manufacturer: Data?, service: Data?) -> Bool {
+        let payloads = [manufacturer.map { Data($0.dropFirst(2)) }, service].compactMap { $0 }
+        let tokens = (name ?? "").uppercased().split { !$0.isLetter && !$0.isNumber }
+        if vin.count == 17 && (tokens.contains { Data($0.utf8) == vin } ||
+            payloads.contains { $0.range(of: vin) != nil }) { return true }
+        guard let address else { return false }
+        let bytes = address.map { String(format: "%02X", $0) }
+        let hex = bytes.joined()
+        let canonical = bytes.joined(separator: ":")
+        if tokens.contains(where: { $0 == hex }) || name?.uppercased() == canonical { return true }
+        let reversed = Data(address.reversed())
+        return payloads.contains { data in
+            if data.range(of: address) != nil || data.range(of: reversed) != nil { return true }
+            let text = String(decoding: data, as: UTF8.self).uppercased()
+            return text.contains(canonical) || text.split(whereSeparator: { !$0.isHexDigit }).contains { $0 == hex }
+        }
+    }
+}
+
+struct VehicleKeyCertificate {
+    enum Peer {
+        case ecc(P256.KeyAgreement.PublicKey)
+        case sm(LMVehiclePoint)
+    }
+    let peer: Peer
+    let passwordCard: Data
+    let fields: [Substring]
+    let proof: Data
+
+    init(publicKey: String, passwordCard: String, template: String, signature: String, keyType: VehicleKeyType = .ecc) throws {
+        guard (80...4096).contains(passwordCard.utf8.count), passwordCard.utf8.allSatisfy({ (32...126).contains($0) }),
+              template.utf8.count <= 4096, signature.utf8.count <= 4096,
+              let proof = Data(base64Encoded: signature), !proof.isEmpty else { throw VehicleKeyError.invalidCertificate }
+        let fields = template.split(separator: ";", omittingEmptySubsequences: false)
+        guard fields.count >= 6 else { throw VehicleKeyError.invalidCertificate }
+        switch keyType {
+        case .ecc:
+            guard publicKey.utf8.count <= 128, let point = Data(base64Encoded: publicKey),
+                  point.count == 65, point.first == 4 else { throw VehicleKeyError.invalidCertificate }
+            peer = .ecc(try P256.KeyAgreement.PublicKey(x963Representation: point))
+        case .sm:
+            guard publicKey.utf8.count <= 65_536 else { throw VehicleKeyError.invalidCertificate }
+            var body = publicKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            let begin = "-----BEGIN CERTIFICATE-----", end = "-----END CERTIFICATE-----"
+            if body.hasPrefix(begin), body.hasSuffix(end) {
+                body = String(body.dropFirst(begin.count).dropLast(end.count))
+            }
+            var point = LMVehiclePoint()
+            guard let der = Data(base64Encoded: body.filter { !$0.isWhitespace }), !der.isEmpty,
+                  der.withUnsafeBytes({ lm_sm_peer($0.bindMemory(to: UInt8.self).baseAddress, der.count, &point) })
+            else { throw VehicleKeyError.invalidCertificate }
+            peer = .sm(point)
+        }
+        self.passwordCard = Data(passwordCard.utf8)
+        self.fields = fields
+        self.proof = proof
+    }
+}
+
+enum VehicleLockAction: UInt8 {
+    case unlock = 1
+    case lock = 2
+
+    init(locked: Bool) { self = locked ? .lock : .unlock }
+    var locked: Bool { self == .lock }
+}
+
+struct VehicleKeyMode: Codable, Equatable {
+    let autoUnlock: Bool
+    let autoLock: Bool
+    var automatic: Bool { autoUnlock || autoLock }
+}
+
+enum VehicleKeyZone: String, Codable {
+    case standard = "default"
+    case near
+    case far
+
+    func distance(modernCar: Bool) -> UInt8 {
+        switch self {
+        case .standard: return modernCar ? 4 : 8
+        case .near: return 4
+        case .far: return 7
+        }
+    }
+}
+
+final class VehicleKeyProtocol {
+    private let keyType: VehicleKeyType
+    private let sessionID: UInt32
+    private let publicKey: Data
+    private var key: Data
+    private var iv: Data
+
+    init(vin: String, certificate: VehicleKeyCertificate) throws {
+        var identity: UInt32 = 0
+        guard SecRandomCopyBytes(kSecRandomDefault, MemoryLayout<UInt32>.size, &identity) == errSecSuccess else {
+            throw VehicleKeyError.encryption
+        }
+        var selector = Self.littleEndian(identity)
+        selector.append(contentsOf: vin.utf8.reversed())
+        var digest: [UInt8]
+        switch certificate.peer {
+        case .ecc(let peer):
+            keyType = .ecc
+            let privateKey = P256.KeyAgreement.PrivateKey()
+            let secret = try privateKey.sharedSecretFromKeyAgreement(with: peer)
+            publicKey = privateKey.publicKey.x963Representation
+            let offset = Int(Array(SHA256.hash(data: selector))[0] >> 4) * 5
+            var hash = SHA256()
+            hash.update(data: certificate.passwordCard[offset..<offset + 5])
+            secret.withUnsafeBytes { hash.update(bufferPointer: $0) }
+            digest = Array(hash.finalize())
+        case .sm(var peer):
+            keyType = .sm
+            var local = [UInt8](repeating: 0, count: 65)
+            var shared = [UInt8](repeating: 0, count: 32)
+            defer { shared.resetBytes(in: shared.indices) }
+            guard lm_sm_exchange(&peer, &local, &shared) else { throw VehicleKeyError.encryption }
+            publicKey = Data(local)
+            digest = [UInt8](repeating: 0, count: 32)
+            lm_sm_digest(Array(selector), selector.count, &digest)
+            let offset = Int(digest[0] >> 4) * 5
+            var input = Array(certificate.passwordCard[offset..<offset + 5]) + shared
+            defer { input.resetBytes(in: input.indices) }
+            lm_sm_digest(input, input.count, &digest)
+        }
+        defer { digest.resetBytes(in: digest.indices) }
+        sessionID = identity
+        key = Self.hex(digest.prefix(8))
+        iv = Self.hex(digest.suffix(8))
+    }
+
+    deinit {
+        key.resetBytes(in: key.indices)
+        iv.resetBytes(in: iv.indices)
+    }
+
+    func authenticate(_ certificate: VehicleKeyCertificate, account: String, device: String, modernCar: Bool,
+                      mode: VehicleKeyMode? = nil, zone: VehicleKeyZone = .standard, seconds: UInt64) throws -> Data {
+        let fields = certificate.fields
+        let distance = zone.distance(modernCar: modernCar)
+        let calibration = modernCar ? "69;1.00;0\(distance);21" : "56;2.00;0\(distance);16"
+        let lock = mode?.autoLock == true ? 1 : 0
+        let unlock = mode?.autoUnlock == true ? 1 : 0
+        let text = Data("\(seconds);\(fields[0]);\(account);\(device);\(fields[3]);\(fields[4]);\(fields[5]);\(calibration);1;\(lock);\(unlock);0;".utf8)
+        var plaintext = Self.littleEndian(UInt32(text.count))
+        defer { plaintext.resetBytes(in: plaintext.indices) }
+        plaintext.append(text)
+        plaintext.append(certificate.proof)
+        let ciphertext = try crypt(plaintext, operation: CCOperation(kCCEncrypt)).base64EncodedData()
+        let length = 4 + publicKey.count + ciphertext.count + 2
+        guard let size = UInt16(exactly: length) else { throw VehicleKeyError.invalidCertificate }
+        var frame = Data([0xaa, 0xae])
+        frame.append(Self.littleEndian(size))
+        frame.append(Self.littleEndian(sessionID))
+        frame.append(publicKey)
+        frame.append(ciphertext)
+        frame.append(contentsOf: [1, 9])
+        return frame
+    }
+
+    func command(_ action: VehicleLockAction, seconds: UInt64) throws -> Data {
+        var body = Self.littleEndian(seconds)
+        body.append(action.rawValue)
+        return try businessFrame(body)
+    }
+
+    func configuration(_ mode: VehicleKeyMode, modernCar: Bool, minor: Int, zone: VehicleKeyZone = .standard, seconds: UInt64) throws -> Data {
+        try businessFrame(Self.configurationBody(mode, modernCar: modernCar, minor: minor, zone: zone, seconds: seconds))
+    }
+
+    static func configurationBody(_ mode: VehicleKeyMode, modernCar: Bool, minor: Int,
+                                  zone: VehicleKeyZone = .standard, seconds: UInt64) -> Data {
+        var body = littleEndian(seconds)
+        let distance = zone.distance(modernCar: modernCar)
+        body.append(contentsOf: modernCar ? [3, 69, 100, 0, distance, 21] : [3, 56, 200, 0, distance, 16])
+        let unlock: UInt8 = mode.autoUnlock ? 1 : 0
+        let lock: UInt8 = mode.autoLock ? 1 : 0
+        body.append(contentsOf: minor < 9 ? [unlock, lock] : [mode.automatic ? 1 : 0, lock, unlock, 0])
+        return body
+    }
+
+    static func acceptsConfiguration(_ response: String) -> Bool {
+        response == "2;3;0" || response == "2;3;00"
+    }
+
+    private func businessFrame(_ body: Data) throws -> Data {
+        var plaintext = Data([Self.crc(body)])
+        defer { plaintext.resetBytes(in: plaintext.indices) }
+        plaintext.append(body)
+        let ciphertext = try crypt(plaintext, operation: CCOperation(kCCEncrypt)).base64EncodedData()
+        var frame = Data([0xaa, 0xab])
+        frame.append(Self.littleEndian(UInt32(ciphertext.count)))
+        frame.append(ciphertext)
+        return frame
+    }
+
+    func response(_ payload: Data) throws -> String {
+        guard let encrypted = Data(base64Encoded: payload) else { throw VehicleKeyError.invalidFrame }
+        var plain = try crypt(encrypted, operation: CCOperation(kCCDecrypt))
+        defer { plain.resetBytes(in: plain.indices) }
+        guard let text = String(data: plain, encoding: .utf8) else { throw VehicleKeyError.invalidFrame }
+        return text
+    }
+
+    private func crypt(_ data: Data, operation: CCOperation) throws -> Data {
+        var output = Data(count: data.count + kCCBlockSizeAES128)
+        let capacity = output.count
+        var written = 0
+        let status = output.withUnsafeMutableBytes { destination in
+            data.withUnsafeBytes { source in
+                key.withUnsafeBytes { keyBytes in
+                    iv.withUnsafeBytes { ivBytes in
+                        if keyType == .sm {
+                            return lm_sm_crypt(operation == CCOperation(kCCEncrypt), keyBytes.baseAddress,
+                                ivBytes.baseAddress, source.baseAddress, data.count, destination.baseAddress,
+                                capacity, &written) ? Int32(kCCSuccess) : Int32(kCCDecodeError)
+                        }
+                        return CCCrypt(operation, CCAlgorithm(kCCAlgorithmAES), CCOptions(kCCOptionPKCS7Padding),
+                                keyBytes.baseAddress, key.count, ivBytes.baseAddress, source.baseAddress, data.count,
+                                destination.baseAddress, capacity, &written)
+                    }
+                }
+            }
+        }
+        guard status == kCCSuccess else { throw VehicleKeyError.encryption }
+        output.count = written
+        return output
+    }
+
+    private static func hex(_ bytes: ArraySlice<UInt8>) -> Data {
+        let digits = Array("0123456789abcdef".utf8)
+        return Data(bytes.flatMap { [digits[Int($0 >> 4)], digits[Int($0 & 15)]] })
+    }
+
+    private static func littleEndian<T: FixedWidthInteger>(_ value: T) -> Data {
+        withUnsafeBytes(of: value.littleEndian) { Data($0) }
+    }
+
+    private static func crc(_ data: Data) -> UInt8 {
+        var result: UInt8 = 0
+        for byte in data {
+            result ^= byte
+            for _ in 0..<8 {
+                let carry = result & 0x80
+                result = (result << 1) ^ (carry == 0 ? 0 : 0x07)
+            }
+        }
+        return result
+    }
+}
+
+enum VehicleKeyFrame {
+    case encrypted(Data)
+    case rejected
+    case lockEvent(VehicleLockAction, active: Bool)
+}
+
+struct VehicleKeyFrameDecoder {
+    private static let maximumFrame = 65_539
+    private var buffer: [UInt8] = []
+
+    mutating func append(_ bytes: Data) throws -> [VehicleKeyFrame] {
+        guard bytes.count <= 512, buffer.count + bytes.count <= Self.maximumFrame + 512 else { throw VehicleKeyError.invalidFrame }
+        buffer.append(contentsOf: bytes)
+        var frames: [VehicleKeyFrame] = []
+        var start = 0
+        while buffer.count - start >= 2 {
+            let type = buffer[start + 1]
+            guard buffer[start] == 0xaa, type == 0xab || type == 0xac else {
+                start += 1
+                continue
+            }
+            let header = type == 0xab ? 6 : 10
+            guard buffer.count - start >= header else { break }
+            let lengthStart = start + header - 4
+            let size = (0..<4).reduce(0) { $0 | (Int(buffer[lengthStart + $1]) << ($1 * 8)) }
+            guard (1...Self.maximumFrame - header).contains(size) else {
+                start += 1
+                continue
+            }
+            let end = start + header + size
+            guard buffer.count >= end else { break }
+            let payload = start + header
+            if type == 0xab {
+                frames.append(.encrypted(Data(buffer[payload..<end])))
+            } else if buffer[start + 5] == 1 {
+                frames.append(.rejected)
+            } else if buffer[start + 5] == 2, size >= 3, let action = VehicleLockAction(rawValue: buffer[payload + 2]) {
+                frames.append(.lockEvent(action, active: buffer[payload + 1] == 1))
+            }
+            start = end
+        }
+        if start > 0 { buffer.removeFirst(start) }
+        return frames
+    }
+}

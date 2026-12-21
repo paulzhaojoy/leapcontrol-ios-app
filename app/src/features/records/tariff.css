@@ -1,0 +1,26 @@
+.tariff-sheet .seg button { min-height: 40px; font-size: 14px; }
+.tariff-section { margin: 14px 0; font-variant-numeric: tabular-nums; }
+.tariff-section .seg { background: transparent; gap: 9px; padding: 0; }
+.tariff-section .seg button { color: var(--text2); border: 1px solid var(--line); }
+.tariff-section .seg button.on { border-color: var(--accent); color: var(--accent); background: rgba(var(--accent-rgb),.08); box-shadow: none; }
+.tariff-head, .tariff-field { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; }
+.tariff-head { margin: 20px 0 8px; }
+.tariff-head span { font-size: 12px; color: var(--text2); }
+.tariff-field, .period-row { min-height: 59px; border-bottom: 1px solid var(--line); }
+.tariff-field > :last-child { width: min(62%, 178px); }
+.tariff-stepper { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; background: var(--card-2); border-radius: 12px; }
+.tariff-stepper button, .del-period { border: none; background: none; color: var(--accent); display: grid; place-items: center; min-height: var(--tap-size); width: clamp(32px, 10vw, 44px); padding: 0; }
+.tariff-stepper button:disabled { opacity: .35; }
+.tariff-stepper input { background: none; border: none; color: var(--text); padding: 0; min-width: 0; text-align: center; height: 44px; font: 550 16px var(--numeric); appearance: textfield; }
+.tariff-stepper input::-webkit-inner-spin-button { appearance: none; }
+.period-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; gap: 6px; align-items: center; }
+.period-row .time-range-trigger { padding: 4px 7px; gap: 2px; font-size: clamp(12px, 3.6vw, 15px); }
+.del-period { color: var(--error); width: 30px; }
+.tariff-periods .add-period { display: flex; align-items: center; justify-content: center; gap: 5px; width: 100%; min-height: var(--tap-size); }
+.tariff-sheet [role=alert] { font-size: 13px; color: var(--error); }
+@media (max-width: 359px) {
+  .period-row .choice-trigger svg { display: none; }
+  .period-row .choice-trigger { justify-content: center; padding-inline: 2px; }
+  .period-row { grid-template-columns: minmax(0,.93fr) minmax(0,1.07fr) auto; gap: 4px; }
+  .tariff-stepper button { width: 28px; }
+}

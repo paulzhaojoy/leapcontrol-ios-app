@@ -1,0 +1,4 @@
+module VehicleSM {
+    header "VehicleSM.h"
+    export *
+}

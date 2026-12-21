@@ -1,0 +1,95 @@
+.app-screen .location-bar {
+  display: grid; grid-template-columns: var(--tap-size) minmax(0,1fr) var(--tap-size);
+  padding-block: max(12px, calc(var(--safe-top) + 7px)) 7px;
+}
+.location-bar .grow { text-align: center; }
+.page.location-page { padding-inline: clamp(14px,4.62vw,18px); padding-top: 0; }
+.location-map { padding: 0; overflow: hidden; aspect-ratio: 1.58; min-height: 180px; max-height: 300px; }
+.location-map .amap-view { border-radius: inherit; }
+/* Keep map tiles intact when the address editor changes the page height. */
+:root[data-platform=android] .location-map .amap-tiles { transform: translateZ(0); }
+.location-map .amap-ctl > button { width: var(--tap-size); height: var(--tap-size); }
+.location-map .amap-ctl > button::before { border-radius: 50%; box-shadow: var(--shadow-small); }
+.parking-heading { display: flex; justify-content: space-between; gap: 8px; align-items: center; min-height: 36px; }
+.parking-heading :is(h2,h3), .parking-walk h3 { margin: 0; font-size: 17px; letter-spacing: -.25px; font-weight: 600; overflow-wrap: anywhere; }
+.parking-heading span { font-size: 12px; color: var(--text2); white-space: nowrap; }
+.parking-heading button { min-height: var(--tap-size); flex: none; }
+.parking-description, .parking-note { color: var(--text2); margin: 0; line-height: 1.55; overflow-wrap: anywhere; }
+.parking-description { font-size: 14px; }
+.parking-note { font-size: 12px; margin: 10px 0 15px; }
+.location-position { margin-bottom: 18px; }
+.loc-actions { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; margin-top: 13px; }
+.loc-actions .btn {
+  gap: 4px; min-height: 49px; height: auto; padding: 5px 2px; font-weight: 500;
+  font-size: clamp(12px,3.2vw,14px); border-radius: 13px; white-space: nowrap;
+}
+.loc-actions .btn.ink-button { background: #26394d; color: white; }
+html[data-theme=dark] .loc-actions .btn.ink-button { background: var(--text); color: var(--bg); }
+.loc-actions .btn.secondary { background: var(--card-2); box-shadow: none; }
+.location-favorites.sec { margin: 0; padding: 0; gap: 0; background: none; box-shadow: none; }
+.location-favorites .secH { margin: 0; font-size: 17px; }
+.location-favorites .secH button { min-height: var(--tap-size); font-size: 14px; }
+.location-favorites .row { gap: 0; height: 60px; flex: none; padding: 0; }
+.favorite-focus {
+  display: flex; align-items: center; flex: 1; min-width: 0; height: 100%; gap: 9px;
+  border: 0; background: transparent; color: inherit; text-align: start; padding: 0 6px 0 0; font: inherit;
+}
+.favorite-focus:enabled:active { opacity: .66; }
+.favorite-focus:disabled { opacity: 1; }
+.favorite-change { flex: none; font-size: 13px; color: var(--accent); }
+.favorite-icons { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 9px; margin: 16px 0 20px; }
+.favorite-icons button {
+  display: flex; flex-direction: column; gap: 5px; align-items: center; justify-content: center;
+  min-height: 66px; border: 0; border-radius: 16px; font-size: 12px; color: var(--text2); background: var(--card-2);
+  box-shadow: var(--shadow-small);
+}
+.favorite-icons button[aria-pressed=true] { color: var(--on-accent); background: var(--accent); }
+.location-favorites .row .t, .location-favorites .row .t small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.location-favorites .row .t { font-size: 14px; line-height: 20px; }
+.location-favorites .row .t small { margin-top: 2px; font-size: 12px; line-height: 17px; }
+.location-favorites .favorite-delete { width: var(--tap-size); height: var(--tap-size); margin-right: -6px; }
+.location-favorites .favorite-add {
+  position: relative; isolation: isolate; align-self: center; width: 52px; min-height: var(--tap-size);
+  margin-block: 6px; border-radius: 50%; color: var(--text); background: transparent;
+}
+.favorite-add::before {
+  content: ''; position: absolute; z-index: -1; inset: 0; margin: auto;
+  width: 34px; height: 34px; border-radius: 50%; background: var(--card-2);
+}
+.favorite-add:active::before { background: var(--bg-soft); }
+.favorite-tools { display: flex; flex: none; align-items: center; margin-right: -6px; }
+.favorite-tools button { width: var(--tap-size); height: var(--tap-size); background: transparent; border: 0; color: var(--text2); display: grid; place-items: center; border-radius: 50%; }
+.favorite-tools button:active { background: var(--card-2); }
+.favorite-tools button[aria-pressed=true], .favorite-tools .favorite-send { color: var(--accent); }
+.favorite-tools .favorite-send:disabled, .favorite-tools button:disabled { color: var(--text2); opacity: .45; }
+.location-map { scroll-margin-top: calc(70px + var(--safe-top)); }
+:is(.amap-favorite,.amap-focus-pin) {
+  --pin-bg: var(--accent); --pin-ink: var(--on-accent);
+  position: absolute; z-index: 2; pointer-events: none; transform: translate(-50%,-100%); display: grid; justify-items: center;
+}
+:is(.amap-favorite,.amap-focus-pin).is-focused { --pin-bg: var(--text); --pin-ink: var(--card); z-index: 3; }
+:is(.amap-favorite,.amap-focus-pin) span {
+  display: grid; place-items: center; width: 29px; height: 29px;
+  border-radius: 50%; background: var(--pin-bg); color: var(--pin-ink); box-shadow: var(--shadow-small);
+}
+:is(.amap-favorite,.amap-focus-pin)::after { content: ''; margin-top: -2px; border: 6px solid transparent; border-top: 8px solid var(--pin-bg); border-bottom: 0; }
+:is(.amap-favorite,.amap-focus-pin).near-car { margin-top: -15px; }
+.location-page .inline-details { margin-top: 0; border-top: 1px solid var(--line); font-size: 13px; }
+.location-page .inline-details summary { padding-block: 14px; }
+.parking-view, .parking-route { position: relative; overflow: hidden; border-radius: 20px; width: 100%; background: var(--card-2); }
+.parking-view { margin-inline: auto; }
+.parking-view button { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.parking-view[data-zoom] { overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; }
+.parking-view[data-zoom] button { width: 200%; height: 200%; cursor: zoom-out; }
+.parking-view img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.parking-view + .parking-heading { margin-top: 10px; }
+.parking-route { aspect-ratio: 354/198; color: var(--accent); }
+.parking-route > svg { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; }
+.parking-route > span {
+  position: absolute; left: 63.84%; top: 58.08%; transform: translate(-50%,-50%);
+  display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
+  background: var(--accent); color: var(--on-accent); border: 2px solid white; box-shadow: 0 0 0 9px rgba(var(--accent-rgb),.14);
+}
+.parking-route > small { position: absolute; bottom: 7px; left: 8px; padding: 3px 5px; font-size: 10px; border-radius: 5px; background: var(--card); color: var(--text2); }
+.parking-walk h3 { margin: 20px 0 5px; }
+.parking-walk .btn { min-height: 52px; border-radius: 16px; font-size: 16px; }

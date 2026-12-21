@@ -1,0 +1,143 @@
+.app-screen .record-detail-header {
+  display: grid; grid-template-columns: var(--tap-size) minmax(0, 1fr) var(--tap-size);
+  align-items: center; padding: max(12px, calc(var(--safe-top) + 7px)) 9px 10px; gap: 2px; background: var(--bg);
+}
+.record-detail-header .grow { text-align: center; }
+.record-detail-title { display: inline-flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 5px; font-size: 14px; font-weight: 500; }
+.record-detail-title b { font: 550 21px/1.2 var(--numeric); letter-spacing: -.7px; }
+.record-detail-date .record-date { justify-content: center; }
+.record-detail-title > span:not(.sr-only,.src-badge) { color: var(--text2); }
+.record-detail-date { font-size: 12px; color: var(--text2); font-variant-numeric: tabular-nums; }
+.page.no-nav.record-detail {
+  padding-inline: clamp(12px,4.62vw,18px);
+  padding-bottom: calc(clamp(120px, 24vh, 210px) + var(--safe-bottom));
+}
+.record-detail-content {
+  --record-map-height: clamp(142px, calc(44vh - 102px), 280px);
+  --record-map-height: clamp(142px, calc(44dvh - 102px), 280px);
+  --trip-plot: #2b7767;
+  --charge-plot: #7667bc;
+  --trip-origin: #087dc2;
+  --trip-destination: #d74b27;
+}
+[data-theme=dark] .record-detail-content { --trip-plot: #7ed0b7; --charge-plot: #b9abfa; --trip-origin: #49b9ff; --trip-destination: #ff764b; }
+.record-detail-content > * + * { margin-top: 9px; }
+.record-detail-content .amap-view { border-radius: 15px; --map-control-opacity: .9; }
+.record-detail-content .amap-ctl > button { width: var(--tap-size); height: var(--tap-size); }
+.record-detail-content .amap-ctl > button::before { border-radius: 50%; box-shadow: 0 3px 10px #1829391c; }
+.illustrated-map { position: absolute; inset: -12%; }
+.amap-tiles .demo-roads { z-index: 0; inset: 0; width: 100%; height: 100%; opacity: .87; }
+.illustrated-map .demo-roads { filter: saturate(.67); }
+html[data-theme=dark] .amap-tiles .demo-roads { --map-land: #e8edf1; --map-park: #cfe5d8; --map-park-light: #d6e8dd; --map-water: #b4deef; --map-minor: white; --map-major: white; --map-arterial: #f7f3e6; }
+.map-sample-time {
+  position: absolute; transform: translate(-50%,calc(-100% - 12px)); pointer-events: none; border: 1.5px solid white;
+  padding: 3px 8px; border-radius: 9px; background: #235e7d; color: white; font: 550 11px/15px var(--numeric);
+}
+.record-detail-content .amap-route-cursor { fill: var(--trip-origin); }
+/* Rotating the marker together with its text can corrupt Android WebView tiles.
+   Rotate only the shape. The label and its hit target stay in the map's axes. */
+.record-detail-content .amap-car.record-station {
+  transform: translate(-50%,-100%); background: none; color: white; border: 0; padding: 0; box-shadow: none;
+}
+.record-station::before {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  transform: rotate(-45deg); background: #7765ad; border: 2px solid white; border-radius: 50% 50% 50% 7px;
+}
+.record-station > span {
+  position: absolute; left: 50%; top: 50%; display: grid; width: max-content; max-width: 52vw;
+  overflow-wrap: anywhere; text-align: center; transform: translate(-50%, 26px);
+  color: var(--text); font-size: 13px; font-weight: 600; line-height: 1.5; pointer-events: none;
+  text-shadow: 0 0 4px var(--card), 0 0 4px var(--card), 0 0 6px var(--card);
+}
+.record-station time { font-size: 11px; font-weight: 550; color: var(--charge-plot); }
+.record-detail-content .trip-legs { --leg-gap: 9px; padding: 2px 4px 3px; }
+.record-detail-content .trip-leg { line-height: 20px; gap: 9px; }
+.trip-leg-body strong { display: block; font-size: 14px; font-weight: 580; overflow-wrap: anywhere; }
+.record-detail-content .trip-leg time { font-size: 12px; }
+.record-stack { position: relative; isolation: isolate; padding-bottom: var(--tap-size); }
+.record-face { position: relative; z-index: 1; background: var(--card); box-shadow: var(--shadow-card); border-radius: var(--r); }
+.record-face-title { margin: 0; padding: 14px 14px 5px; display: flex; gap: 8px; align-items: center; font-size: 14px; font-weight: 600; }
+.record-face-title svg { color: var(--text2); }
+.record-face-switch {
+  position: absolute; inset: auto 9px 0; display: flex; align-items: start; justify-content: stretch; height: var(--tap-size);
+  color: var(--text2); background: none; border: 0; padding: 0; border-radius: 0 0 var(--r) var(--r);
+}
+.record-face-switch span {
+  display: block; width: 100%; background: var(--card-2); box-shadow: var(--shadow-small); padding-top: 20px;
+  margin-top: -20px; border-radius: 0 0 var(--r) var(--r); line-height: 26px; font-size: 12px;
+}
+.record-face-switch:active span { background: var(--bg-soft); color: var(--accent); }
+.record-face .trip-info { padding: 8px 14px 0; }
+.record-face .trip-metrics { gap: 12px 7px; }
+.record-face .metric-label { font-size: 12px; }
+.record-face .metric-label > svg { display: none; }
+.record-face .tm dd { display: flex; align-items: baseline; gap: 3px; flex-wrap: wrap; line-height: 1.15; }
+.record-face .tm b { font: 550 20px/1.25 var(--numeric); letter-spacing: -.6px; }
+.record-face .tm small { font-size: 11px; }
+.record-face .tm:has(b:only-child) b { font-size: 17px; font-weight: 550; line-height: 1.5; }
+.record-face .detail-source { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 8px; margin-top: 10px; font-size: 12px; color: var(--text2); }
+.record-face .trip-metrics-handle { min-height: var(--tap-size); flex-direction: column; align-items: center; justify-content: end; gap: 4px; padding-bottom: 10px; }
+.record-face .trip-metrics-row { padding-top: 12px; }
+.metric-hint { font-size: 11px; color: var(--text2); }
+.record-face .charge-info { padding-top: 5px; }
+.record-face .charge-info .trip-metrics { row-gap: 9px; }
+.charge-info .metric-label { justify-content: space-between; gap: 2px; }
+.charge-info .tm dd { margin-top: 2px; }
+.charge-info .trip-metrics-row { padding-top: 9px; }
+.charge-info .detail-source { margin-top: 8px; font-size: 11px; }
+.charge-info .charge-edit {
+  position: relative; flex: none; color: var(--accent); width: var(--tap-size); height: var(--tap-size);
+  margin-block: calc((16px - var(--tap-size)) / 2); margin-inline: calc((20px - var(--tap-size)) / 2);
+}
+.record-face .charge-cost-actions { margin-block: 0 7px; gap: 2px 6px; align-items: center; justify-content: space-between; }
+.charge-breakdown { border-top: 1px solid var(--line); }
+.charge-breakdown h3 { margin: 9px 0 0; font-size: 13px; font-weight: 600; color: var(--text); }
+.charge-breakdown > h3 { border-top: 1px solid var(--line); margin-bottom: 7px; padding-top: 9px; }
+.charge-breakdown > p { margin: 6px 0 0; }
+.charge-breakdown .charge-place-detail { border-top: 1px solid var(--line); padding-top: 9px; margin-top: 9px; }
+.record-face .charge-cost-actions .link {
+  display: inline-flex; align-items: center; gap: 3px; min-height: var(--tap-size); font-size: 12px;
+}
+.charge-fee-form .fee-stepper { display: flex; align-items: center; padding: 3px; border-radius: 16px; background: var(--card-2); }
+.fee-stepper > button {
+  display: grid; place-items: center; height: var(--tap-size); width: var(--tap-size); flex: none; background: var(--card); color: var(--text);
+  border: none; border-radius: 13px; box-shadow: var(--shadow-card);
+}
+.fee-stepper > button:disabled { opacity: .45; }
+.charge-fee-form .fee-stepper input { font: 550 20px/1.2 var(--numeric); text-align: center; }
+.charge-fee-form p { font-size: 13px; line-height: 1.6; }
+.charge-fee-form output { font-weight: 600; }
+.sample-card { padding: 10px 13px 12px; }
+.sample-head, .sample-readout { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 3px 8px; }
+.sample-reading { font-size: 13px; color: var(--text2); }
+.sample-reading b { color: var(--text); font: 550 26px/1.15 var(--numeric); letter-spacing: -1px; }
+.sample-switch { display: flex; position: relative; isolation: isolate; margin-left: auto; gap: 1px; }
+.sample-switch::before { content: ''; position: absolute; inset: 6px 0; z-index: -1; background: var(--card-2); border-radius: 11px; }
+.sample-switch button {
+  position: relative; isolation: isolate; min-height: var(--tap-size); min-width: var(--tap-size);
+  padding: 0 8px; border: none; background: none; border-radius: 11px; font-size: 12px; color: var(--text2);
+}
+.sample-switch [aria-pressed=true] { color: var(--text); font-weight: 600; }
+.sample-switch [aria-pressed=true]::before {
+  content: ''; position: absolute; inset: 7px 1px; z-index: -1; background: var(--card); border-radius: 10px; box-shadow: 0 1px 4px #18293922;
+}
+.sample-switch [disabled] { opacity: .5; }
+.sample-readout { min-height: 22px; margin: 2px 0 8px; font-size: 12px; color: var(--text2); font-variant-numeric: tabular-nums; }
+.sample-readout time { color: var(--lane-color); font-weight: 550; }
+.sample-position { display: flex; justify-content: space-between; gap: 3px 8px; flex-wrap: wrap; margin-top: 5px; color: var(--text2); font-size: 11px; }
+.sample-card .sample-timeline text { font-size: 11px; }
+.sample-card .sample-line { stroke-width: 2.5; }
+.sample-card .sample-grid { stroke-dasharray: none; stroke: var(--line); }
+@media (max-width: 359px) {
+  .record-detail-title { font-size: 12px; gap: 4px; }
+  .record-detail-title b { font-size: 18px; }
+  .record-detail-date { font-size: 11px; }
+  .record-face .tm b { font-size: 18px; }
+  .record-face .tm:has(b:only-child) b { font-size: 15px; }
+  .sample-switch button { padding-inline: 5px; }
+  .sample-reading b { font-size: 23px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .record-face:not([hidden]) { animation: face-appear 220ms var(--ease-out); }
+  @keyframes face-appear { from { opacity: .55; transform: translateY(5px) scale(.985); } }
+}

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<script>if (new URLSearchParams(location.search).has('widget-control')) document.documentElement.classList.add('widget-control-window')</script>
+<meta name="theme-color" content="#ffffff">
+<meta name="color-scheme" content="light dark">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./assets/leaplink-icon-simple.png">
+<title>LeapMore</title>
+</head>
+<body>
+<svg aria-hidden="true" width="0" height="0" style="position:absolute">
+  <defs>
+    <!-- Shift warm AMap roads toward ivory and parks toward mint, preserving the blue channel of waterways. -->
+    <filter id="amap-paper-light" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">
+      <feColorMatrix values="1.39 -.53 .20 0 -.095
+                             .12 .99 -.04 0 -.087
+                             .27 .12 .69 0 -.072
+                             0 0 0 1 0"/>
+    </filter>
+    <filter id="amap-paper-dark" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">
+      <feColorMatrix values=".68 -1.42 -.1 0 .93
+                            0 -.82 -.08 0 1.02
+                            .1 -1.27 .27 0 1.08
+                            0 0 0 1 0"/>
+    </filter>
+  </defs>
+</svg>
+<div id="root"></div><script type="module" src="/src/main.tsx"></script></body>
+</html>

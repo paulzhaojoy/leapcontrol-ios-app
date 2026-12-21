@@ -1,0 +1,17 @@
+.page-entering > .app-view {
+  position: relative;
+  z-index: 1;
+  background: var(--bg);
+  box-shadow: -6px 0 24px #0003;
+}
+
+.swipe-back-snapshot.page-leaving {
+  z-index: 40;
+  box-shadow: -6px 0 24px #0003;
+}
+
+/* Keep the measuring tab bar hidden when iOS owns the system bar. */
+.swipe-back-snapshot * {
+  animation: none !important;
+  transition: none !important;
+}

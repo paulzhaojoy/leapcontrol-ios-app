@@ -1,0 +1,4 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/leap_shortcut_background" />
+    <item android:drawable="@drawable/leap_widget_icon_fan" android:gravity="center" />
+</layer-list>

@@ -1,0 +1,10 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_root"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+    android:gravity="center" android:paddingHorizontal="8dp" android:background="@drawable/leap_widget_bg">
+    <ImageView android:id="@+id/widget_car" style="@style/LeapWidgetIcon"
+        android:layout_width="42dp" android:layout_height="42dp" android:padding="9dp" />
+    <TextView android:id="@+id/widget_name" style="@style/LeapWidgetLabel"
+        android:layout_marginTop="6dp" android:textStyle="bold" android:textSize="15sp" />
+    <TextView android:id="@+id/widget_prompt" style="@style/LeapWidgetLabel"
+        android:layout_marginTop="6dp" android:textSize="12sp" />
+</LinearLayout>

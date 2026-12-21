@@ -1,0 +1,13 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_telemetry" android:layout_width="wrap_content" android:layout_height="wrap_content"
+    android:orientation="vertical">
+    <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:gravity="center_vertical" android:baselineAligned="false">
+        <ImageView android:id="@+id/widget_battery" style="@style/LeapWidgetIcon" android:layout_width="19dp"
+            android:layout_height="11dp" android:layout_marginEnd="3dp" />
+        <TextView android:id="@+id/widget_soc" style="@style/LeapWidgetLabel" android:fontFamily="sans-serif-medium" android:text="—" />
+        <ImageView android:id="@+id/widget_fuel_icon" style="@style/LeapWidgetIcon" android:layout_marginStart="9dp" />
+        <TextView android:id="@+id/widget_fuel" style="@style/LeapWidgetLabel" android:fontFamily="sans-serif-medium"
+            android:textSize="13sp" android:layout_marginStart="3dp" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/widget_charge_side" android:orientation="horizontal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" />
+</LinearLayout>

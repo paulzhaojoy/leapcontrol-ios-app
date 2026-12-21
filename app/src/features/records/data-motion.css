@@ -1,0 +1,44 @@
+.dm-pending {
+  display: inline-block;
+  width: 2em;
+  height: .58em;
+  vertical-align: .06em;
+  border-radius: .18em;
+  background: currentColor;
+  opacity: .09;
+}
+.dm-value {
+  position: relative;
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.dm-value:has(> .dm-rolls) > .dm-source { opacity: 0; }
+.dm-rolls {
+  position: absolute;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+}
+.dm-digit {
+  position: relative;
+  display: inline-block;
+  clip-path: inset(0 -1px);
+}
+.dm-digit::before, .dm-static::before, .dm-glyph::before { content: attr(data-glyph); }
+.dm-digit::before { color: transparent; }
+.dm-glyph {
+  position: absolute;
+  inset: 0;
+}
+[data-grow="Y"] { transform-box: fill-box; transform-origin: center bottom; }
+[data-grow="X"] { transform-origin: left center; }
+[data-trace] { stroke-dasharray: 1; stroke-dashoffset: 0; }
+[data-land] { transform-box: fill-box; transform-origin: center; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion-wait] { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dm-value:has(> .dm-rolls) > .dm-source { opacity: 1; }
+  .dm-rolls { display: none; }
+}

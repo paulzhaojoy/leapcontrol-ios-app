@@ -1,0 +1,9 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_metric"
+    android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+    android:orientation="vertical">
+    <TextView android:id="@+id/widget_label" style="@style/LeapWidgetLabel" android:layout_width="match_parent"
+        android:autoSizeTextType="uniform" android:autoSizeMinTextSize="8sp" android:autoSizeMaxTextSize="11sp" android:autoSizeStepGranularity="1sp" />
+    <TextView android:id="@+id/widget_detail" style="@style/LeapWidgetLabel" android:layout_width="match_parent" android:layout_marginTop="4dp"
+        android:textSize="12sp" android:textStyle="bold" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="8sp"
+        android:autoSizeMaxTextSize="15sp" android:autoSizeStepGranularity="1sp" />
+</LinearLayout>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="leap_shortcut_unlock">解锁</string>
+    <string name="leap_shortcut_climate">空调</string>
+    <string name="leap_shortcut_walk">步行到车</string>
+    <string name="leap_shortcut_find">鸣笛寻车</string>
+</resources>

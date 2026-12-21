@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="unlock" android:shortcutShortLabel="@string/leap_shortcut_unlock"
+        android:icon="@drawable/leap_shortcut_unlock">
+        <intent android:action="android.intent.action.VIEW" android:data="com.leapmore.app://widget/launcher?action=unlock"
+            android:targetPackage="com.leapmore.app" android:targetClass="com.leapmore.app.LauncherShortcutActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="climate" android:shortcutShortLabel="@string/leap_shortcut_climate"
+        android:icon="@drawable/leap_shortcut_climate">
+        <intent android:action="android.intent.action.VIEW" android:data="com.leapmore.app://widget/launcher?action=climate"
+            android:targetPackage="com.leapmore.app" android:targetClass="com.leapmore.app.LauncherShortcutActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="walk" android:shortcutShortLabel="@string/leap_shortcut_walk"
+        android:icon="@drawable/leap_shortcut_walk">
+        <intent android:action="android.intent.action.VIEW" android:data="com.leapmore.app://widget/launcher?action=walk"
+            android:targetPackage="com.leapmore.app" android:targetClass="com.leapmore.app.LauncherShortcutActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="find" android:shortcutShortLabel="@string/leap_shortcut_find"
+        android:icon="@drawable/leap_shortcut_find">
+        <intent android:action="android.intent.action.VIEW" android:data="com.leapmore.app://widget/launcher?action=find"
+            android:targetPackage="com.leapmore.app" android:targetClass="com.leapmore.app.LauncherShortcutActivity" />
+    </shortcut>
+</shortcuts>

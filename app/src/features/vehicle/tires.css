@@ -1,0 +1,104 @@
+.tire-sheet, .tire-range {
+  --pressure-low: #9c5800;
+  --pressure-high: #bc352a;
+  --pressure-ok: #207553;
+  --pressure-surface: #eff4f8;
+  font-variant-numeric: tabular-nums;
+}
+html[data-theme=dark] :is(.tire-sheet, .tire-range) {
+  --pressure-low: #ffc15b;
+  --pressure-high: #ff938a;
+  --pressure-ok: #88ddaf;
+  --pressure-surface: #25313f;
+}
+.tire-overview {
+  border-radius: 22px;
+  padding: 15px 10px 14px;
+  background: radial-gradient(ellipse at 50% 54%, rgba(var(--accent-rgb),.08), transparent 70%), var(--pressure-surface);
+  box-shadow: var(--shadow-small);
+}
+.tire-summary, .pressure-status { display: flex; align-items: center; gap: 5px; }
+.tire-summary { justify-content: space-between; padding: 0 6px; font-size: 12px; color: var(--text2); }
+.pressure-status { font-weight: 500; color: var(--pressure-ok); }
+.pressure-status svg { flex: none; }
+.tire-diagram {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) min(44%,146px) minmax(0,1fr);
+  grid-template-rows: repeat(2,1fr);
+  align-items: center;
+  margin-top: 10px;
+}
+.tire-car { grid-column: 2; grid-row: 1 / 3; display: block; width: 100%; height: auto; }
+.tire-body { color: #91a6b7; }
+html[data-theme=dark] .tire-body { color: #7790a5; }
+.tire-wheel { color: #384f64; }
+html[data-theme=dark] .tire-wheel { color: #a6bccc; }
+.tire-wheel[data-pressure-state=missing] { opacity: .45; }
+.tire-wheel[data-pressure-state=low] { color: #d68508; }
+.tire-wheel[data-pressure-state=high] { color: #df4539; }
+html[data-theme=dark] .tire-wheel[data-pressure-state=low] { color: #ffbd4d; }
+html[data-theme=dark] .tire-wheel[data-pressure-state=high] { color: #ff786d; }
+.tire-point { display: grid; justify-items: center; align-content: center; gap: 3px; color: var(--text); }
+.tire-point > span { display: flex; gap: 5px; align-items: center; font-size: 13px; color: var(--text2); }
+.tire-point b { font: 550 clamp(25px,7.8vw,32px)/1.12 var(--numeric); letter-spacing: -.035em; }
+.tire-point small { font-size: 12px; font-weight: 550; }
+.tire-point .tire-unknown { min-height: 31px; font-size: 14px; }
+.pressure-status[data-pressure-state=missing] { color: var(--text2); }
+.pressure-status[data-pressure-state=low], .tire-point[data-pressure-state=low] :is(b,small) { color: var(--pressure-low); }
+.pressure-status[data-pressure-state=high], .tire-point[data-pressure-state=high] :is(b,small) { color: var(--pressure-high); }
+.tire-footer {
+  display: flex; align-items: center; gap: 9px;
+  width: 100%; min-height: 52px; margin: 9px 0 0; padding: 0 2px;
+  border: 0; background: none; color: var(--text); font: inherit; font-size: 15px; font-weight: 500;
+}
+.tire-footer small { color: var(--text2); margin-left: auto; font-size: 14px; font-weight: 400; overflow-wrap: anywhere; min-width: 0; max-width: 62%; }
+.tire-footer svg { color: var(--text2); flex: none; }
+.tire-footer:active { opacity: .65; }
+.tire-sheet > p { margin: 2px 2px 5px; }
+
+.tire-range { display: grid; gap: 12px; margin-top: 18px; }
+.pressure-field {
+  display: grid; grid-template-columns: 1fr clamp(170px,53vw,200px); align-items: center; gap: 8px;
+  font-size: 15px; color: var(--text);
+}
+.pressure-stepper {
+  display: grid; align-items: center; grid-template-columns: var(--tap-size) 1fr auto var(--tap-size);
+  min-height: 50px; border-radius: 16px; background: var(--card-2);
+}
+.pressure-stepper small { font-size: 12px; color: var(--text2); }
+.pressure-stepper :is(input,button) { border: 0; padding: 0; background: none; color: var(--text); min-width: 0; }
+.pressure-stepper input {
+  width: 100%; height: var(--tap-size); text-align: center; font: 550 20px/1.15 var(--numeric);
+  appearance: textfield; border-radius: 8px;
+}
+.pressure-stepper input:focus-visible { outline: 2px solid var(--accent); }
+.pressure-stepper input[aria-invalid=true] { color: var(--pressure-high); }
+.pressure-stepper input::-webkit-inner-spin-button { appearance: none; }
+.pressure-stepper button {
+  display: grid; place-items: center; position: relative; isolation: isolate;
+  width: var(--tap-size); height: var(--tap-size); border-radius: 50%;
+}
+.pressure-stepper button::before {
+  content: ''; position: absolute; z-index: -1; width: 34px; height: 34px;
+  background: var(--card); border-radius: 50%; box-shadow: var(--shadow-small);
+}
+.pressure-stepper button:disabled { opacity: .42; }
+.pressure-stepper button:active:not(:disabled)::before { box-shadow: none; background: var(--line); }
+.tire-range .pressure-status { margin: 3px 0; min-height: 19px; font-size: 13px; }
+.tire-range .btn { border-radius: 16px; min-height: 50px; font-size: 16px; }
+@media (max-height: 600px) {
+  .tire-overview { padding-block: 12px; }
+  .tire-diagram { margin-top: 4px; grid-template-columns: minmax(0,1fr) min(44%,116px) minmax(0,1fr); }
+}
+@media (max-width: 335px) {
+  .tire-summary { font-size: 11px; padding-inline: 2px; }
+  .tire-point > span { gap: 3px; }
+}
+@media (max-width: 290px) {
+  .pressure-field { grid-template-columns: 1fr; }
+  .tire-summary { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pressure-stepper button:active:not(:disabled) { transform: scale(.94); }
+  .pressure-stepper button { transition: transform 130ms var(--ease-out); }
+}

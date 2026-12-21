@@ -1,0 +1,55 @@
+/* Keep the car visible while the controls below it scroll independently. */
+.appearance-route .appearance-layout[data-settings-open=true][data-static-settings]:not([data-wrap-editor]) {
+  grid-template-rows: clamp(182px, 33dvh, 350px) minmax(0, 1fr);
+}
+[data-static-settings] .appearance-preview .c3d-tip {
+  padding-inline: var(--page-side); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+[data-static-settings] .appearance-choice {
+  display: grid; grid-template-columns: minmax(90px, 1fr) minmax(0, 2fr); align-items: center; gap: 8px 12px; margin-top: 12px;
+}
+[data-static-settings] .appearance-choice + .appearance-choice { margin-top: 8px; }
+[data-static-settings] .appearance-choice .c3d-sec-h { margin: 0; font-size: 14px; }
+[data-static-settings] .appearance-choice .market-note { grid-column: 1 / -1; margin: 0; }
+[data-static-settings] .appearance-choice .seg { gap: 2px; padding: 3px; border-radius: 14px; }
+[data-static-settings] .appearance-choice .seg button {
+  min-height: calc(var(--tap-size) - 6px); font-size: 14px; border-radius: 11px; min-width: 0;
+}
+[data-static-settings] .appearance-choice .seg button.on { box-shadow: var(--shadow-small); }
+
+.market-picker .c3d-sec-h { margin-bottom: 10px; gap: 10px; }
+.market-picker .c3d-sec-h > span { color: var(--text2); font-size: 13px; font-weight: 500; }
+.market-options { background: var(--card-2); border-radius: 17px; padding-inline: 15px; margin-bottom: 10px; }
+.market-line { display: flex; align-items: center; gap: 14px; min-height: max(46px, var(--tap-size)); font-size: 14px; cursor: pointer; }
+.market-line + .market-line { border-top: 1px solid var(--line); }
+.market-line > span { flex: none; }
+.market-line .choice-trigger {
+  flex: 1; justify-content: flex-end; padding: 8px 0; gap: 10px;
+  color: var(--text); background: transparent; font-size: 14px; text-align: right; line-height: 1.45;
+}
+.market-line .choice-trigger:disabled > svg { visibility: hidden; }
+.market-trims { display: flex; flex-wrap: wrap; gap: 6px; }
+.market-trims button, .market-picker .btn.market-query {
+  border: 0; border-radius: 14px; min-height: var(--tap-size); padding: 8px 14px; cursor: pointer;
+  background: var(--card-2); color: var(--text); box-shadow: none; font: inherit; font-size: 14px;
+}
+.market-trims button[aria-pressed=true] {
+  color: var(--accent); background: rgba(var(--accent-rgb), .1); font-weight: 600;
+}
+.market-picker .swatch[aria-pressed=true] span { background: var(--accent); color: var(--on-accent); }
+.market-picker .btn.market-query { margin-top: 10px; font-weight: 500; }
+.market-note { margin: 10px 0 0; line-height: 1.5; font-size: 13px; color: var(--text2); }
+.market-alternatives > span { display: block; margin: 12px 0 8px; font-size: 14px; font-weight: 500; }
+
+@media (max-width: 360px) {
+  [data-static-settings] .appearance-choice { grid-template-columns: 84px 1fr; gap: 8px; }
+  [data-static-settings] .appearance-choice .seg button { font-size: 13px; }
+  .market-trims button { padding-inline: 10px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .market-picker .market-query[aria-busy=true] svg { animation: spin .9s linear infinite; }
+  .market-trims button, .appearance-sheet .swatch i {
+    transition: transform 170ms var(--ease-out), color 150ms ease-out, background-color 150ms ease-out;
+  }
+  .market-trims button:enabled:active, .appearance-sheet .swatch:enabled:active i { transform: scale(.94); }
+}

@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" width="960" height="600" role="img" aria-label="模拟驻车场景，地下一层 C 区 036 号车位">
+  <defs>
+    <linearGradient id="roof" x2=".14" y2="1">
+      <stop stop-color="#2b3947"/><stop offset="1" stop-color="#718292"/>
+    </linearGradient>
+    <linearGradient id="wall" x2="0" y2="1">
+      <stop stop-color="#7e909e"/><stop offset=".38" stop-color="#e1e8e9"/><stop offset=".85" stop-color="#c1cdd2"/><stop offset="1" stop-color="#91a5af"/>
+    </linearGradient>
+    <linearGradient id="deck" x2="0" y2="1">
+      <stop stop-color="#687882"/><stop offset=".34" stop-color="#a6bbc4"/><stop offset="1" stop-color="#516270"/>
+    </linearGradient>
+    <linearGradient id="post"><stop stop-color="#d0dcdf"/><stop offset=".78" stop-color="#edf2f2"/><stop offset="1" stop-color="#b9c7ce"/></linearGradient>
+    <linearGradient id="glow" x2="0" y2="1">
+      <stop stop-color="#effcff" stop-opacity=".7"/><stop offset="1" stop-color="#cde6e9" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="strip"><stop stop-color="#335d72"/><stop offset=".5" stop-color="#508598"/><stop offset="1" stop-color="#224b61"/></linearGradient>
+    <linearGradient id="dark" x2="0" y2="1"><stop stop-color="#152431"/><stop offset="1" stop-color="#334554"/></linearGradient>
+    <radialGradient id="vignette" r=".7"><stop offset=".53" stop-color="#132e46" stop-opacity="0"/><stop offset="1" stop-color="#132e46" stop-opacity=".38"/></radialGradient>
+    <filter id="blur"><feGaussianBlur stdDeviation="12"/></filter>
+    <g id="stop">
+      <path d="M0 0h108l10 9v9H-9V9Z" fill="#263844"/>
+      <path d="M0 0h108l10 9H-9Z" fill="#566771"/>
+      <path d="M7 9h25v7H7zm68 0h25v7H75Z" fill="#f0c766"/>
+    </g>
+    <g id="pillar">
+      <path d="M0 34h139v358H0Z" fill="url(#post)"/>
+      <path d="M139 34l36 29v311l-36 18Z" fill="#8599a4"/>
+      <path d="M0 114h139v173H0Z" fill="#356579"/>
+      <path d="M139 114l36 19v148l-36 6Z" fill="#22495f"/>
+      <path d="M0 363h139v29H0Z" fill="#455963"/>
+      <path d="M139 363l36-14v25l-36 18Z" fill="#253d49"/>
+      <g fill="#f2f9fc" font-family="Helvetica Neue,Arial,sans-serif" text-anchor="middle">
+        <text x="69" y="207" font-size="85" font-weight="600">C</text>
+        <text x="69" y="252" font-size="28" letter-spacing="4">B1</text>
+      </g>
+      <path d="M-3 277H8v112H-3zm132 0h12v112h-12Z" fill="#202f37"/>
+      <path d="M-3 295H8v20H-3zm0 40H8v20H-3zm132-40h12v20h-12zm0 40h12v20h-12Z" fill="#edad45"/>
+    </g>
+  </defs>
+  <path fill="url(#wall)" d="M0 0h960v600H0z"/>
+  <path fill="url(#roof)" d="M0 0h960v165H0z"/>
+  <path d="M0 0h139l237 163h-49ZM650 164 856 0h104L699 164Z" fill="#2b3f4e"/>
+  <path d="m141 0 235 163h18L182 0Zm472 163h21L829 0h-46Z" fill="#84919c"/>
+  <g stroke-linecap="round" fill="none">
+    <path d="M-22 84H982" stroke="#263d4a" stroke-width="23"/>
+    <path d="M-22 78H982" stroke="#755751" stroke-width="11"/>
+    <path d="M-22 74H982" stroke="#bc8570" stroke-width="3"/>
+    <path d="M400-4l69 173M549-5l-41 172" stroke="#344a56" stroke-width="12"/>
+    <path d="M398-4l69 173M547-5l-41 172" stroke="#829099" stroke-width="4"/>
+    <path d="M0 120h960" stroke="#415765" stroke-width="12"/>
+  </g>
+  <path d="M0 146h960v37H0z" fill="#617785"/>
+  <path d="M0 168h960v16H0z" fill="#425968"/>
+  <path d="M0 188h960v12H0z" fill="#7a8f9c"/>
+  <path d="M0 274h960v55H0z" fill="url(#strip)"/>
+  <path d="M0 353h960v9H0z" fill="#465c68"/>
+  <path d="M148 197v154M324 197v154M635 197v154M811 197v154" stroke="#405967" opacity=".21"/>
+  <path d="M0 360h960v240H0z" fill="url(#deck)"/>
+  <g fill="#c6dde5" opacity=".38" filter="url(#blur)">
+    <path d="m237 388-223 213h134l136-213ZM691 388l160 213h109L725 388ZM410 373l-80 226h287l-64-226Z"/>
+  </g>
+  <path d="M122 600h21l205-232h-7ZM812 600h25L621 368h-8ZM30 447h900l-9-4H39Z" fill="#eef3eb" opacity=".85"/>
+  <path d="m-30 532 1018-32M383 600l53-237M612 600l-92-237" stroke="#344d5c" stroke-width="1" opacity=".32"/>
+  <g font-family="Helvetica Neue,Arial,sans-serif" fill="#fff" text-anchor="middle">
+    <text x="480" y="315" font-size="39" font-weight="500" letter-spacing="3">C 036</text>
+    <text x="96" y="314" font-size="32">C 035</text>
+    <text x="866" y="314" font-size="32">C 037</text>
+  </g>
+  <path d="M335 151h290l-7 11H341Z" fill="#324753"/>
+  <path d="M349 157h261" stroke="#cbf6ff" stroke-width="18" opacity=".65" filter="url(#blur)"/>
+  <path d="M348 157h264" stroke="#f6ffff" stroke-width="6"/>
+  <path d="M348 160h264l117 165H230Z" fill="url(#glow)" opacity=".42"/>
+  <path d="M220 26h532l-16 21H238Z" fill="#273945"/>
+  <path d="M244 38h482" stroke="#e0fcff" stroke-width="20" filter="url(#blur)"/>
+  <path d="M244 38h482" stroke="white" stroke-width="9"/>
+  <path d="M113 384h117l97 11-238 1ZM737 377h169l73 28H677Z" fill="#1f3542" opacity=".38" filter="url(#blur)"/>
+  <use href="#pillar" x="62" y="12"/>
+  <use href="#pillar" x="757" y="12"/>
+  <use href="#stop" x="333" y="384"/><use href="#stop" x="518" y="384"/>
+  <path d="M0 0h960v600H0Z" fill="url(#vignette)"/>
+  <path d="M0 582q290-71 487-66 240 0 473 60v24H0Z" fill="url(#dark)"/>
+  <path d="M0 583q290-71 487-66 240 0 473 60" fill="none" stroke="#91a6b1" stroke-width="3" opacity=".6"/>
+</svg>

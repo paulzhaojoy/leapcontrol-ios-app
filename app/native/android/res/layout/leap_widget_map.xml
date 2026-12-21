@@ -1,0 +1,19 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_location"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:clipToOutline="true"
+    android:background="@drawable/leap_widget_action" android:contentDescription="查看车辆位置">
+    <ImageView android:id="@+id/widget_roads" style="@style/LeapWidgetIcon" android:layout_width="match_parent"
+        android:layout_height="match_parent" android:scaleType="centerCrop" />
+    <LinearLayout android:id="@+id/widget_map_pin" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:gravity="center_vertical" android:paddingBottom="26dp" android:visibility="gone">
+        <TextView android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="2" />
+        <ImageView style="@style/LeapWidgetIcon" android:layout_width="25dp" android:layout_height="25dp"
+            android:src="@drawable/leap_widget_icon_car" android:background="@drawable/leap_widget_pin" android:padding="5dp" />
+        <TextView android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/widget_place" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start" android:orientation="vertical" android:layout_margin="6dp"
+        android:paddingLeft="7dp" android:paddingRight="7dp" android:paddingTop="5dp" android:paddingBottom="5dp">
+        <TextView android:id="@+id/widget_place_name" style="@style/LeapWidgetLabel" android:textStyle="bold" />
+        <TextView android:id="@+id/widget_place_description" style="@style/LeapWidgetLabel" android:textSize="10sp" android:layout_marginTop="2dp" />
+    </LinearLayout>
+</FrameLayout>

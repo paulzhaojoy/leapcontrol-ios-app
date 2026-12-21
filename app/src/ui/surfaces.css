@@ -1,0 +1,247 @@
+/* Shared page metrics. The native bridges supply the device insets. */
+:root {
+  --nav-bottom: max(16px, var(--safe-bottom));
+  --page-top: max(32px, calc(var(--safe-top) + 10px));
+  --page-side: clamp(16px, 5.65vw, 22px);
+  --numeric: "Helvetica Neue", Arial, sans-serif;
+  --nav-active: #096bd7;
+  --tap-size: 44px;
+}
+html[data-platform="android"] {
+  --safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
+  --tap-size: 48px;
+  --nav-bottom: max(12px, calc(var(--safe-bottom) + 6px));
+  --page-top: max(24px, calc(var(--safe-top) + 8px));
+}
+html[data-theme="dark"] {
+  --nav-active: #8ac0fa;
+}
+html[data-accent]:not([data-accent="blue"]) { --nav-active: var(--accent); }
+body { color: var(--text); }
+.app-screen { font-size: 14px; }
+.app-screen .tabbar { left: 18px; right: 18px; }
+.app-screen .tabbar:not(.nav-glass) {
+  --nav-glass: rgb(250 251 253 / 88%);
+  --nav-muted: #26313d;
+  --nav-lens: rgb(46 62 83 / 8.5%);
+  box-shadow: 0 5px 22px #15273c21, 0 1px 4px #15273c0f;
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+}
+html[data-theme="dark"] .tabbar:not(.nav-glass) {
+  --nav-glass: rgb(33 42 52 / 90%);
+  --nav-muted: #e1eaf3;
+  --nav-lens: #e3eeff20;
+}
+.tabbar:not(.nav-glass) .tab-indicator { box-shadow: none; }
+/* A static surface keeps the WebView from sampling the page on every frame.
+   The selection moves on its own layer, even when the next page is busy. */
+html[data-platform=android] .app-screen .tabbar:not(.nav-glass) {
+  --nav-glass: linear-gradient(155deg, #fff, #f6f9fc);
+  --nav-lens: rgb(54 83 122 / 9%);
+  border-color: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: 0 3px 15px #182e481c, 0 1px 3px #15273c12;
+}
+html[data-platform=android][data-theme=dark] .app-screen .tabbar:not(.nav-glass) {
+  --nav-glass: linear-gradient(155deg, #2a3542, #202935);
+  --nav-lens: rgb(216 233 255 / 13%);
+  box-shadow: 0 4px 14px #0004;
+}
+html[data-platform=android] .tabbar:not(.nav-glass) .tab { font-weight: 550; }
+html[data-platform=android] .tabbar:not(.nav-glass) .tab svg { transition: none; }
+/* Android WebView. Keep a plain frosted rail if SVG backdrop filters are unavailable. */
+@supports (backdrop-filter: blur(1px)) {
+  @media not (prefers-reduced-transparency: reduce) {
+    html[data-platform=android] .tabbar.nav-glass {
+      --nav-glass: linear-gradient(160deg, #ffffffac, #f6faff75 58%, #e7f1fb88);
+      --nav-lens: linear-gradient(155deg, #cedbe391, #dae4ed66 55%, #b9cbd773);
+      --nav-rim: #ffffffa3;
+      backdrop-filter: blur(6px);
+      box-shadow: inset 0 1px 1px #fffe, inset 0 -1px 1px #617c9429, 0 4px 18px #162e4526;
+    }
+    html[data-platform=android][data-theme=dark] .tabbar.nav-glass {
+      --nav-glass: linear-gradient(160deg, #354653a8, #10192491);
+      --nav-lens: linear-gradient(150deg, #adc1d44f, #91a6c238);
+      --nav-rim: #d7eeff35;
+      box-shadow: inset 0 1px 1px #ffffff3d, inset 0 -1px 1px #a8caff33, 0 4px 18px #0005;
+    }
+    html[data-platform=android] .tabbar.nav-glass[data-edge-refraction] {
+      --nav-glass: linear-gradient(180deg, #ffffff15, #fbfdffca 23%, #f8fbffce 77%, #f3f8ff12);
+      --nav-muted: #202933;
+      --nav-rim: transparent;
+      --nav-lens: rgb(44 64 82 / 8%);
+      --lens-glint: #fffffff0;
+      --lens-shade: #233b542e;
+      backdrop-filter: var(--nav-edge-filter);
+      box-shadow: inset 0 1px 1px #ffffffd9, inset 0 -1px 1px #47637a30,
+        inset 2px 0 4px -2px #fff, inset -2px -1px 4px -2px #fff, 0 4px 18px #132f481f, 0 1px 4px #132f4812;
+    }
+    .tabbar.nav-glass > .glass-filter-defs { inset: 0; }
+    html[data-platform=android][data-theme=dark] .tabbar.nav-glass[data-edge-refraction] {
+      --nav-glass: linear-gradient(180deg, #35425544, #192533d5 23%, #111c2bdc 77%, #27354a38);
+      --nav-muted: #edf3fa;
+      --nav-rim: #cce6ff26;
+      --nav-lens: rgb(221 238 255 / 15%);
+      --lens-glint: #f0faff99;
+      --lens-shade: #0006;
+      box-shadow: inset 0 1px 1px #ffffff57, inset 0 -1px 1px #addbff3d,
+        inset 3px 0 5px -3px #dbeeff42, inset -3px 0 5px -3px #9cc9ff38, 0 5px 20px #0005;
+    }
+    .tabbar.nav-glass[data-edge-refraction] .tab-indicator { box-shadow: none; }
+    .tabbar.nav-glass[data-edge-refraction] .tab:active { opacity: 1; }
+  }
+}
+/* Keep the refracting surface still. Only the indicator and its two
+   pre-painted faces move, without animating inherited properties per frame. */
+@media (prefers-reduced-motion: no-preference) {
+  .app-screen .tabbar[data-edge-refraction] .tab-indicator {
+    background: transparent;
+    will-change: translate;
+    transition: translate 255ms cubic-bezier(.22,.87,.25,1.045);
+  }
+  .app-screen .tabbar[data-edge-refraction][data-dragging]:not([data-lens-held]) .tab-indicator,
+  .app-screen.tab-swipe-dragging > .tabbar[data-edge-refraction] .tab-indicator { transition: none; }
+  .app-screen .tabbar[data-edge-refraction] .tab {
+    font-weight: 550;
+    transition: scale 145ms var(--ease-out);
+  }
+  .app-screen .tabbar[data-edge-refraction] .tab svg { transition: none; }
+  .app-screen .tabbar[data-edge-refraction] .tab-indicator::before,
+  .app-screen .tabbar[data-edge-refraction] .tab-indicator::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    scale: 1;
+    transition: opacity 150ms var(--ease-out), scale 150ms var(--ease-out);
+  }
+  .app-screen .tabbar[data-edge-refraction] .tab-indicator::after {
+    background: var(--nav-lens);
+    opacity: 1;
+  }
+  .app-screen .tabbar[data-edge-refraction] .tab-indicator::before {
+    opacity: 0;
+    background:
+      radial-gradient(42% 12% at 32% 0%, var(--lens-glint), transparent),
+      radial-gradient(46% 9% at 68% 100%, #cdeaff96, transparent),
+      linear-gradient(155deg, #ffffff21, transparent 42%, #8dc3fb0f);
+    box-shadow: inset 0 1px 1px var(--lens-glint), inset 0 -1px 1px #b1d9ff94,
+      inset 2px 0 4px -2px var(--lens-glint), inset -2px -1px 4px -2px #e2f5ffd9,
+      0 5px 14px var(--lens-shade), 0 1px 3px var(--lens-shade);
+  }
+  :is(.tabbar[data-dragging], .tabbar[data-lens-travel], .tab-swipe-dragging > .tabbar)[data-edge-refraction] .tab[data-highlighted=true] {
+    scale: 1.12;
+  }
+  .app-screen :is(.tabbar[data-dragging], .tabbar[data-lens-travel], .tab-swipe-dragging > .tabbar)[data-edge-refraction] .tab-indicator::before {
+    opacity: 1; scale: 1.12 1.32;
+  }
+  .app-screen :is(.tabbar[data-dragging], .tabbar[data-lens-travel], .tab-swipe-dragging > .tabbar)[data-edge-refraction] .tab-indicator::after {
+    opacity: 0; scale: 1.12 1.32;
+  }
+}
+.tabbar .tab { height: 52px; gap: 2px; font-size: 11px; line-height: 14px; font-weight: 500; touch-action: pan-y; }
+.tabbar .tab[data-highlighted=true] { color: var(--nav-active); font-weight: 600; }
+.tabbar .tab svg, .tabbar .tab[data-highlighted=true] svg { transform: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .tabbar:not(.nav-glass) .tab-indicator { transition: translate 270ms var(--ease-out), scale 170ms var(--ease-out); }
+  .tabbar:not(.nav-glass):active .tab-indicator { scale: 1.04 1.05; }
+  .tabbar:not(.nav-glass)[data-dragging] .tab-indicator { scale: 1.08 1.1; transition-property: scale; }
+  .tab-swipe-dragging > .tabbar:not(.nav-glass) .tab-indicator { transition: none; }
+  html[data-platform=android] .tabbar:not(.nav-glass) .tab-indicator {
+    will-change: translate;
+    transition-duration: 165ms, 100ms;
+  }
+  html[data-platform=android] .tab-swipe-dragging > .tabbar:not(.nav-glass) .tab-indicator { transition: none; }
+}
+.with-nav .app-view { scroll-padding-bottom: calc(76px + var(--nav-bottom)); }
+/* Keep scrolling text out of the transparent edges of the floating tab bar. */
+.with-nav:not(.home-screen)::after {
+  content: ""; position: absolute; z-index: 18; pointer-events: none; inset: auto 0 0;
+  height: calc(90px + var(--nav-bottom));
+  background: linear-gradient(transparent, var(--bg) 29%);
+}
+/* Leave some detail behind the rim for the displacement map to refract. */
+html[data-platform=android] .app-screen.with-nav:not([data-nav-concealed]):has(> .tabbar[data-edge-refraction])::after {
+  opacity: .12;
+}
+.with-nav[data-nav-concealed]::after { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .with-nav::after { transition: opacity .18s ease-out; }
+}
+.app-screen .appbar { padding-inline: 12px; }
+.appbar > .iconbtn, .appbar .appbar-action.icon-action, .sheet-heading .iconbtn {
+  width: var(--tap-size); height: var(--tap-size); color: var(--icon-outline);
+}
+.appbar > .iconbtn svg { width: 22px; height: 22px; }
+.appbar .sub { font-size: 12px; }
+.app-dialog .sheet { border-radius: 26px 26px 0 0; padding-inline: var(--page-side); scrollbar-width: none; }
+.app-dialog .sheet::-webkit-scrollbar { display: none; }
+.sheet-heading .iconbtn { background: var(--card-2); }
+.app-dialog .sheet[tabindex="-1"]:focus { outline: none; }
+.app-dialog .sheet-heading { align-items: center; }
+.app-dialog .sheet-heading > div { flex: 1; }
+.app-dialog .sheet-heading .iconbtn { color: var(--text2); background: none; margin-right: -8px; }
+.app-dialog .sheet-heading .sheet-back { margin: 0 -13px 0 -14px; }
+.sheet .confirm-desc { font-size: 15px; line-height: 1.6; }
+.sheet .sheet-heading h2, .sheet > h2:not(.sr-only) { font-size: 21px; letter-spacing: -.4px; }
+.app-dialog .sheet .btn:not(.sm) { min-height: var(--tap-size); }
+.app-dialog .sheet .confirm-btns { gap: 12px; margin-top: 24px; }
+.app-dialog .sheet .confirm-btns .btn { min-height: 52px; padding: 10px 12px; border-radius: 16px; font-size: 16px; }
+.app-dialog .confirm-btns .btn.ghost { color: var(--text); background: var(--card-2); box-shadow: none; }
+.app-dialog .confirm-btns .btn.accent { flex: 1.5; color: var(--bg); background: var(--text); }
+@media (max-height: 600px) {
+  .app-dialog .sheet .confirm-btns { margin-top: 14px; }
+}
+.btn.accent { box-shadow: none; }
+.btn, .link, .tap, .iconbtn { transition: transform 140ms var(--ease-out), opacity 140ms; }
+:is(.iconbtn,.link,.tap,.btn):not(:disabled):active { opacity: .74; transform: scale(.98); }
+:is(.app-dialog, .app-screen) :is(input:not([type="range"],[type="checkbox"],[type="color"],[type="file"]), textarea, select) { font-size: 16px; }
+.app-toast { bottom: calc(76px + var(--nav-bottom)); }
+.app-toast.undo-toast {
+  display: flex; align-items: center; width: max-content; max-width: calc(100% - 32px); gap: 10px;
+  padding: 0 5px 0 16px; font-size: 14px; background: var(--text); color: var(--bg);
+}
+.undo-toast button {
+  color: inherit; font: inherit; font-weight: 650; padding: 0 8px; min-height: var(--tap-size); min-width: var(--tap-size);
+  border: none; background: none;
+}
+.undo-toast button:active { opacity: .65; }
+.app-screen:not(.with-nav) .app-toast { bottom: calc(18px + var(--safe-bottom)); }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  html[data-theme] .app-screen .tabbar, html[data-platform=android][data-theme] .app-screen .tabbar.nav-glass {
+    --nav-lens: var(--card-2); background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn, .link, .tap, .iconbtn, .tabbar .tab svg { transition: none; }
+  :is(.iconbtn,.link,.tap,.btn):not(:disabled):active, .tabbar[data-dragging] .tab[data-highlighted=true] svg { transform: none; }
+}
+.app-screen[data-route=climate], .appbar.climate-bar { background: var(--card-2); }
+.appearance-route .appearance-layout[data-settings-open=true]:not([data-wrap-editor]) {
+  grid-template-rows: clamp(210px, 37dvh, 380px) minmax(0, 1fr);
+}
+.appearance-preview .hud { top: max(15px, calc(var(--safe-top) + 6px)); left: 17px; right: 17px; }
+.appearance-preview .hud .iconbtn { width: var(--tap-size); height: var(--tap-size); font-size: 15px; font-weight: 600; }
+.appearance-preview .c3d-tip { bottom: 25px; font-size: 12px; }
+.appearance-layout:not([data-wrap-editor]) .appearance-controls {
+  position: relative; z-index: 4; margin-top: -13px; padding: 0 0 var(--safe-bottom);
+  border-radius: 26px 26px 0 0; background: var(--card); scrollbar-width: none;
+}
+.appearance-controls .appearance-sheet { padding: 19px var(--page-side); box-shadow: none; }
+.appearance-panel-heading h2 { font-size: 21px; }
+.appearance-panel-heading .tiny { font-size: 13px; }
+.appearance-panel-heading .iconbtn { background: var(--card-2); }
+.appearance-sheet .c3d-sec { margin-top: 17px; }
+.appearance-sheet .c3d-sec-h { font-size: 15px; }
+.appearance-sheet .seg button { min-height: 38px; font-size: clamp(12px, 3.6vw, 14px); font-weight: 500; }
+.appearance-sheet .swatches { gap: 3px 6px; }
+.appearance-sheet .swatch i { width: min(34px, 8.8vw); height: min(34px, 8.8vw); border-radius: 11px; }
+.swatch[aria-pressed=true] span { background: var(--accent); color: var(--on-accent); border: 1px solid var(--card); }
+.c3d-stage img.static3d.contain[data-landscape] { object-fit: cover; padding: 0; object-position: center 92%; }
+.appearance-sheet .paint-channel { display: grid; grid-template-columns: 50px minmax(0,1fr) 42px; }
+.paint-channel output { font: 14px var(--numeric); font-variant-numeric: tabular-nums; color: var(--text2); text-align: end; }
+.appearance-sheet output.c3d-chip { font-size: 14px; cursor: auto; }
+.appearance-sheet .btn.ink-button { border-radius: 16px; font-size: 16px; }

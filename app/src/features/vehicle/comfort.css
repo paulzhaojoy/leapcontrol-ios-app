@@ -1,0 +1,107 @@
+/* The quick sheet uses full-width controls. The climate page keeps its seat map. */
+.app-dialog .sheet.comfort-sheet, .comfort-panel {
+  display: flex; flex-direction: column; min-height: 0;
+}
+.app-dialog .sheet.comfort-sheet { overflow: hidden; }
+.comfort-sheet > :is(.sheet-swipe-handle, .sheet-heading) { flex: none; }
+.comfort-panel .comfort-grid {
+  width: auto; min-height: 0; aspect-ratio: auto;
+  margin: 0 calc(-1 * var(--page-side)); padding: 2px var(--page-side) 14px;
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; scroll-padding-block: 6px 16px;
+  --comfort-gap: clamp(10px, 3vw, 14px);
+  --comfort-inset: clamp(8px, calc(10vw - 25px), 14px);
+  --comfort-heat: #a34224; --comfort-heat-bg: #ffede4;
+  --comfort-air: #14659f; --comfort-air-bg: #e1f2ff;
+}
+html[data-theme=dark] .comfort-panel .comfort-grid {
+  --comfort-heat: #ffb49d; --comfort-heat-bg: #50332c;
+  --comfort-air: #9cd9ff; --comfort-air-bg: #1b405b;
+}
+.comfort-grid::-webkit-scrollbar { display: none; }
+.comfort-seats, .comfort-tools {
+  display: grid; gap: var(--comfort-gap); grid-template-columns: repeat(2,minmax(0,1fr));
+}
+.comfort-seat {
+  display: flex; flex-direction: column; gap: 7px;
+  padding: 11px 7px 7px; border-radius: 21px; background: var(--card-2);
+}
+.comfort-seats + .comfort-seats { margin-top: var(--comfort-gap); }
+.comfort-seat:only-child {
+  grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2,minmax(0,1fr));
+  align-items: center; padding-block: 7px;
+}
+.comfort-tool:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.comfort-tool:last-child:nth-child(odd) span {
+  flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 5px;
+}
+.comfort-position {
+  padding-inline: 6px; font-size: 15px; font-weight: 600;
+  line-height: 22px; text-align: center; color: var(--text);
+}
+.comfort-actions { display: grid; flex: 1; gap: 7px; grid-auto-rows: 1fr; }
+.comfort-actions .cabin-level, .comfort-tools .comfort-tool {
+  display: flex; align-items: center; position: relative;
+  width: 100%; min-width: 0; min-height: 62px; height: auto;
+  margin: 0; padding: 8px var(--comfort-inset); gap: clamp(5px, 1.8vw, 9px);
+  background: var(--card); color: var(--text); border: 0;
+  border-radius: 15px; box-shadow: var(--shadow-small);
+  font: inherit; font-size: 15px; font-weight: 550;
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+  cursor: pointer; touch-action: pan-y pinch-zoom;
+}
+.comfort-actions .cabin-level svg, .comfort-tool svg { flex: none; width: 26px; height: 26px; }
+.comfort-actions .cabin-level::before { content: attr(data-mode); order: 1; }
+.comfort-actions .cabin-level span {
+  position: static; order: 2; margin-left: auto;
+  color: var(--text2); line-height: 1.3; font-size: 14px;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.comfort-actions .cabin-level[data-active=true] span { font-size: 17px; color: inherit; }
+.comfort-actions .cabin-level[data-active=true] span::after { content: ' 档'; font-size: 13px; }
+.comfort-seats + .comfort-tools:not(:empty) { margin-top: 16px; }
+.comfort-tools .comfort-tool { min-height: 72px; text-align: left; border-radius: 18px; }
+.comfort-tool small {
+  display: block; margin-top: 2px; color: var(--text2);
+  font-size: 13px; font-weight: 450; font-variant-numeric: tabular-nums;
+}
+.comfort-grid .cabin-level[data-feature=heat][data-active=true],
+.comfort-tools .comfort-tool:is([aria-checked=true], [data-running="1"]) {
+  background: var(--comfort-heat-bg); color: var(--comfort-heat);
+}
+.comfort-grid .cabin-level[data-feature=vent][data-active=true],
+.comfort-tools .comfort-tool[data-running="0"] {
+  background: var(--comfort-air-bg); color: var(--comfort-air);
+}
+.comfort-tool:is([aria-checked=true], [data-running]) small { color: inherit; }
+.comfort-grid button:disabled { opacity: .62; }
+.comfort-grid button[data-pending]::after {
+  content: ''; position: absolute; top: 7px; right: 7px; border-radius: 50%;
+  width: 6px; height: 6px; background: var(--accent);
+}
+/* Swap the hint for the send button without moving any finger targets. */
+.comfort-footer { position: relative; flex: none; display: grid; place-items: center; min-height: 52px; }
+.comfort-footer::before {
+  content: ''; position: absolute; pointer-events: none;
+  inset: -14px calc(-1 * var(--page-side)) auto; height: 14px;
+  background: linear-gradient(transparent, var(--card));
+}
+.comfort-footer p { margin: 0; font-size: 13px; color: var(--text2); }
+.comfort-footer .btn { border-radius: 16px; font-size: 16px; }
+.seat-level-choices[data-feature] { gap: 9px; }
+.seat-level-choices[data-feature] .btn {
+  min-height: 56px; font-size: 16px; background: var(--card-2); box-shadow: none;
+}
+.seat-level-choices[data-feature] .btn[aria-pressed=true] { background: var(--text); color: var(--bg); }
+@media (max-width: 355px) {
+  .comfort-seat { padding-inline: 5px; }
+  .comfort-actions .cabin-level, .comfort-tools .comfort-tool { font-size: 14px; }
+  .comfort-actions .cabin-level svg, .comfort-tool svg { width: 24px; height: 24px; }
+}
+@media (max-width: 305px) {
+  .comfort-seats, .comfort-tools { display: flex; flex-direction: column; }
+  .comfort-seat:only-child { display: flex; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .comfort-grid button { transition: transform 130ms var(--ease-out), background-color 150ms ease-out; }
+  .comfort-grid button:active:enabled { transform: scale(.97); }
+}

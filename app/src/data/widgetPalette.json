@@ -1,0 +1,12 @@
+{
+  "light": {
+    "surface": "#ffffff", "tile": "#f3f5f4", "ink": "#192632", "muted": "#5e6e7f",
+    "accent": "#2d6d54", "selected": "#e5f1e9", "divider": "#e1e5e9",
+    "power": "#559c79", "power_surface": "#eaf5ea", "fuel": "#996124", "sentry": "#aa2731"
+  },
+  "dark": {
+    "surface": "#1d252d", "tile": "#293136", "ink": "#edf3f9", "muted": "#afbfce",
+    "accent": "#a5d9b9", "selected": "#293e35", "divider": "#38434d",
+    "power": "#8ec4a8", "power_surface": "#25382c", "fuel": "#e6b375", "sentry": "#ffa3a8"
+  }
+}

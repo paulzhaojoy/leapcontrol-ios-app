@@ -1,0 +1,43 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_root"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+    android:clipToOutline="true" android:background="@drawable/leap_widget_bg">
+    <LinearLayout android:id="@+id/widget_overview" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:orientation="vertical" android:paddingHorizontal="12dp" android:paddingVertical="8dp">
+        <LinearLayout android:id="@+id/widget_header" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:gravity="center_vertical" android:baselineAligned="false">
+            <TextView android:id="@+id/widget_name" style="@style/LeapWidgetLabel" android:layout_width="0dp" android:layout_weight="1"
+                android:textStyle="bold" android:textSize="14sp" />
+            <TextView android:id="@+id/widget_sentry" style="@style/LeapWidgetLabel" android:layout_marginStart="4dp"
+                android:text="• 哨兵模式" android:textStyle="bold" android:visibility="gone" />
+            <TextView android:id="@+id/widget_status_dot" style="@style/LeapWidgetLabel" android:layout_marginStart="4dp"
+                android:importantForAccessibility="no" android:text="●" android:textSize="7sp" />
+            <TextView android:id="@+id/widget_status" style="@style/LeapWidgetLabel" android:layout_marginStart="3dp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+            android:gravity="center_vertical" android:baselineAligned="false">
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:baselineAligned="false">
+                    <TextView android:id="@+id/widget_range_label" style="@style/LeapWidgetLabel" android:layout_width="0dp"
+                        android:layout_weight="1" android:text="剩余续航" />
+                    <TextView android:id="@+id/widget_compact_soc" style="@style/LeapWidgetLabel" android:layout_marginStart="3dp"
+                        android:textStyle="bold" android:visibility="gone" />
+                </LinearLayout>
+                <TextView android:id="@+id/widget_range" style="@style/LeapWidgetReading" android:text="— km"
+                    android:fontFamily="sans-serif-medium" android:letterSpacing="-0.04" android:textStyle="normal" />
+                <LinearLayout android:id="@+id/widget_below_range" android:orientation="horizontal" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:layout_marginTop="8dp" android:visibility="gone" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/widget_beside_range" android:orientation="horizontal" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:layout_marginStart="4dp" android:visibility="gone" />
+            <FrameLayout android:id="@+id/widget_map" android:layout_width="0dp" android:layout_height="match_parent"
+                android:layout_weight="1" android:layout_marginStart="8dp" android:visibility="gone" />
+        </LinearLayout>
+        <FrameLayout android:id="@+id/widget_map_below" android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_weight="2" android:layout_marginTop="6dp" android:visibility="gone" />
+        <LinearLayout android:id="@+id/widget_metrics" android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:baselineAligned="false" android:visibility="gone" />
+    </LinearLayout>
+    <TextView android:id="@+id/widget_actions_rule" android:layout_width="match_parent" android:layout_height="1dp" />
+    <LinearLayout android:id="@+id/widget_actions" android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingTop="2dp" android:paddingBottom="2dp" android:baselineAligned="false" />
+</LinearLayout>

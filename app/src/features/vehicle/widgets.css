@@ -1,0 +1,126 @@
+/* Older Android WebViews can partially clear the backdrop on resize.
+   Composite the changing card separately from the desktop behind it. */
+:root[data-platform=android] .widget-desktop { contain: paint; }
+:root[data-platform=android] .widget-page :is(.widget,.widget-picker) { transform: translateZ(0); }
+
+/* Desktop previews share the WidgetKit / RemoteViews palette. */
+.widget-columns .seg { padding: 3px; gap: 0; border-radius: 13px; }
+.widget-columns .seg button {
+  min-height: calc(var(--tap-size) - 6px); min-width: 52px; font-size: 13px; font-weight: 520;
+}
+.widget-columns { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--text2); margin-top: 8px; }
+.widget-guide ol { padding: 0; display: grid; gap: 23px; margin: 30px 0; list-style: none; }
+.widget-guide li { display: flex; align-items: baseline; gap: 15px; }
+.widget-guide li > span { flex: none; text-align: center; width: 30px; line-height: 30px; border-radius: 50%; color: var(--accent); background: rgba(var(--accent-rgb),.1); }
+.control-catalog { display: flex; gap: 10px; align-items: center; border-top: 1px solid var(--line); padding-top: 12px; }
+.control-catalog b { margin-right: auto; font-size: 18px; }
+.control-catalog span { color: var(--text2); font-size: 13px; }
+.control-catalog .iconbtn { color: var(--accent); }
+.widget-guide li b { font-size: 16px; font-weight: 560; }
+.widget-guide li p { font-size: 14px; margin: 5px 0 0; }
+.widget-page .widget-picker { display: flex; gap: 7px; margin-top: 10px; }
+.widget-picker button {
+  flex: 1; display: grid; place-content: center; gap: 2px; font-size: 13px; line-height: 17px;
+  border: 0; border-radius: 12px; min-height: 51px; color: var(--text2); background: var(--card); box-shadow: var(--shadow-small);
+}
+.widget-picker small { font-size: 11px; line-height: 14px; color: var(--text2); }
+.widget-picker button[aria-pressed=true] { font-weight: 600; color: var(--accent); background: rgba(var(--accent-rgb),.09); box-shadow: none; }
+.widget-pin + .sec, .widget-picker + .sec, .widget-columns + .sec { margin-top: 25px; }
+.widget-desktop {
+  display: grid; justify-items: center; align-content: center; gap: 8px; min-height: 230px; margin: 0;
+  padding: 18px 10px 12px; border-radius: 21px; background: #eff2f1;
+}
+html[data-theme=dark] .widget-desktop { background: #202a2b; }
+.widget-desktop figcaption { font-size: 10px; line-height: 15px; color: var(--text2); }
+.widget {
+  display: flex; flex-direction: column; width: min(100%,316px); min-width: 0; padding: 13px 14px 6px;
+  background: var(--widget-surface); border-radius: 20px; box-shadow: 0 2px 6px #14261e0a,0 6px 17px #14261e0a;
+  font-variant-numeric: tabular-nums; color: var(--widget-ink);
+}
+.widget-small { width: 160px; min-height: 160px; padding: 11px 11px 5px; }
+.widget-medium { min-height: 157px; }
+.widget-large { min-height: 290px; padding-block: 16px 8px; aspect-ratio: 1.04; }
+.widget-desktop[data-phone=android][data-columns="4"] .widget { width: clamp(216px,82%,267px); }
+.widget-desktop[data-columns="5"] .widget { width: min(100%,323px); }
+.widget-desktop[data-phone=android] .widget-large { min-height: 268px; aspect-ratio: auto; }
+.widget-head, .widget-vehicle, .widget-state, .widget-range, .widget-charge-state,
+.widget-telemetry, .widget-levels, .widget-level { display: flex; align-items: center; min-width: 0; }
+.widget-head { justify-content: space-between; gap: 7px; min-height: 20px; }
+.widget-vehicle { gap: 5px; }
+.widget-charge-state svg { flex: none; }
+.widget-vehicle b { font-size: 13px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.widget-state { flex: none; gap: 5px; font-size: 10px; color: var(--widget-muted); white-space: nowrap; }
+.widget-state::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--widget-power); }
+.widget-state[data-stale]::before { background: var(--widget-muted); }
+.widget .sentry-indicator { --sentry-ink: var(--widget-sentry); font-size: inherit; }
+.widget-main { display: flex; flex: 1; gap: 10px; margin: 8px 0 9px; }
+.widget-range { justify-content: space-between; gap: 5px; flex: 1; }
+.widget-stat { display: grid; gap: 3px; min-width: 0; }
+.widget-stat > span, .widget-metrics dt { font-size: 11px; line-height: 16px; color: var(--widget-muted); }
+.widget-stat strong { font-size: 38px; line-height: 1; font-weight: 550; letter-spacing: -1.9px; white-space: nowrap; }
+.widget-stat small, .widget-metrics small { font: 500 12px/1 -apple-system,BlinkMacSystemFont,sans-serif; color: var(--widget-muted); letter-spacing: 0; }
+.widget-telemetry { flex-direction: column; align-items: flex-end; gap: 6px; white-space: nowrap; }
+.widget-levels { gap: 10px; }
+.widget-level { gap: 5px; font-size: 13px; line-height: 16px; }
+.widget-level b { font-weight: 560; }
+.widget-energy > i { position: relative; width: 18px; height: 10px; border: 1px solid var(--widget-muted); border-radius: 3px; padding: 1px; }
+.widget-energy > i::after { content: ''; position: absolute; right: -3px; top: 2px; width: 1.5px; height: 4px; border-radius: 1px; background: var(--widget-muted); }
+.widget-energy i i { display: block; height: 100%; border-radius: 1px; background: var(--widget-power); }
+.widget-level.fuel svg { color: var(--widget-fuel); }
+.widget-charge-state { gap: 3px; font-size: 10px; line-height: 15px; color: var(--widget-muted); }
+.widget-charge-state[data-status=charging], .widget-charge-state[data-status=done] { color: var(--widget-accent); }
+.widget-small .widget-stat strong { font-size: 29px; letter-spacing: -1.4px; }
+.widget-small .widget-vehicle { gap: 3px; }
+.widget-pin { margin-top: 16px; width: 100%; }
+.widget-small .widget-vehicle b, .widget-small .widget-energy { font-size: 11px; }
+.widget-small .widget-state { gap: 3px; font-size: 9px; }
+.widget-small .widget-state:has(.sentry-indicator) > span:last-child { display: none; }
+.widget-small .widget-telemetry { gap: 3px; }
+.widget-small .widget-energy > i { width: 13px; height: 8px; }
+.widget-small .widget-energy > i::after { top: 1px; }
+.widget-large .widget-stat strong { font-size: 36px; }
+.widget-large .widget-main { margin-bottom: 4px; min-height: 116px; }
+.widget-large .widget-range { flex-direction: column; align-items: start; justify-content: center; gap: 11px; }
+.widget-large .widget-telemetry { align-items: flex-start; gap: 5px; }
+.widget-large .widget-levels { gap: 7px; flex-wrap: wrap; }
+.widget-large .widget-level { font-size: 12px; }
+.widget-large .widget-charge-state { font-size: 12px; }
+.widget-large .widget-map { flex: 1.08; min-width: 0; }
+.widget-large .widget-map-label { max-width: calc(100% - 12px); }
+.widget-large .widget-map-label b { white-space: nowrap; }
+.widget-desktop[data-columns="4"][data-phone=android] .widget-large .widget-stat strong { font-size: 31px; }
+.widget-map {
+  position: relative; isolation: isolate; overflow: hidden; flex: 1 0 70px; min-height: 70px;
+  border-radius: 12px; background: var(--card-2); text-align: left;
+}
+.widget-map .demo-roads { width: 100%; height: 100%; inset: 0; }
+.widget-map .map-pin { width: 34px; height: 34px; background: #467caa29; }
+.widget-map .map-pin svg { width: 24px; height: 24px; padding: 4px; color: white; border-width: 1px; background: #4678a2; }
+.widget-map-label {
+  position: absolute; left: 6px; bottom: 6px; display: grid; gap: 1px; padding: 4px 7px;
+  border-radius: 7px; background: var(--widget-surface); color: var(--widget-ink);
+}
+.widget-map-label b { display: flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 580; line-height: 15px; }
+.widget-map-label small { font-size: 10px; line-height: 13px; color: var(--widget-muted); }
+.widget-metrics { display: flex; gap: 5px; margin: 8px 0 7px; }
+.widget-metrics div { flex: 1; min-width: 0; }
+.widget-metrics div:last-child { flex-grow: 1.25; }
+.widget-metrics dd { margin: 3px 0 0; font-size: 15px; font-weight: 560; line-height: 20px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.widget-metrics small { font-size: 10px; }
+.widget-actions { display: flex; margin-top: auto; gap: 4px; padding: 5px 0 1px; border-top: 1px solid var(--widget-divider); }
+.widget-action {
+  display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  min-height: var(--tap-size); min-width: 44px; padding: 1px 0; border: 0; border-radius: 9px;
+  background: transparent; color: var(--widget-ink); font-size: 10px; line-height: 14px; touch-action: manipulation;
+}
+.widget-action.on, .widget-action:active:not(:disabled) { background: var(--widget-selected); color: var(--widget-accent); }
+.widget-action:disabled { opacity: .46; }
+.widget-small .widget-action { flex-direction: row; gap: 4px; }
+.widget-small .widget-action svg { width: 16px; height: 16px; }
+.widget-desktop[data-phone=android] .widget-action { min-height: 48px; }
+@media(max-width:359px) {
+  .widget-desktop { padding-inline: 6px; }
+  .widget-desktop[data-columns="4"] .widget { padding-inline: 9px; }
+  .widget-actions { gap: 1px; }
+  .widget-metrics dd { font-size: 13px; }
+}
