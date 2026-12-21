@@ -67,7 +67,8 @@ function DrainCard({ row, price }: { row: ParkedDrain; price: number | null }) {
 
 const socText = (soc: number | null) => soc == null ? '—' : `${value(soc, 1)}%`;
 
-export function ParkedDrains() {
+/** 驻车掉电内容，供独立页与记录页第三个 tab 复用。 */
+export function ParkedDrainsContent() {
   const m = useModelContext();
   const drains = m.modelscope.parkedDrains;
   const from = weekStart();
@@ -80,15 +81,21 @@ export function ParkedDrains() {
     return ac ? (Number(ac.peak) + Number(ac.valley)) / 2 : null;
   }, [m.tariff]);
   return <>
+    {!m.modelscope.status.configured && <Hint>先在「记录设置 → 魔搭云端采集」里填服务地址和密码，即可查看驻车掉电记录。</Hint>}
+    {m.modelscope.status.configured && !drains.length && <Hint>云端暂无驻车掉电记录。车辆长时间锁车静置、且电量下降后会自动归档。</Hint>}
+    {weekRows.length > 0 && <WeeklySummary rows={weekRows} price={price} />}
+    {allRows.length > 0 && <h2 className="parked-list-title">驻车记录</h2>}
+    {allRows.map(row => <DrainCard key={row.id} row={row} price={price} />)}
+  </>;
+}
+
+/** 独立页（兼容旧链接）；主入口已改为记录页第三个 tab。 */
+export function ParkedDrains() {
+  const m = useModelContext();
+  return <>
     <AppBar title="驻车掉电" back="/records" returnToOrigin
       action={<button type="button" className="appbar-action icon-action" aria-label="刷新驻车记录"
         onClick={() => void m.modelscope.syncNow().catch(() => m.setToast('刷新失败'))}><Icon name="refresh" size={21} /></button>} />
-    <div className="page parked-page">
-      {!m.modelscope.status.configured && <Hint>先在「记录设置 → 魔搭云端采集」里填服务地址和密码，即可查看驻车掉电记录。</Hint>}
-      {m.modelscope.status.configured && !drains.length && <Hint>云端暂无驻车掉电记录。车辆长时间锁车静置、且电量下降后会自动归档。</Hint>}
-      {weekRows.length > 0 && <WeeklySummary rows={weekRows} price={price} />}
-      {allRows.length > 0 && <h2 className="parked-list-title">驻车记录</h2>}
-      {allRows.map(row => <DrainCard key={row.id} row={row} price={price} />)}
-    </div>
+    <div className="page parked-page"><ParkedDrainsContent /></div>
   </>;
 }

@@ -6,7 +6,7 @@ import { ModelSnapshot, useModelContext } from '../context';
 import type { RecordView } from './RecordRow';
 import { RecordsPage } from './pages';
 
-type Tab = 0 | 1;
+type Tab = 0 | 1 | 2;
 type Views = { trips: RecordView; charges: RecordView };
 
 // Keep at most one visited page per tab, scoped by the account, car and grants
@@ -43,7 +43,7 @@ const RecordSurface = memo(function RecordSurface({ tab, active, preview, model,
   return <>
     {active && <div ref={mount} style={{ display: 'contents' }} />}
     {createPortal(<ModelSnapshot value={model}>
-      <RecordsPage tab={tab} active={active} view={tab ? views.charges : views.trips} changeView={changeView} readings={readings} />
+      <RecordsPage tab={tab} active={active} view={tab === 1 ? views.charges : views.trips} changeView={changeView} readings={readings} />
     </ModelSnapshot>, host)}
   </>;
 }, (before, after) => !before.active && !after.active && !before.preview && !after.preview);
@@ -61,8 +61,8 @@ export function RecordSurfaces({ active, preview }: {
     if (active === undefined) tabFocus.current = false;
     if (active !== undefined && !visited.has(active)) setVisited(new Set(visited).add(active));
   }, [active, visited]);
-  return ([0, 1] as const).map(tab => active === tab || preview?.tab === tab || visited.has(tab) ?
+  return ([0, 1, 2] as const).map(tab => active === tab || preview?.tab === tab || visited.has(tab) ?
     <RecordSurface key={tab} tab={tab} active={active === tab} model={model} views={views} readings={readings} tabFocus={tabFocus}
       preview={preview?.tab === tab ? preview.container : undefined}
-      changeView={view => setViews(old => ({ ...old, [tab ? 'charges' : 'trips']: view }))} /> : null);
+      changeView={view => setViews(old => ({ ...old, [tab === 1 ? 'charges' : 'trips']: view }))} /> : null);
 }
