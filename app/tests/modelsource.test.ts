@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mapModelscopeTrip, mapModelscopeCharge, defaultModelScopeStatus } from '../src/data/modelsource.ts';
+import { mapModelscopeTrip, mapModelscopeCharge, defaultModelScopeStatus, buildModelScopeRawAuth } from '../src/data/modelsource.ts';
 
 test('魔搭行程映射：时间/里程/SOC/能耗/轨迹点正确转成零控结构', () => {
   const raw = {
@@ -68,4 +68,22 @@ test('魔搭状态默认未配置', () => {
   assert.equal(s.configured, false);
   assert.equal(s.tripCount, 0);
   assert.equal(s.lastError, null);
+});
+
+test('魔搭凭据同步载荷：旧账号令牌与新网关会话都带上，签名密钥转 base64', () => {
+  const session = {
+    account: { userId: 'acc-1', token: 'old-token', refreshToken: 'old-refresh', accountNumber: 'enc', maskedPhone: '138****0000', expiresAt: 1 },
+    car: { accessToken: 'new-token', refreshToken: 'new-refresh', hkdfKeyHex: '001122aabb', expiresAt: 2 },
+    deviceId: 'dev-1',
+    vehicles: [{ vin: 'LSV12345678901234' }],
+  };
+  const raw = JSON.parse(buildModelScopeRawAuth(session as never, '13800138000'));
+  assert.equal(raw.accountId, 'acc-1');
+  assert.equal(raw.token, 'old-token');
+  assert.equal(raw.refreshToken, 'old-refresh');
+  assert.equal(raw.deviceID, 'dev-1');
+  assert.equal(raw.phone, '13800138000');
+  assert.equal(raw.newAuth.accessToken, 'new-token');
+  assert.equal(raw.newAuth.refreshToken, 'new-refresh');
+  assert.equal(raw.newAuth.signKeyBase64, Buffer.from('001122aabb', 'hex').toString('base64'));
 });

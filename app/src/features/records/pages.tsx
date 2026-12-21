@@ -17,7 +17,7 @@ import { MileageNotice } from './Energy';
 import { localDay } from '../../data/ha/measurements';
 import { haTripTrack } from '../../data/ha/ledger';
 import { defaultRecordSource, sourceUsesPhone } from '../../data/preferences';
-import { modelScopeConfig, setModelScopeConfig, modelScopeHealth } from '../../data/modelsource';
+import { modelScopeConfig, setModelScopeConfig, modelScopeHealth, syncModelScopeCredentials } from '../../data/modelsource';
 import { demoActiveCharge } from '../../data/demo';
 import type { Charge, TrackSample, Trip } from '../../data/ha/measurements';
 import { recordPeriods, periodStart, periodTitles, type RecordPeriod } from '../../data/recordPeriod';
@@ -674,6 +674,9 @@ export function RecordsSource() {
   const [msForm, setMsForm] = useState(() => modelScopeConfig());
   const [msTesting, setMsTesting] = useState(false);
   const [msTestResult, setMsTestResult] = useState('');
+  const [msSyncing, setMsSyncing] = useState(false);
+  const [msSyncResult, setMsSyncResult] = useState('');
+  const [msPhone, setMsPhone] = useState('');
   const ios = Capacitor.getPlatform() === 'ios';
   const iosRecording = supportsManualTrips();
   const haConnected = m.ha.connected && !m.ha.expired;
@@ -711,7 +714,7 @@ export function RecordsSource() {
       <Row icon="cloud" title="腾讯云同步" right={m.selfhost.status.enabled ? (m.selfhost.status.lastSyncAt ? stamp(m.selfhost.status.lastSyncAt) : '已开启') : '已关闭'}
         onClick={() => setCloudSyncOpen(true)} />
       <Row icon="server" title="魔搭云端采集" right={m.modelscope.status.configured ? (m.modelscope.status.lastError ? '连接异常' : '已配置') : '未配置'}
-        onClick={() => { setMsForm(modelScopeConfig()); setMsTestResult(''); setModelscopeOpen(true); }} />
+        onClick={() => { setMsForm(modelScopeConfig()); setMsTestResult(''); setMsSyncResult(''); setModelscopeOpen(true); }} />
       <Row icon="clock" title="同步范围" right={(m.ha.config?.days ?? 30) + ' 天'}
         onClick={() => m.ha.config ? setSelection(true) : openChild('/ha')} />
       <Row icon="file" title="导出记录" label="导出记录" onClick={() => setExportOpen(true)} disabled={!m.canSee('mileage')} />
@@ -756,7 +759,11 @@ export function RecordsSource() {
           <input id="ms-secret" type="password" placeholder="创空间密文变量 API_SECRET" value={msForm.secret}
             onChange={e => setMsForm(v => ({ ...v, secret: e.target.value }))} /></div>
         {msTestResult && <Hint kind={msTestResult.startsWith('连接成功') ? undefined : 'warn'}>{msTestResult}</Hint>}
-        <p className="tiny muted">部署步骤见「魔搭部署 / 魔搭云端采集部署步骤.md」。凭据同步在魔搭网页工作台完成，不涉及你的零跑密码。</p>
+        <div className="field"><label htmlFor="ms-phone">手机号（可选，仅旧凭据过期续期用）</label>
+          <input id="ms-phone" inputMode="tel" autoComplete="tel" placeholder="11 位手机号，可留空" value={msPhone}
+            onChange={e => setMsPhone(e.target.value.replace(/\D/g, '').slice(0, 11))} /></div>
+        <p className="tiny muted">先「保存并测试」，再点「同步凭据」把本机已登录的零跑会话推送到魔搭云端。不会上传零跑密码；建议用家庭共享副账号同步，避免与手机主账号互踢。</p>
+        {msSyncResult && <Hint kind={msSyncResult.startsWith('凭据同步成功') ? undefined : 'warn'}>{msSyncResult}</Hint>}
         <SheetButtons cancel={() => setModelscopeOpen(false)} label={msTesting ? '测试中…' : '保存并测试'}
           disabled={msTesting || !msForm.baseUrl.trim() || !msForm.secret.trim()} action={() => {
             setMsTesting(true);
@@ -766,6 +773,18 @@ export function RecordsSource() {
               m.setToast(res.ok ? '魔搭服务已保存并连通' : '已保存，但连接测试未通过');
             }).catch(() => { setMsTestResult('无法连接'); m.setToast('已保存，连接测试失败'); }).finally(() => setMsTesting(false));
           }} />
+        <div className="confirm-btns">
+          <button className="btn ghost" type="button" disabled={msSyncing} onClick={() => setModelscopeOpen(false)}>关闭</button>
+          <button className="btn accent" type="button" disabled={msSyncing || !m.modelscope.status.configured || m.mode !== 'cloud' || m.expired}
+            onClick={() => {
+              setMsSyncing(true); setMsSyncResult('');
+              void syncModelScopeCredentials(msPhone.trim()).then(res => {
+                setMsSyncResult(res.message);
+                m.setToast(res.message);
+                if (res.ok) void m.modelscope.syncNow();
+              }).catch(() => { setMsSyncResult('同步失败，请检查网络'); }).finally(() => setMsSyncing(false));
+            }}>{msSyncing ? '同步中…' : '同步凭据'}</button>
+        </div>
       </Sheet>}
   </div></>;
 }

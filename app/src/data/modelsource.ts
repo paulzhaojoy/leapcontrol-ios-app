@@ -17,7 +17,9 @@
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import type { Charge, Trip } from './ha/measurements';
 import type { Point } from './ha/measurements';
+import type { LiveVehicles } from './cloud/LiveClient';
 import { readSetting, saveSetting } from './localDatabase.ts';
+import { secureGet } from '../platform/secure.ts';
 
 export const MODELSCOPE_CONFIG_KEY = 'modelscope-config-v1';
 export const MODELSCOPE_SOURCE_KEY = 'modelscope-source-v1';
@@ -82,14 +84,15 @@ function headers(config: ModelScopeConfig): Record<string, string> {
   return { 'X-Tracker-Secret': config.secret, 'Content-Type': 'application/json' };
 }
 
-async function request(method: string, url: string, config: ModelScopeConfig, timeoutMs = 12000) {
+async function request(method: string, url: string, config: ModelScopeConfig, timeoutMs = 12000, body?: unknown) {
   // 魔搭网关的 CORS 白名单不含 X-Tracker-Secret，WebView fetch 带该头会被预检拦截
   // （TypeError: Failed to fetch）。原生平台走 CapacitorHttp 原生网络层，不受 CORS 限制。
+  const payload = body === undefined ? undefined : JSON.stringify(body);
   if (Capacitor.isNativePlatform()) {
     const res = await CapacitorHttp.request({
       url, method, headers: headers(config),
       connectTimeout: timeoutMs, readTimeout: timeoutMs,
-      responseType: 'text',
+      responseType: 'text', data: payload,
     });
     let data: unknown = null;
     const text = typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? null);
@@ -101,6 +104,7 @@ async function request(method: string, url: string, config: ModelScopeConfig, ti
     headers: headers(config),
     cache: 'no-store',
     signal: AbortSignal.timeout(timeoutMs),
+    body: payload,
   });
   const text = await res.text();
   let data: unknown = null;
@@ -248,4 +252,70 @@ export async function modelScopeHealth(): Promise<{ ok: boolean; reason: string 
     if (trips.status === 401 || trips.status === 403) return { ok: false, reason: 'unauthorized' };
     return { ok: false, reason: 'error' };
   } catch { return { ok: false, reason: 'unreachable' }; }
+}
+
+/* ---------------- 同步本机零跑会话到魔搭采集节点 ---------------- */
+
+function hexToBase64(hex: string): string {
+  const clean = hex.replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '');
+  if (!clean || clean.length % 2) return '';
+  const bytes = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < bytes.length; i += 1) bytes[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  let binary = '';
+  bytes.forEach(b => { binary += String.fromCharCode(b); });
+  return btoa(binary);
+}
+
+const maskVin = (vin: string) => vin.length > 8 ? `${vin.slice(0, 4)}****${vin.slice(-4)}` : vin;
+
+/** 把 App 本机安全会话转成服务端 /api/session/import 接受的 raw_auth 文本。 */
+export function buildModelScopeRawAuth(session: LiveVehicles, phone = ''): string {
+  const account = session.account;
+  const car = session.car;
+  return JSON.stringify({
+    accountId: account.userId,
+    token: account.token,
+    refreshToken: account.refreshToken || '',
+    deviceID: session.deviceId,
+    phone: phone.trim(),
+    newAuth: {
+      accountId: car.userId || account.userId,
+      accessToken: car.accessToken,
+      refreshToken: car.refreshToken || '',
+      signKeyBase64: hexToBase64(car.hkdfKeyHex),
+      accessTokenExpiresAt: car.expiresAt || 0,
+    },
+  });
+}
+
+export type ModelScopeSyncResult = { ok: boolean; message: string };
+
+/** 把本机已登录的零跑只读会话推送到魔搭创空间，云端随即开始 24 小时采集。 */
+export async function syncModelScopeCredentials(phone = ''): Promise<ModelScopeSyncResult> {
+  const config = modelScopeConfig();
+  if (!config.baseUrl || !config.secret) return { ok: false, message: '请先填写服务地址和管理密码' };
+  const session = await secureGet<LiveVehicles>('leapmotor-session');
+  if (!session?.account?.userId || !session?.account?.token) {
+    return { ok: false, message: '请先在 App 里用真实手机号登录零跑账号' };
+  }
+  const rawAuth = buildModelScopeRawAuth(session, phone);
+  const vin = session.vehicles?.find(v => v.vin)?.vin || '';
+  try {
+    const { status, data } = await request('POST', `${config.baseUrl}/api/session/import`, config, 20000,
+      { raw_auth: rawAuth, phone: phone.trim(), vin });
+    if (status >= 200 && status < 300) {
+      const summary = (data as Record<string, unknown> | null)?.session as Record<string, unknown> | undefined;
+      const vehicleCount = Number(summary?.vehicle_count ?? 0);
+      const bound = String(summary?.vin_masked ?? '').trim();
+      return { ok: true, message: bound && bound !== '未绑定'
+        ? `凭据同步成功，已绑定车辆 ${bound}${vehicleCount > 1 ? `（共 ${vehicleCount} 辆）` : ''}`
+        : '凭据同步成功，云端已开始自动采集' };
+    }
+    if (status === 401 || status === 403) return { ok: false, message: '管理密码不正确' };
+    const detail = (data as Record<string, unknown> | null)?.detail;
+    const text = typeof detail === 'string' && detail.trim() ? detail : `云端返回 ${status}`;
+    return { ok: false, message: text };
+  } catch {
+    return { ok: false, message: '无法连接云端，请检查创空间是否休眠' };
+  }
 }
