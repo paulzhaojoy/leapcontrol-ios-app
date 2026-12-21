@@ -14,7 +14,7 @@ import { normalizeRecordPeriod, type RecordPeriod } from '../data/recordPeriod';
 import { combineCharges, combineTrips } from '../data/combinedRecords';
 import { fetchSelfhostRecords, pushCharges, pushTrips, heartbeat, readSelfhostStatus, writeSelfhostStatus, type SelfhostStatus } from '../data/selfhost';
 import { fetchModelScopeRecords, modelScopeConfig, readModelScopeStatus, writeModelScopeStatus, readRecordSource, writeRecordSource,
-  type ModelScopeStatus, type RecordSource } from '../data/modelsource';
+  stopModelScopeCurrentTrip, type ModelScopeStatus, type ModelScopeStopResult, type RecordSource } from '../data/modelsource';
 import { useChargeFees } from './records/useChargeFees';
 import { allGrants, defaultRecordSource, defaultTariff, sourceUsesHA, sourceUsesPhone, themeAccents, themeModes, useSetting } from '../data/preferences';
 import type { Favorite, Grant, Source, ThemeAccent, ThemeMode } from '../data/preferences';
@@ -747,6 +747,11 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
     void refreshModelscope().catch(() => {});
     // 切换到魔搭来源或车辆变化时自动拉取一次
   }, [recordSource, modelscopeVin, refreshModelscope]);
+  const stopModelscopeTrip = useCallback(async (): Promise<ModelScopeStopResult> => {
+    const result = await stopModelScopeCurrentTrip();
+    if (result.ok) await refreshModelscope().catch(() => {});
+    return result;
+  }, [refreshModelscope]);
 
   async function removeFromDevice(kind: 'deleted-trips' | 'deleted-charges', ids: string[]) {
     const queryKey = [kind, recordVehicleScope];
@@ -875,7 +880,7 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
     demo: mode === 'demo', simulated, debug, setDebug, expired, canSee, grants, scenario, current, canResolveVehicleAddress, records, tripsLoading, chargesLoading, tripScope, canDeleteTrip, deleteTrip, canDeleteCharge, deleteCharge, ha, background, client, cloudKey, cloudRecords, manualTrip: demoRecorder.available ? demoRecorder : { ...manualTrip, issue: manualTrip.issue || historyIssue }, operationScope,
     chargeFees, visibleCharges,
     selfhost: { status: selfhostStatus, vin: selfhostVin, setEnabled: setSelfhostSyncEnabled, syncNow: syncSelfhostNow },
-    modelscope: { status: modelscopeStatus, records: modelscopeRecords, setSource: setRecordSource, syncNow: refreshModelscope },
+    modelscope: { status: modelscopeStatus, records: modelscopeRecords, setSource: setRecordSource, syncNow: refreshModelscope, stopCurrentTrip: stopModelscopeTrip },
     recordSource,
     demoTrip, endDemoTrip,
     findTrip: (id?: string) => records.trips.find(row => row.id === id || !!id && (row.formerIds?.includes(id) || combinedTrips?.aliases.get(row.id)?.includes(id)))

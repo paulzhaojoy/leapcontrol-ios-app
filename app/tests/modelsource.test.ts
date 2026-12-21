@@ -33,6 +33,17 @@ test('魔搭行程映射：时间/里程/SOC/能耗/轨迹点正确转成零控�
   assert.equal(trip.complete, true);
 });
 
+test('魔搭 active 行程没有真正结束时间，App 应显示为进行中', () => {
+  const trip = mapModelscopeTrip({
+    id: 8, status: 'active', start_time_ms: 1_700_000_000_000,
+    end_time_ms: 1_700_000_044_000, start_lat: 31, start_lon: 121,
+    distance_km: 0, point_count: 1,
+  })!;
+  assert.equal(trip.endedAt, null);
+  assert.equal(trip.complete, false);
+  assert.equal(trip.durationMin, null);
+});
+
 test('魔搭行程无轨迹点时降级为起终点两点，缺字段不崩', () => {
   const trip = mapModelscopeTrip({
     id: 7, status: 'completed', start_time_ms: 1000, end_time_ms: 2000,

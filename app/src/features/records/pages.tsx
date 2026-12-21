@@ -96,6 +96,32 @@ function RecordingCard({ title, metrics, tripId }: { title: string; metrics: [la
   </section>;
 }
 
+/** 魔搭云端行程的手动结束入口：列表来源切换区与行程详情页共用。 */
+function StopModelScopeTripButton({ className = 'btn secondary sm' }: { className?: string }) {
+  const m = useModelContext();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [issue, setIssue] = useState('');
+  return <>
+    <button type="button" className={className} onClick={() => { setIssue(''); setOpen(true); }}>结束行程</button>
+    {open && <Sheet title="结束当前行程" close={busy ? undefined : () => setOpen(false)}>
+      <p>车辆进入地库无信号时，车机可能仍显示行驶中。手动结束后云端按最后已知轨迹点收尾，并忽略冻结的旧数据。</p>
+      <p className="tiny muted">下一段行程会在里程增加、GPS 实际移动或挡位从驻车切到行驶后自动开始，不会因旧状态重复开单。</p>
+      {issue && <Hint kind="err">{issue}</Hint>}
+      <SheetButtons cancel={() => { if (!busy) setOpen(false); }} label={busy ? '结束中…' : '确认结束'} danger disabled={busy}
+        action={() => {
+          setBusy(true); setIssue('');
+          void m.modelscope.stopCurrentTrip().then(res => {
+            if (res.ok) {
+              m.setToast(res.message);
+              setOpen(false);
+            } else setIssue(res.message);
+          }).catch(() => setIssue('结束失败，请检查网络')).finally(() => setBusy(false));
+        }} />
+    </Sheet>}
+  </>;
+}
+
 function tripTrackKey(m: ReturnType<typeof useModelContext>, id: string, active: boolean) {
   return ['ha', 'trip-track', m.ha.config?.localScope, m.ha.config?.url, m.ha.vin, id, active, m.usesHA] as const;
 }
@@ -170,6 +196,8 @@ export function RecordsPage({ tab, active, view, changeView, readings }: {
   const tomorrow = new Date().setHours(24, 0, 0, 0);
   const trips = useMemo(() => sourceRecords.trips.filter(row => row.startedAt >= from && row.startedAt < tomorrow), [sourceRecords.trips, from, tomorrow]);
   const charges = useMemo(() => sourceRecords.charges.filter(row => row.startedAt >= from && row.startedAt < tomorrow), [sourceRecords.charges, from, tomorrow]);
+  const msActiveTrip = m.recordSource === 'modelscope' && !tab
+    ? m.modelscope.records.trips.find(row => row.endedAt == null) : undefined;
   const currentTrip = activeTrip || undefined;
   const liveTripRecord = currentTrip?.record, liveTripDistance = currentTrip?.distanceKm;
   const activeTripRecord = useMemo(() => liveTripRecord ? { ...liveTripRecord, distanceKm: liveTripDistance ?? null } : undefined,
@@ -272,6 +300,7 @@ export function RecordsPage({ tab, active, view, changeView, readings }: {
               {!m.modelscope.status.configured && <span className="tiny muted">先在「记录设置 → 魔搭云端采集」里填服务地址和密码</span>}
               <button type="button" className="btn secondary sm" disabled={!m.modelscope.status.configured}
                 onClick={() => void m.modelscope.syncNow().then(() => m.setToast('已刷新魔搭记录')).catch(() => m.setToast('刷新失败'))}>刷新</button>
+              {msActiveTrip && <StopModelScopeTripButton className="btn danger sm" />}
             </>}
           </div>
         </>}
@@ -279,9 +308,9 @@ export function RecordsPage({ tab, active, view, changeView, readings }: {
         {recent ? <>
             <ManualTripCard charging={tab === 1} />
             {tab === 0 ? latestTrip ? <>
-              <RecordMeta status={activeTrip ? '正在记录行程' : undefined} tripId={activeTrip && !showTripInRecorder ? latestTrip.id : undefined} row={latestTrip}
-                onExport={canExport && !activeTrip ? () => setExportId(latestTrip.id) : undefined} />
-              <TripDetailContent key={latestTrip.id} trip={latestTrip} active={!!activeTrip} speed={activeTrip ? activeTrip.speedKmh : undefined} />
+              <RecordMeta status={activeTrip ? '正在记录行程' : msActiveTrip ? '魔搭云端正在记录' : undefined} tripId={activeTrip && !showTripInRecorder ? latestTrip.id : undefined} row={latestTrip}
+                onExport={canExport && !activeTrip && !msActiveTrip ? () => setExportId(latestTrip.id) : undefined} />
+              <TripDetailContent key={latestTrip.id} trip={latestTrip} active={!!activeTrip || !!msActiveTrip} speed={activeTrip ? activeTrip.speedKmh : undefined} />
             </> : m.tripsLoading || m.ha.rangeLoading ? <p className="muted" role="status">正在读取行程…</p> : <EmptyRecords kind="行程" /> :
               latestCharge ? <>
                 <RecordMeta status={currentCharge?.active ? '正在记录充电' : undefined} row={latestCharge} />
@@ -484,11 +513,13 @@ export function TripDetail({ restoringSession = false }: { restoringSession?: bo
   const liveDistance = live ? live.distanceKm : null;
   const trip = useMemo(() => liveRecord ? { ...liveRecord, distanceKm: liveDistance } : saved, [liveRecord, liveDistance, saved]);
   const loading = restoringSession || (!trip && m.tripsLoading);
+  const msLive = m.recordSource === 'modelscope' && !!trip?.id.startsWith('ms-') && trip.endedAt == null;
+  const detailActive = !!live || msLive;
   const [exporting, setExporting] = useState<string>();
   const swipe = useRef<{ x: number; y: number }>();
   const key = JSON.stringify([m.profileScope, m.tripScope, id]);
-  const open = !loading && !live && trip && m.canSee('mileage') && m.canSee('location') ? () => setExporting(key) : undefined;
-  return <><DetailHeader row={trip} loading={loading} active={!!live} onExport={open} />
+  const open = !loading && !detailActive && trip && m.canSee('mileage') && m.canSee('location') ? () => setExporting(key) : undefined;
+  return <><DetailHeader row={trip} loading={loading} active={detailActive} onExport={open} />
     {open && exporting === key && trip && <ExportTrack key={key} trip={trip} close={() => setExporting(undefined)} />}
     <div className="page no-nav record-detail" onTouchStart={event => {
       const t = event.touches[0];
@@ -500,7 +531,7 @@ export function TripDetail({ restoringSession = false }: { restoringSession?: bo
       swipe.current = undefined;
       if (from && t && from.x - t.clientX > Math.max(65, Math.abs(t.clientY - from.y) * 2)) open?.();
     }}>{!restoringSession && !m.canSee('mileage') ? <MileageNotice /> :
-      !trip && !loading ? <Hint>未找到这段行程。</Hint> : <TripDetailContent key={id} trip={trip} loading={loading} restoringSession={restoringSession} active={!!live} speed={live ? live.speedKmh : undefined} animateRoute />}
+      !trip && !loading ? <Hint>未找到这段行程。</Hint> : <TripDetailContent key={id} trip={trip} loading={loading} restoringSession={restoringSession} active={detailActive} speed={live ? live.speedKmh : undefined} animateRoute />}
     </div></>;
 }
 
@@ -546,6 +577,9 @@ function TripDetailContent({ trip, loading = false, restoringSession = false, ac
     })}
   </div>;
   return <div className="record-detail-content">
+      {trip?.id.startsWith('ms-') && trip.endedAt == null && <div className="record-detail-stop">
+        <StopModelScopeTripButton className="btn danger" />
+      </div>}
       {trip?.reconstructed && <Hint>{trip.mileageRemainder ? '本段为 App 后台记录中尚未被 HA 行程覆盖的里程。' : '本段里程来自两次总里程表读数之差。'}起止时间为观测范围，实际驾驶时间未知。</Hint>}
       {displayMap && (first ? <AmapView lat={active && last ? last.lat : first.lat} lon={active && last ? last.lon : first.lon} height={recordMapHeight} route={route} live={active} illustrated={m.simulated}
         animateRoute={animateRoute && !active} selectedAt={selectedAt} onRouteSelect={at => {

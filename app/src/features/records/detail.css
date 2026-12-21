@@ -22,6 +22,7 @@
 }
 [data-theme=dark] .record-detail-content { --trip-plot: #7ed0b7; --charge-plot: #b9abfa; --trip-origin: #49b9ff; --trip-destination: #ff764b; }
 .record-detail-content > * + * { margin-top: 9px; }
+.record-detail-stop { display: flex; justify-content: flex-end; }
 .record-detail-content .amap-view { border-radius: 15px; --map-control-opacity: .9; }
 .record-detail-content .amap-ctl > button { width: var(--tap-size); height: var(--tap-size); }
 .record-detail-content .amap-ctl > button::before { border-radius: 50%; box-shadow: 0 3px 10px #1829391c; }

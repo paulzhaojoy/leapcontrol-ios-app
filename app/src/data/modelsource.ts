@@ -10,6 +10,7 @@
  *   GET /api/trips?vin=&limit=          -> { trips: MS trip[], count, live_vehicle }
  *   GET /api/tracks?trip_id=&vin=       -> { points: MS point[], count, coord_system }
  *   GET /api/charge-ledger?vin=&limit=  -> { vin, anchor, cycles: MS cycle[], pricing }
+ *   POST /api/trips/stop                -> { ok, stopped, trip_id, end_time_ms, message }
  *
  * 配置存 localStorage：modelscope-config-v1 = { baseUrl, secret }
  * baseUrl 即魔搭 .ms.show 域名，secret 即创空间密文变量 API_SECRET。
@@ -138,7 +139,10 @@ export function mapModelscopeTrip(raw: Record<string, unknown>, points: Record<s
   const id = num(raw.id);
   const startedAt = num(raw.start_time_ms ?? raw.startedAt);
   if (id == null || startedAt == null) return null;
-  const endedAt = num(raw.end_time_ms ?? raw.endedAt);
+  const status = String(raw.status ?? 'completed').toLowerCase();
+  // 云端 active 行程的 end_time_ms 只是最后已知采样时刻，不是真正结束时间；
+  // App 必须把它显示为「进行中」，否则无法识别当前行程，也不能正确提示手动结束。
+  const endedAt = status === 'active' ? null : num(raw.end_time_ms ?? raw.endedAt);
   const distanceKm = num(raw.distance_km ?? raw.distanceKm);
   let route = points.map(msPoint).filter(Boolean) as Point[];
   if (!route.length) {
@@ -317,5 +321,37 @@ export async function syncModelScopeCredentials(phone = ''): Promise<ModelScopeS
     return { ok: false, message: text };
   } catch {
     return { ok: false, message: '无法连接云端，请检查创空间是否休眠' };
+  }
+}
+
+export type ModelScopeStopResult = { ok: boolean; stopped: boolean; message: string };
+
+/** 手动结束魔搭云端当前行程（车机无信号、状态冻结在行驶中时使用）。 */
+export async function stopModelScopeCurrentTrip(): Promise<ModelScopeStopResult> {
+  const config = modelScopeConfig();
+  if (!config.baseUrl || !config.secret) {
+    return { ok: false, stopped: false, message: '请先填写服务地址和管理密码' };
+  }
+  try {
+    const { status, data } = await request('POST', `${config.baseUrl}/api/trips/stop`, config, 15000, {});
+    const payload = data as Record<string, unknown> | null;
+    const message = typeof payload?.message === 'string' ? payload.message : '';
+    if (status >= 200 && status < 300) {
+      const stopped = !!payload?.stopped;
+      return {
+        ok: true,
+        stopped,
+        message: message || (stopped ? '云端行程已手动结束' : '云端当前没有进行中的行程'),
+      };
+    }
+    if (status === 401 || status === 403) return { ok: false, stopped: false, message: '管理密码不正确' };
+    const detail = payload?.detail;
+    return {
+      ok: false,
+      stopped: false,
+      message: typeof detail === 'string' && detail.trim() ? detail : `云端返回 ${status}`,
+    };
+  } catch {
+    return { ok: false, stopped: false, message: '无法连接云端，请检查创空间是否休眠' };
   }
 }
