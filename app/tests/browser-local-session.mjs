@@ -2465,7 +2465,7 @@ sessionTests: try {
   await click(tab, '导出 TXT');
   await until(tab, 'Promise.resolve(window.recordsCsv).then(r => r?.name.endsWith(".txt"))');
   const txt = await tab.run('window.recordsCsv');
-  assert.match(txt.csv, /LeapMore 诊断报告/);
+  assert.match(txt.csv, /零控 诊断报告/);
   assert.match(txt.csv, /设备与服务[\s\S]*check.list[\s\S]*车模检测/);
   assert.doesNotMatch(txt.csv, /fixture-car|LFB1A2B3C4D000001|13800001234|private-model-url|fixture-device|local-session-test-account/);
   await click(tab, '结束检测');

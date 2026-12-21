@@ -27,6 +27,35 @@ export const DEFAULT_TOKEN = '7cf86a9bf2baf34e8be4b7d3b0bf438c';
 
 export type SelfhostConfig = { baseUrl: string; token: string };
 
+/** 同步开关与状态：设置页「腾讯云同步」入口读写这些字段 */
+export const SELFHOST_ENABLED_KEY = 'selfhost-enabled-v2';
+export const SELFHOST_STATUS_KEY = 'selfhost-status-v2';
+
+export type SelfhostStatus = {
+  enabled: boolean;
+  lastSyncAt: number | null;
+  tripCount: number;
+  chargeCount: number;
+  lastError: string | null;
+};
+
+export function defaultSelfhostStatus(): SelfhostStatus {
+  return { enabled: true, lastSyncAt: null, tripCount: 0, chargeCount: 0, lastError: null };
+}
+
+export function readSelfhostStatus(): SelfhostStatus {
+  const fallback = defaultSelfhostStatus();
+  try {
+    const saved = readSetting<Partial<SelfhostStatus> | null>(SELFHOST_STATUS_KEY, null);
+    return saved ? { ...fallback, ...saved } : fallback;
+  } catch { return fallback; }
+}
+
+export function writeSelfhostStatus(next: SelfhostStatus): SelfhostStatus {
+  saveSetting(SELFHOST_STATUS_KEY, next);
+  return next;
+}
+
 export function selfhostConfig(): SelfhostConfig {
   try {
     const saved = readSetting<SelfhostConfig | null>(SELFHOST_CONFIG_KEY, null);
@@ -228,20 +257,26 @@ export async function fetchSelfhostRecords(vin: string): Promise<SelfhostRecords
   };
 }
 
-export async function pushTrips(trips: Trip[], vin: string): Promise<void> {
-  if (!trips.length) return;
+export type SelfhostPushResult = { sent: number; failed: number };
+
+export async function pushTrips(trips: Trip[], vin: string): Promise<SelfhostPushResult> {
+  if (!trips.length) return { sent: 0, failed: 0 };
   const config = selfhostConfig();
-  if (!config.token) return;
+  if (!config.token) return { sent: 0, failed: 0 };
   const url = `${config.baseUrl}/api/trips`;
-  await Promise.allSettled(trips.map(t => request('POST', url, config, serializeTrip(t, vin))));
+  const results = await Promise.allSettled(trips.map(t => request('POST', url, config, serializeTrip(t, vin))));
+  const failed = results.filter(r => r.status === 'rejected' || !(r.value.status >= 200 && r.value.status < 300)).length;
+  return { sent: results.length - failed, failed };
 }
 
-export async function pushCharges(charges: Charge[], vin: string): Promise<void> {
-  if (!charges.length) return;
+export async function pushCharges(charges: Charge[], vin: string): Promise<SelfhostPushResult> {
+  if (!charges.length) return { sent: 0, failed: 0 };
   const config = selfhostConfig();
-  if (!config.token) return;
+  if (!config.token) return { sent: 0, failed: 0 };
   const url = `${config.baseUrl}/api/charges`;
-  await Promise.allSettled(charges.map(c => request('POST', url, config, serializeCharge(c, vin))));
+  const results = await Promise.allSettled(charges.map(c => request('POST', url, config, serializeCharge(c, vin))));
+  const failed = results.filter(r => r.status === 'rejected' || !(r.value.status >= 200 && r.value.status < 300)).length;
+  return { sent: results.length - failed, failed };
 }
 
 export async function selfhostHealth(): Promise<{ ok: boolean; reason: string }> {

@@ -53,7 +53,7 @@ test('reports distinguish cloud, viewer and missing-callback failures and exclud
   assert.match(csv, /"load_2"/);
   assert.doesNotMatch(csv, /private/);
   const txt = diagnosticText({ version: '0.1.0' }, diagnosticRuns(scope));
-  assert.match(txt, /^\uFEFFLeapMore 诊断报告\r\n/);
+  assert.match(txt, /^\uFEFF零控 诊断报告\r\n/);
   assert.match(txt, /车模检测 2/);
   assert.match(txt, /收到素材清单/);
   assert.doesNotMatch(txt, /private/);

@@ -1,13 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  DEFAULT_BASE_URL, DEFAULT_TOKEN, deserializeCharge, deserializeTrip,
+  DEFAULT_BASE_URL, DEFAULT_TOKEN, defaultSelfhostStatus, deserializeCharge, deserializeTrip,
   serializeCharge, serializeTrip,
 } from '../src/data/selfhost.ts';
 
 test('默认服务器指向自建腾讯云 CloudBase 网关', () => {
   assert.match(DEFAULT_BASE_URL, /^https:\/\/.+\.ap-shanghai\.app\.tcloudbase\.com$/);
   assert.equal(DEFAULT_TOKEN.length, 32);
+});
+
+test('同步状态默认开启且尚未同步', () => {
+  const status = defaultSelfhostStatus();
+  assert.equal(status.enabled, true);
+  assert.equal(status.lastSyncAt, null);
+  assert.equal(status.tripCount, 0);
+  assert.equal(status.chargeCount, 0);
+  assert.equal(status.lastError, null);
 });
 
 test('行程序列化包含零控协议字段与 vin', () => {

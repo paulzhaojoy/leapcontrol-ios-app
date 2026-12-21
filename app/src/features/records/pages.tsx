@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ChildPageLink, useOpenChildPage, useSavedPageView } from '../../ui/pageNavigation';
 import { useModelContext } from '../context';
-import { AppBar, Hint, Row, Section, Seg, Sheet, SheetButtons, clock, stamp, value } from '../../ui/components';
+import { AppBar, Hint, Row, Section, Seg, Sheet, SheetButtons, Switch, clock, stamp, value } from '../../ui/components';
 import { SlidingSelector } from '../../ui/SlidingSelector';
 import { Icon } from '../../ui/Icon';
 import { MileageNotice } from './Energy';
@@ -656,6 +656,8 @@ export function RecordsSource() {
   const [busy, setBusy] = useState(false);
   const [selection, setSelection] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [cloudSyncOpen, setCloudSyncOpen] = useState(false);
+  const [cloudSyncing, setCloudSyncing] = useState(false);
   const ios = Capacitor.getPlatform() === 'ios';
   const iosRecording = supportsManualTrips();
   const haConnected = m.ha.connected && !m.ha.expired;
@@ -690,6 +692,8 @@ export function RecordsSource() {
       <Row icon="bolt" title="电价设置" onClick={() => setSettings({ setting: 'tariff' }, { state: { ...state, tariffFromSettings: true } })} />
     </Section>
     <Section title="数据管理">
+      <Row icon="cloud" title="腾讯云同步" right={m.selfhost.status.enabled ? (m.selfhost.status.lastSyncAt ? stamp(m.selfhost.status.lastSyncAt) : '已开启') : '已关闭'}
+        onClick={() => setCloudSyncOpen(true)} />
       <Row icon="clock" title="同步范围" right={(m.ha.config?.days ?? 30) + ' 天'}
         onClick={() => m.ha.config ? setSelection(true) : openChild('/ha')} />
       <Row icon="file" title="导出记录" label="导出记录" onClick={() => setExportOpen(true)} disabled={!m.canSee('mileage')} />
@@ -707,6 +711,22 @@ export function RecordsSource() {
         <SheetButtons cancel={() => { if (!busy) setCleanup(false); }} label="清除记录" danger disabled={confirm.trim() !== '清除本地记录' || busy} action={() => {
           setBusy(true);
           void m.clearLocal().then(() => { m.setToast('本车本地记录已清理'); setCleanup(false); }).catch(() => m.setToast('本地记录清理失败')).finally(() => setBusy(false));
+        }} />
+      </Sheet>}
+      {cloudSyncOpen && <Sheet title="腾讯云同步" close={cloudSyncing ? undefined : () => setCloudSyncOpen(false)}>
+        <div className="list-card">
+          <Row list icon="cloud" title="自动同步" right={<Switch label="腾讯云自动同步" checked={m.selfhost.status.enabled} action={() => m.selfhost.setEnabled(!m.selfhost.status.enabled)} />} />
+          <Row list icon="clock" title="上次同步" right={m.selfhost.status.lastSyncAt ? stamp(m.selfhost.status.lastSyncAt) : '尚未同步'} />
+          <Row list icon="file" title="云端记录" right={`行程 ${m.selfhost.status.tripCount} 条 · 充电 ${m.selfhost.status.chargeCount} 条`} />
+        </div>
+        <p className="tiny muted">行程与充电记录会自动同步到你自己搭建的腾讯云。{m.selfhost.vin ? '已识别当前车辆，可以同步。' : '请先用真实手机号登录并选中车辆。'}关闭自动同步后仍可手动同步一次。</p>
+        {m.selfhost.status.lastError && <Hint kind="warn">{m.selfhost.status.lastError}</Hint>}
+        <SheetButtons cancel={() => setCloudSyncOpen(false)} label={cloudSyncing ? '同步中…' : '立即同步'} disabled={cloudSyncing || !m.selfhost.vin} action={() => {
+          setCloudSyncing(true);
+          void m.selfhost.syncNow().then(result => {
+            m.setToast(`同步完成 · 云端 ${result.trips} 段行程 / ${result.charges} 次充电${result.failed ? `，${result.failed} 条上传失败` : ''}`);
+            setCloudSyncOpen(false);
+          }).catch(error => m.setToast('同步失败：' + (error instanceof Error ? error.message : '网络错误'))).finally(() => setCloudSyncing(false));
         }} />
       </Sheet>}
   </div></>;
