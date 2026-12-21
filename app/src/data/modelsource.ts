@@ -1,0 +1,237 @@
+/**
+ * 魔搭创空间采集源（ModelScope lp-tracker-ms）：云端 24 小时轮询零跑只读接口，
+ * 自动切分行程 / 充电并存入魔搭持久盘。本模块只负责从该服务**拉取**记录并映射成
+ * 零控的 Trip / Charge 结构，用于「来源切换」里的「魔搭云端」独立展示。
+ *
+ * 与 selfhost（腾讯云，双向同步）完全解耦：这里只读、不上传，不影响腾讯云同步。
+ *
+ * 协议（服务鉴权头为 X-Tracker-Secret，不是 Bearer）：
+ *   GET /health                         -> { status, service, version }
+ *   GET /api/trips?vin=&limit=          -> { trips: MS trip[], count, live_vehicle }
+ *   GET /api/tracks?trip_id=&vin=       -> { points: MS point[], count, coord_system }
+ *   GET /api/charge-ledger?vin=&limit=  -> { vin, anchor, cycles: MS cycle[], pricing }
+ *
+ * 配置存 localStorage：modelscope-config-v1 = { baseUrl, secret }
+ * baseUrl 即魔搭 .ms.show 域名，secret 即创空间密文变量 API_SECRET。
+ */
+import type { Charge, Trip } from './ha/measurements';
+import type { Point } from './ha/measurements';
+import { readSetting, saveSetting } from './localDatabase.ts';
+
+export const MODELSCOPE_CONFIG_KEY = 'modelscope-config-v1';
+export const MODELSCOPE_SOURCE_KEY = 'modelscope-source-v1';
+export const MODELSCOPE_STATUS_KEY = 'modelscope-status-v1';
+
+export type ModelScopeConfig = { baseUrl: string; secret: string };
+export type RecordSource = 'local' | 'modelscope';
+
+export type ModelScopeStatus = {
+  configured: boolean;
+  lastSyncAt: number | null;
+  tripCount: number;
+  chargeCount: number;
+  lastError: string | null;
+};
+
+export function defaultModelScopeStatus(): ModelScopeStatus {
+  return { configured: false, lastSyncAt: null, tripCount: 0, chargeCount: 0, lastError: null };
+}
+
+export function readModelScopeStatus(): ModelScopeStatus {
+  try {
+    const saved = readSetting<Partial<ModelScopeStatus> | null>(MODELSCOPE_STATUS_KEY, null);
+    return saved ? { ...defaultModelScopeStatus(), ...saved } : defaultModelScopeStatus();
+  } catch { return defaultModelScopeStatus(); }
+}
+
+export function writeModelScopeStatus(next: ModelScopeStatus): ModelScopeStatus {
+  saveSetting(MODELSCOPE_STATUS_KEY, next);
+  return next;
+}
+
+export function modelScopeConfig(): ModelScopeConfig {
+  try {
+    const saved = readSetting<ModelScopeConfig | null>(MODELSCOPE_CONFIG_KEY, null);
+    if (saved && saved.baseUrl && saved.secret) {
+      return { baseUrl: saved.baseUrl.replace(/\/+$/, ''), secret: saved.secret };
+    }
+  } catch { /* 忽略损坏的本地配置 */ }
+  return { baseUrl: '', secret: '' };
+}
+
+export function setModelScopeConfig(config: ModelScopeConfig) {
+  saveSetting(MODELSCOPE_CONFIG_KEY, {
+    baseUrl: config.baseUrl.replace(/\/+$/, ''),
+    secret: config.secret,
+  });
+}
+
+export function readRecordSource(): RecordSource {
+  try {
+    return localStorage.getItem(MODELSCOPE_SOURCE_KEY) === 'modelscope' ? 'modelscope' : 'local';
+  } catch { return 'local'; }
+}
+
+export function writeRecordSource(next: RecordSource): RecordSource {
+  try { localStorage.setItem(MODELSCOPE_SOURCE_KEY, next); } catch { /* noop */ }
+  return next;
+}
+
+function headers(config: ModelScopeConfig): Record<string, string> {
+  return { 'X-Tracker-Secret': config.secret, 'Content-Type': 'application/json' };
+}
+
+async function request(method: string, url: string, config: ModelScopeConfig, timeoutMs = 12000) {
+  const res = await fetch(url, {
+    method,
+    headers: headers(config),
+    cache: 'no-store',
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const text = await res.text();
+  let data: unknown = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  return { status: res.status, data };
+}
+
+/* ---------------- 字段映射：魔搭记录 -> 零控 Trip / Charge ---------------- */
+
+const num = (v: unknown): number | null =>
+  typeof v === 'number' && Number.isFinite(v) ? v : null;
+const arr = (v: unknown): Record<string, unknown>[] =>
+  Array.isArray(v) ? v.filter(x => x && typeof x === 'object') as Record<string, unknown>[] : [];
+
+const MS_TRIP_PREFIX = 'ms-';
+const MS_CHARGE_PREFIX = 'msc-';
+
+function msPoint(raw: Record<string, unknown>): Point | null {
+  const lat = num(raw.lat), lon = num(raw.lon);
+  if (lat == null || lon == null || (!lat && !lon)) return null;
+  const coord = String(raw.coord_system ?? raw.coordinate ?? 'GCJ02').toUpperCase();
+  return {
+    at: num(raw.ts_ms ?? raw.at) ?? 0,
+    lat, lon,
+    coordinate: coord === 'WGS84' ? 'wgs84' : coord === 'GCJ02' ? 'gcj02' : 'unknown',
+  };
+}
+
+/** 魔搭 trip -> 零控 Trip（route 由 /api/tracks 填充，缺省时用起终点两点） */
+export function mapModelscopeTrip(raw: Record<string, unknown>, points: Record<string, unknown>[] = []): Trip | null {
+  const id = num(raw.id);
+  const startedAt = num(raw.start_time_ms ?? raw.startedAt);
+  if (id == null || startedAt == null) return null;
+  const endedAt = num(raw.end_time_ms ?? raw.endedAt);
+  const distanceKm = num(raw.distance_km ?? raw.distanceKm);
+  let route = points.map(msPoint).filter(Boolean) as Point[];
+  if (!route.length) {
+    const start = msPoint({ lat: raw.start_lat, lon: raw.start_lon, ts_ms: startedAt, coord_system: 'GCJ02' });
+    const end = endedAt != null ? msPoint({ lat: raw.end_lat, lon: raw.end_lon, ts_ms: endedAt, coord_system: 'GCJ02' }) : null;
+    route = [start, end].filter(Boolean) as Point[];
+  }
+  const ec = [raw.driver_ec_kwh, raw.ac_ec_kwh, raw.other_ec_kwh].map(num).filter((v): v is number => v != null);
+  const energyKwh = ec.length ? ec.reduce((a, b) => a + b, 0) : num(raw.energy_kwh);
+  const durationMin = endedAt != null ? Math.max(0, Math.round((endedAt - startedAt) / 60000)) : null;
+  const avgSpeedKmh = distanceKm != null && durationMin != null && durationMin > 0
+    ? Math.round(distanceKm / (durationMin / 60) * 10) / 10 : num(raw.max_speed_kmh);
+  const speeds = points.map(p => ({ at: num(p.ts_ms ?? p.at) ?? 0, value: num(p.speed_kmh ?? p.speed) }))
+    .filter(s => s.value != null) as { at: number; value: number }[];
+  const socSamples = points.map(p => ({ at: num(p.ts_ms ?? p.at) ?? 0, value: num(p.soc) }))
+    .filter(s => s.value != null) as { at: number; value: number | null }[];
+  return {
+    id: MS_TRIP_PREFIX + id,
+    source: 'live',
+    startedAt,
+    endedAt,
+    distanceKm,
+    durationMin,
+    energyKwh,
+    efficiency: distanceKm != null && energyKwh != null && distanceKm > 0
+      ? Math.round(energyKwh / distanceKm * 1000) / 10 : null,
+    avgSpeedKmh,
+    pointCount: num(raw.point_count) ?? route.length,
+    complete: String(raw.status ?? 'completed').toLowerCase() === 'completed',
+    gap: String(raw.status ?? '').toLowerCase() === 'interrupted',
+    route,
+    speeds,
+    socStart: num(raw.start_soc),
+    socEnd: num(raw.end_soc),
+    socSamples,
+    startOdometerKm: num(raw.start_mileage),
+    endOdometerKm: num(raw.end_mileage),
+  } as Trip;
+}
+
+/** 魔搭 charge_cycle -> 零控 Charge */
+export function mapModelscopeCharge(raw: Record<string, unknown>): Charge | null {
+  const id = num(raw.id);
+  const startedAt = num(raw.start_time_ms ?? raw.startedAt);
+  if (id == null || startedAt == null) return null;
+  const endedAt = num(raw.end_time_ms ?? raw.endedAt);
+  const inProgress = raw.is_in_progress === 1 || raw.is_in_progress === true;
+  const fast = raw.is_fast_charge === 1 || raw.is_fast_charge === true;
+  return {
+    id: MS_CHARGE_PREFIX + id,
+    source: 'live',
+    startedAt,
+    endedAt: inProgress ? null : endedAt,
+    type: fast ? 'dc' : 'ac',
+    kwh: num(raw.energy_kwh ?? raw.kwh),
+    gridKwh: null,
+    socStart: num(raw.start_soc),
+    socEnd: num(raw.end_soc),
+    cost: null,
+    partial: inProgress || raw.soc_estimated === 1,
+  } as Charge;
+}
+
+/* ---------------- 网络操作 ---------------- */
+
+export type ModelScopeRecords = { trips: Trip[]; charges: Charge[] };
+
+async function fetchTracks(config: ModelScopeConfig, tripId: number, vin: string): Promise<Record<string, unknown>[]> {
+  const url = `${config.baseUrl}/api/tracks?trip_id=${tripId}${vin ? `&vin=${encodeURIComponent(vin)}` : ''}`;
+  try {
+    const { status, data } = await request('GET', url, config);
+    if (status < 200 || status >= 300) return [];
+    return arr((data as Record<string, unknown>)?.points);
+  } catch { return []; }
+}
+
+export async function fetchModelScopeRecords(vin: string): Promise<ModelScopeRecords> {
+  const config = modelScopeConfig();
+  if (!config.baseUrl || !config.secret) return { trips: [], charges: [] };
+  const vinQuery = vin ? `?vin=${encodeURIComponent(vin)}&limit=500` : '?limit=500';
+  const [tripRes, chargeRes] = await Promise.all([
+    request('GET', `${config.baseUrl}/api/trips${vinQuery}`, config),
+    request('GET', `${config.baseUrl}/api/charge-ledger${vin ? `?vin=${encodeURIComponent(vin)}&limit=2000` : '?limit=2000'}`, config),
+  ]);
+  if (tripRes.status >= 400 && chargeRes.status >= 400) {
+    throw new Error(`魔搭服务返回 ${tripRes.status}/${chargeRes.status}`);
+  }
+  const tripRows = arr((tripRes.data as Record<string, unknown>)?.trips);
+  // 逐段拉取轨迹点用于地图回放；并发上限 8，失败时降级为起终点两点
+  const pointsByTrip = new Map<number, Record<string, unknown>[]>();
+  for (let i = 0; i < tripRows.length; i += 8) {
+    const batch = tripRows.slice(i, i + 8);
+    const results = await Promise.all(batch.map(row => fetchTracks(config, Number(row.id), vin)));
+    batch.forEach((row, idx) => pointsByTrip.set(Number(row.id), results[idx]));
+  }
+  const trips = tripRows.map(row => mapModelscopeTrip(row, pointsByTrip.get(Number(row.id)) ?? []))
+    .filter(Boolean) as Trip[];
+  const cycles = arr((chargeRes.data as Record<string, unknown>)?.cycles);
+  const charges = cycles.map(mapModelscopeCharge).filter(Boolean) as Charge[];
+  return { trips, charges };
+}
+
+export async function modelScopeHealth(): Promise<{ ok: boolean; reason: string }> {
+  const config = modelScopeConfig();
+  if (!config.baseUrl || !config.secret) return { ok: false, reason: 'unconfigured' };
+  try {
+    const ping = await request('GET', `${config.baseUrl}/health`, config, 8000);
+    if (ping.status < 200 || ping.status >= 300) return { ok: false, reason: 'unreachable' };
+    const trips = await request('GET', `${config.baseUrl}/api/trips?limit=1`, config, 8000);
+    if (trips.status >= 200 && trips.status < 300) return { ok: true, reason: 'online' };
+    if (trips.status === 401 || trips.status === 403) return { ok: false, reason: 'unauthorized' };
+    return { ok: false, reason: 'error' };
+  } catch { return { ok: false, reason: 'unreachable' }; }
+}

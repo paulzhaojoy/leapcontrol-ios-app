@@ -13,6 +13,8 @@ import type { Charge, Trip } from '../data/ha/measurements';
 import { normalizeRecordPeriod, type RecordPeriod } from '../data/recordPeriod';
 import { combineCharges, combineTrips } from '../data/combinedRecords';
 import { fetchSelfhostRecords, pushCharges, pushTrips, heartbeat, readSelfhostStatus, writeSelfhostStatus, type SelfhostStatus } from '../data/selfhost';
+import { fetchModelScopeRecords, modelScopeConfig, readModelScopeStatus, writeModelScopeStatus, readRecordSource, writeRecordSource,
+  type ModelScopeStatus, type RecordSource } from '../data/modelsource';
 import { useChargeFees } from './records/useChargeFees';
 import { allGrants, defaultRecordSource, defaultTariff, sourceUsesHA, sourceUsesPhone, themeAccents, themeModes, useSetting } from '../data/preferences';
 import type { Favorite, Grant, Source, ThemeAccent, ThemeMode } from '../data/preferences';
@@ -711,6 +713,41 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
   function setSelfhostSyncEnabled(enabled: boolean) {
     updateSelfhostStatus({ enabled });
   }
+
+  // 魔搭云端采集源：只读拉取，独立展示，不与腾讯云 / 本地记录合并。
+  const [recordSource, setRecordSourceState] = useState<RecordSource>(readRecordSource);
+  const [modelscopeRecords, setModelscopeRecords] = useState<{ trips: Trip[]; charges: Charge[] }>({ trips: [], charges: [] });
+  const [modelscopeStatus, setModelscopeStatus] = useState<ModelScopeStatus>(readModelScopeStatus);
+  const updateModelscopeStatus = useCallback((patch: Partial<ModelScopeStatus>) => {
+    setModelscopeStatus(prev => writeModelScopeStatus({ ...prev, ...patch }));
+  }, []);
+  const modelscopeVin = (currentId && !simulated) ? (vehicle?.vin || currentId) : '';
+  const setRecordSource = useCallback((next: RecordSource) => {
+    setRecordSourceState(writeRecordSource(next));
+  }, []);
+  const refreshModelscope = useCallback(async () => {
+    const configured = !!modelScopeConfig().baseUrl && !!modelScopeConfig().secret;
+    if (!configured) {
+      setModelscopeRecords({ trips: [], charges: [] });
+      updateModelscopeStatus({ configured: false, lastError: '未配置魔搭服务' });
+      return { trips: 0, charges: 0 };
+    }
+    try {
+      const rows = await fetchModelScopeRecords(modelscopeVin);
+      setModelscopeRecords(rows);
+      updateModelscopeStatus({ configured: true, lastSyncAt: Date.now(), tripCount: rows.trips.length, chargeCount: rows.charges.length, lastError: null });
+      return { trips: rows.trips.length, charges: rows.charges.length };
+    } catch {
+      updateModelscopeStatus({ configured: true, lastError: '拉取魔搭记录失败' });
+      throw new Error('拉取魔搭记录失败');
+    }
+  }, [modelscopeVin, updateModelscopeStatus]);
+  useEffect(() => {
+    if (recordSource !== 'modelscope' || !modelscopeVin) return;
+    void refreshModelscope().catch(() => {});
+    // 切换到魔搭来源或车辆变化时自动拉取一次
+  }, [recordSource, modelscopeVin, refreshModelscope]);
+
   async function removeFromDevice(kind: 'deleted-trips' | 'deleted-charges', ids: string[]) {
     const queryKey = [kind, recordVehicleScope];
     await qc.cancelQueries({ queryKey, exact: true });
@@ -838,10 +875,14 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
     demo: mode === 'demo', simulated, debug, setDebug, expired, canSee, grants, scenario, current, canResolveVehicleAddress, records, tripsLoading, chargesLoading, tripScope, canDeleteTrip, deleteTrip, canDeleteCharge, deleteCharge, ha, background, client, cloudKey, cloudRecords, manualTrip: demoRecorder.available ? demoRecorder : { ...manualTrip, issue: manualTrip.issue || historyIssue }, operationScope,
     chargeFees, visibleCharges,
     selfhost: { status: selfhostStatus, vin: selfhostVin, setEnabled: setSelfhostSyncEnabled, syncNow: syncSelfhostNow },
+    modelscope: { status: modelscopeStatus, records: modelscopeRecords, setSource: setRecordSource, syncNow: refreshModelscope },
+    recordSource,
     demoTrip, endDemoTrip,
-    findTrip: (id?: string) => records.trips.find(row => row.id === id || !!id && (row.formerIds?.includes(id) || combinedTrips?.aliases.get(row.id)?.includes(id))),
+    findTrip: (id?: string) => records.trips.find(row => row.id === id || !!id && (row.formerIds?.includes(id) || combinedTrips?.aliases.get(row.id)?.includes(id)))
+      ?? modelscopeRecords.trips.find(row => row.id === id),
     findCharge: (id?: string) => records.charges.find(row => row.id === id || !!id &&
-      (row.sampledId === id || combinedCharges?.aliases.get(row.id)?.includes(id))),
+      (row.sampledId === id || combinedCharges?.aliases.get(row.id)?.includes(id)))
+      ?? modelscopeRecords.charges.find(row => row.id === id),
     recordPeriod, setRecordPeriod, favorites, paint, hasCustomPaint: !!paintSets[currentId], recordVehicleScope, setToast, refresh,
     stateRecovering, stateFailure: cloudState.isError ? failureLabels[failureFacts(cloudState.error).kind] : '',
     cloudDiagnostics: {

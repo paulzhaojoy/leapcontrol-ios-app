@@ -58,6 +58,12 @@
 .record-list-heading button[aria-pressed=true]::before {
   content: ''; position: absolute; inset: 5px 3px; background: var(--card-2); z-index: -1; border-radius: 10px;
 }
+.record-source-switch {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 8px calc(-1 * var(--page-side)) 4px;
+  padding: 0 var(--page-side);
+}
+.record-source-switch .seg { flex: 0 0 auto; }
+.record-source-switch .btn { margin-left: auto; }
 .record-fold-toggle {
   display: flex; align-items: center; width: 100%; min-height: var(--tap-size); gap: 8px; padding: 0 2px;
   color: var(--text2); font-size: 12px; cursor: pointer; list-style: none; touch-action: manipulation;
