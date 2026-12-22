@@ -66,22 +66,18 @@ function Sparkline({ samples, field, at, color, label, unit, digits = 1 }: {
   </div>;
 }
 
-/** 行程回放的曲线区 + 状态板：功率/温度/速度走曲线，其余遥测走状态板。 */
+/** 行程回放的曲线区：速度/功率/电量/电池温度走曲线，其余读数统一在进度条下方。 */
 export function PlaybackTelemetry({ samples, at }: { samples: TrackSample[]; at: number }) {
+  // 与进度条下方重复的读数不再展示，只保留未重复的补充数据。
   const board = useMemo(() => [
-    { label: '电压', reading: value(readingAt(samples, at, 'voltage'), 1), unit: 'V' },
-    { label: '电流', reading: value(readingAt(samples, at, 'current'), 1), unit: 'A' },
-    { label: '功率', reading: value(readingAt(samples, at, 'power'), 1), unit: 'kW' },
-    { label: '电池温度', reading: value(readingAt(samples, at, 'batteryTemp'), 1), unit: '°C' },
     { label: '车内温度', reading: value(readingAt(samples, at, 'interiorTemp'), 1), unit: '°C' },
-    { label: '电量', reading: value(readingAt(samples, at, 'soc'), 1), unit: '%' },
-    { label: '里程', reading: value(readingAt(samples, at, 'distanceKm'), 2), unit: 'km' },
     { label: '时刻', reading: clockSeconds(at), unit: '' },
   ], [samples, at]);
   return <section className="trip-telemetry" aria-label="行程回放数据">
-    <div className="trip-telemetry-head"><b>轨迹曲线</b><span>速度 · 功率 · 电池温度</span></div>
+    <div className="trip-telemetry-head"><b>轨迹曲线</b><span>速度 · 功率 · 电量 · 电池温度</span></div>
     <Sparkline samples={samples} at={at} field="value" color="var(--accent)" label="速度" unit="km/h" digits={0} />
     <Sparkline samples={samples} at={at} field="power" color="var(--success)" label="功率" unit="kW" digits={1} />
+    <Sparkline samples={samples} at={at} field="soc" color="#8b5cf6" label="电量" unit="%" digits={1} />
     <Sparkline samples={samples} at={at} field="batteryTemp" color="var(--warning)" label="电池温度" unit="°C" digits={1} />
     <dl className="trip-telemetry-board">
       {board.map(row => <div key={row.label}><dt>{row.label}</dt><dd className="num">{row.reading}<small>{row.unit}</small></dd></div>)}

@@ -12,7 +12,7 @@ import { DemoRoads } from './DemoRoads';
 import { maxTileZoom, project, tileSize as TILE, tileZoomFor, unproject } from './amapProjection';
 
 import { mapTiles } from './mapSources';
-import { interpolateAt } from '../records/playbackMath';
+import { headingAt, interpolateAt } from '../records/playbackMath';
 
 export type MapStyle = 'vector' | 'satellite' | 'dark';
 const mapChoices = ['vector', 'satellite', 'dark', 'system'] as const;
@@ -250,7 +250,9 @@ export const AmapView = memo(function AmapView({ lat, lon, height = 240, marker 
   const playback = useMemo(() => {
     if (playbackAt == null || segments.length === 0) return undefined;
     const at = interpolateAt(segments, playbackAt);
-    return at && { screen: onScreen(at), speed: at.speed };
+    if (!at) return undefined;
+    // 三角形顶角朝行车方向：用当前所在轨迹段的屏幕坐标求航向，端点回退到相邻段。
+    return { screen: onScreen(at), speed: at.speed, heading: headingAt(segments, at.index) };
   }, [playbackAt, segments, tx, ty, scale]);
   // During playback, follow the moving car when it nears the edge of the viewport.
   useEffect(() => {
@@ -361,7 +363,9 @@ export const AmapView = memo(function AmapView({ lat, lon, height = 240, marker 
           aria-label={live ? '最新定位' : '终点'} data-sample-at={segments.at(-1)!.at} cx={end.x} cy={end.y} r="6" fill="var(--trip-destination)" stroke="white" strokeWidth="2" />
         {picked && <circle className="amap-route-cursor" data-sample-at={selectedAt} cx={picked.x} cy={picked.y} r="7" fill="var(--accent)" stroke="white" strokeWidth="3" />}
         {playback && !picked && <g className="amap-playback-car" transform={`translate(${playback.screen.x} ${playback.screen.y})`}>
-          <path className="amap-playback-triangle" d="M0 -9 L8 8 L-8 8 Z" />
+          <g transform={`rotate(${playback.heading})`}>
+            <path className="amap-playback-triangle" d="M0 -9 L8 8 L-8 8 Z" />
+          </g>
           <g transform="translate(0 -32)">
             <rect className="amap-playback-pill" x="-31" y="-11" width="62" height="22" rx="11" />
             <text className="amap-playback-label" x="0" y="4" textAnchor="middle">{Math.round(playback.speed ?? 0)} km/h</text>

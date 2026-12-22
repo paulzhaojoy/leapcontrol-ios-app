@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { interpolateAt, type TrackPoint } from '../src/features/records/playbackMath.ts';
+import { headingAt, interpolateAt, type TrackPoint } from '../src/features/records/playbackMath.ts';
 
 const points: TrackPoint[] = [
   { at: 0, x: 0, y: 0, speed: 10 },
@@ -56,4 +56,11 @@ test('时间相同的点不产生除零 NaN', () => {
   ];
   const r = interpolateAt(same, 0)!;
   assert.ok(Number.isFinite(r.x) && Number.isFinite(r.y));
+});
+
+test('车标顶角按行车方向旋转，末点沿用上一段', () => {
+  assert.equal(headingAt(points, 0), 90);   // 向东
+  assert.equal(headingAt(points, 1), 180);  // 向南
+  assert.equal(headingAt(points, 2), 180);  // 末点无后续段
+  assert.equal(headingAt([points[0]], 0), 0);
 });

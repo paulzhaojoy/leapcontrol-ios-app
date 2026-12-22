@@ -540,7 +540,6 @@ function TripDetailContent({ trip, loading = false, restoringSession = false, ac
     queryFn: ({ signal }) => haTripTrack(m.ha.config!, m.ha.vin, haId, signal, 20_000, m.usesHA ? 'refresh' : 'saved-first'),
     networkMode: 'offlineFirst',
     enabled: !active && trip?.endedAt != null && m.canSee('mileage') && showRoute && !!haId && m.ha.connected && !!m.ha.vin, staleTime: 5 * 60_000 });
-  const temperatures = useRecordTemperatures(trip, active);
   const samples = useMemo(() => tripTimeline(trip, showRoute ? track.data : undefined), [trip, showRoute, track.data]);
   const playback = useTripPlayback(samples);
   const playbackReady = showRoute && !active && samples.length > 1;
@@ -549,16 +548,9 @@ function TripDetailContent({ trip, loading = false, restoringSession = false, ac
     selectSample(null);
     playback.toggle();
   }
-  const speedSamples = showRoute && track.data?.length ? track.data : trip?.speeds;
   const route = useMemo(() => showRoute ? samples.flatMap(sample => sample.position && sample.position.coordinate !== 'unknown'
     ? [{ ...mapPoint(sample.position), speed: sample.value }]
     : []) : [], [showRoute, samples]);
-  const selected = selectedAt === null ? undefined : samples.find(sample => sample.at === selectedAt);
-  const selectedPosition = selected?.position;
-  const positionDetails = showRoute && selectedAt !== null ? selectedPosition && selectedPosition.coordinate !== 'unknown' ? [
-    { label: '距起点', value: value(selected?.distanceKm, 2) + ' km' },
-    { label: '定位', value: selectedPosition.lat.toFixed(5) + ', ' + selectedPosition.lon.toFixed(5) },
-  ] : [{ label: '定位', value: '暂无定位' }] : undefined;
   const first = route[0], last = route.at(-1);
   const resolveEndpoints = showRoute && !m.simulated && !active && trip?.endedAt != null;
   const firstAddress = useAmapAddress(resolveEndpoints ? first : null).data;
@@ -566,7 +558,6 @@ function TripDetailContent({ trip, loading = false, restoringSession = false, ac
   const routePending = !first && (loading || track.isFetching || !!haId && m.ha.identifying);
   const displayMap = restoringSession || showRoute;
   const liveTrip = trip?.source === 'live';
-  const showSamples = samples.some(row => row.value != null || row.soc != null) || temperatures.some(row => row.value != null);
   const routeDetails = displayMap && <div className="trip-legs" aria-busy={routePending}>
     {([['起点', first, 'start', firstAddress], [active ? '最新定位' : '终点', last, 'end', lastAddress]] as const).map(([label, point, pointClass, address]) => {
       const place = address || (m.simulated && point && trip ? demoPlace(trip, pointClass === 'end') : undefined);
@@ -587,7 +578,6 @@ function TripDetailContent({ trip, loading = false, restoringSession = false, ac
         onRouteSelect={at => {
           playback.stop();
           selectSample(at);
-          if (at !== null && showSamples) face.showChart();
         }} /> :
         <div className="amap-view trip-map-placeholder" style={{ height: recordMapHeight }} role="status"><Icon name="map" size={22} />
           {loading ? '正在读取行程…' : routePending ? '正在读取 HA 轨迹…' : '暂无可用轨迹'}
@@ -597,8 +587,7 @@ function TripDetailContent({ trip, loading = false, restoringSession = false, ac
       {playbackReady && <PlaybackTelemetry samples={samples} at={playback.at ?? samples[0].at} />}
       {!displayMap && <Hint icon="shield">车辆定位未授权。</Hint>}
       {routeDetails}
-      <RecordFaces face={face} title="行程数据" chart={trip && showSamples && <Timeline title="行程采样" unit="km/h" temperatures={temperatures}
-        samples={samples} primarySamples={speedSamples} selectedAt={selectedAt} onSelect={selectSample} details={positionDetails} />}>
+      <RecordFaces face={face} title="行程数据">
       <div className="trip-info trip-info-expandable" aria-busy={loading}><DetailMetrics items={[
         { icon: 'route', label: '里程', reading: value(trip?.distanceKm, 1), unit: 'km' },
         { icon: 'clock', label: '耗时', reading: value(trip?.durationMin), unit: '分钟' },

@@ -69,44 +69,54 @@ export function TripPlayback({ samples, ctrl, follow, onFollow, onFit }: {
 }) {
   const { playing, at, rate, start, end, total, setRate, toggle, seek } = ctrl;
   const readouts = useMemo(() => {
-    if (at == null) return { speed: null, soc: null, power: null, batteryTemp: null };
-    const last = (field: 'value' | 'soc' | 'power' | 'batteryTemp') => {
+    if (at == null) return { speed: null, soc: null, power: null, batteryTemp: null, voltage: null, current: null, distance: null };
+    const last = (field: 'value' | 'soc' | 'power' | 'batteryTemp' | 'voltage' | 'current' | 'distanceKm') => {
       for (let i = samples.length - 1; i >= 0; i--) {
         const sample = samples[i];
         if (sample.at <= at && sample[field] != null) return sample[field] as number;
       }
       return null;
     };
-    return { speed: last('value'), soc: last('soc'), power: last('power'), batteryTemp: last('batteryTemp') };
+    return { speed: last('value'), soc: last('soc'), power: last('power'), batteryTemp: last('batteryTemp'),
+      voltage: last('voltage'), current: last('current'), distance: last('distanceKm') };
   }, [at, samples]);
   const progress = at == null ? 0 : clamp(Math.round((at - start) / total * 1000), 0, 1000);
 
   return <div className="trip-playback" data-playing={playing}>
-    <button type="button" className="trip-playback-play" onClick={toggle}
-      aria-label={playing ? '暂停回放' : '播放回放'}>
-      <Icon name={playing ? 'pause' : 'play'} size={17} />
-    </button>
-    <div className="trip-playback-track">
-      <input type="range" min={0} max={1000} value={progress} aria-label="回放进度"
-        onChange={event => seek(start + Number(event.target.value) / 1000 * total)} />
-      <div className="trip-playback-times"><time>{clock(at ?? start)}</time><time>{clock(end)}</time></div>
+    <div className="trip-playback-main">
+      <button type="button" className="trip-playback-play" onClick={toggle}
+        aria-label={playing ? '暂停回放' : '播放回放'}>
+        <Icon name={playing ? 'pause' : 'play'} size={17} />
+      </button>
+      <div className="trip-playback-track">
+        <input type="range" min={0} max={1000} value={progress} aria-label="回放进度"
+          onChange={event => seek(start + Number(event.target.value) / 1000 * total)} />
+        <div className="trip-playback-times"><time>{clock(at ?? start)}</time><time>{clock(end)}</time></div>
+      </div>
     </div>
     <div className="trip-playback-read" aria-live="off">
       <span><b>{value(readouts.speed, 0)}</b><small>km/h</small></span>
       <span><b>{value(readouts.soc, 1)}</b><small>% SOC</small></span>
       <span><b>{value(readouts.power, 1)}</b><small>kW</small></span>
       <span><b>{value(readouts.batteryTemp, 1)}</b><small>°C 电池</small></span>
+      <span><b>{value(readouts.voltage, 1)}</b><small>V</small></span>
+      <span><b>{value(readouts.current, 1)}</b><small>A</small></span>
+      <span><b>{value(readouts.distance, 2)}</b><small>km</small></span>
     </div>
-    <div className="trip-playback-rates" role="group" aria-label="回放倍速">
-      {RATES.map(item => <button type="button" key={item} data-on={rate === item}
-        aria-pressed={rate === item} onClick={() => setRate(item)}>×{item}</button>)}
+    <div className="trip-playback-actions">
+      <div className="trip-playback-rates" role="group" aria-label="回放倍速">
+        {RATES.map(item => <button type="button" key={item} data-on={rate === item}
+          aria-pressed={rate === item} onClick={() => setRate(item)}>×{item}</button>)}
+      </div>
+      <div className="trip-playback-tools">
+        <button type="button" className={'trip-playback-follow' + (follow ? ' on' : '')} onClick={() => onFollow(!follow)}
+          aria-pressed={follow} aria-label="回放时跟随车辆" title="回放时跟随车辆">
+          <Icon name="car" size={16} />
+        </button>
+        <button type="button" className="trip-playback-fit" onClick={onFit} aria-label="全览轨迹" title="全览轨迹">
+          <Icon name="locate" size={16} />
+        </button>
+      </div>
     </div>
-    <button type="button" className={'trip-playback-follow' + (follow ? ' on' : '')} onClick={() => onFollow(!follow)}
-      aria-pressed={follow} aria-label="回放时跟随车辆" title="回放时跟随车辆">
-      <Icon name="car" size={16} />
-    </button>
-    <button type="button" className="trip-playback-fit" onClick={onFit} aria-label="全览轨迹" title="全览轨迹">
-      <Icon name="locate" size={16} />
-    </button>
   </div>;
 }

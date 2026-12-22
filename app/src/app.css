@@ -493,24 +493,28 @@ html[data-theme='dark'] :is(.record-detail-content .amap-view, .trip-thumbnail) 
 .amap-playback-pill { fill: var(--card); stroke: var(--line); stroke-width: 1; }
 .amap-playback-label { fill: var(--text); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
 /* 回放控制条 */
-.trip-playback { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--card); }
+.trip-playback { display: grid; gap: 9px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--card); }
+.trip-playback-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .trip-playback-play { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--success); color: #fff; cursor: pointer; }
 .trip-playback-play svg { width: 18px; height: 18px; fill: currentColor; }
-.trip-playback-track { flex: 1 1 150px; min-width: 120px; }
+.trip-playback-track { flex: 1; min-width: 0; }
 .trip-playback-track input[type=range] { width: 100%; accent-color: var(--success); cursor: pointer; }
 .trip-playback-times { display: flex; justify-content: space-between; color: var(--text2); font-size: 11px; font-variant-numeric: tabular-nums; }
-.trip-playback-read { flex: none; display: flex; gap: 14px; }
-.trip-playback-read span { display: flex; flex-direction: column; align-items: center; line-height: 1.15; }
-.trip-playback-read b { color: var(--accent); font-size: 16px; font-variant-numeric: tabular-nums; }
-.trip-playback-read small { color: var(--text2); font-size: 10px; }
-.trip-playback-rates, .trip-playback-follow, .trip-playback-fit { flex: none; }
+/* 实时读数与倍速按钮各自占固定一行，避免播放状态切换时按钮上下跳动。 */
+.trip-playback-read { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; align-items: end; }
+.trip-playback-read span { min-width: 0; display: flex; flex-direction: column; align-items: center; line-height: 1.15; }
+.trip-playback-read b { color: var(--accent); font-size: 14px; font-variant-numeric: tabular-nums; }
+.trip-playback-read small { color: var(--text2); font-size: 9px; white-space: nowrap; }
+.trip-playback-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.trip-playback-tools { display: flex; gap: 6px; }
 .trip-playback-rates { display: flex; gap: 4px; }
 .trip-playback-rates button { min-width: 32px; height: 28px; padding: 0 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--card-2); color: var(--text2); font-size: 11px; cursor: pointer; }
 .trip-playback-rates button[data-on=true] { background: var(--success); border-color: var(--success); color: #fff; }
 .trip-playback-follow, .trip-playback-fit { width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--card-2); color: var(--text2); cursor: pointer; }
 .trip-playback-follow.on { color: var(--success); border-color: var(--success); }
 @media (max-width: 380px) {
-  .trip-playback-read { gap: 9px; }
+  .trip-playback-read b { font-size: 12px; }
+  .trip-playback-read small { font-size: 8px; }
   .trip-playback-rates button { min-width: 28px; }
 }
 /* 回放曲线与状态板 */
@@ -528,7 +532,7 @@ html[data-theme='dark'] :is(.record-detail-content .amap-view, .trip-thumbnail) 
 .trip-chart-svg { width: 100%; height: 41px; overflow: visible; }
 .trip-chart-baseline { stroke: var(--line); stroke-width: 1; }
 .trip-chart-cursor { stroke: var(--text2); stroke-width: 1; stroke-dasharray: 2 2; opacity: .7; }
-.trip-telemetry-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px 6px; margin: 2px 0 0; padding-top: 10px; border-top: 1px solid var(--line); }
+.trip-telemetry-board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 6px; margin: 2px 0 0; padding-top: 10px; border-top: 1px solid var(--line); }
 .trip-telemetry-board dt { color: var(--text2); font-size: 10px; }
 .trip-telemetry-board dd { margin: 3px 0 0; font-size: 14px; font-weight: 600; }
 .trip-telemetry-board dd small { margin-left: 2px; color: var(--text2); font-size: 9px; font-weight: 400; }
