@@ -60,13 +60,13 @@ export function SentryCheck({ allowed }: { allowed: boolean }) {
       const turn = ++generation;
       const valid = () => generation === turn && visible() && latest.current.allowed &&
         latest.current.key === key && latest.current.enabled && readSetting<boolean>(key, false) === true;
-      // The parent query observer binds to the selected car after child effects run.
-      // Join that refresh instead of reading the previous (or empty) query on cold start.
-      queueMicrotask(async () => {
+      // 车况已改为手动刷新：这里只读 App 已缓存的上次车况，不再向车辆发起查询，
+      // 避免每次回到前台都唤醒车机。needsParkingSentry 自带新鲜度校验，过期会跳过。
+      queueMicrotask(() => {
         if (!valid()) return;
         const { m } = latest.current;
-        const report = await m.readVehicleReport().catch(() => undefined);
-        if (valid() && report?.vehicleId === m.vehicleId && needsParkingSentry(report)) {
+        const report = m.cabinReport;
+        if (valid() && report && 'vehicleId' in report && report.vehicleId === m.vehicleId && needsParkingSentry(report)) {
           setPending({ valid, at: report.reportedAt! });
         }
       });

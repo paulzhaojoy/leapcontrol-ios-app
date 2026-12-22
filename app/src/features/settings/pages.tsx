@@ -490,7 +490,7 @@ export function States() {
       <details className="diagnostic-fold" data-page-fold="diagnostic-help" open={helpOpen}>
         <summary>常见问题与处理<Icon name="chevrond" size={16} /></summary>
         <div className="diagnostic-fold-body diagnostic-help">
-          <div><strong>车况未更新</strong><p>{m.ha.error || '断网时保留上次车况。可查看采集时间，恢复连接后刷新。'}</p>
+          <div><strong>车况未更新</strong><p>{m.ha.error || '车况为手动刷新：打开 App 不会自动查询车辆，页面显示上次刷新时的车况。如需最新状态，请点「刷新车况」。'}</p>
             <button className="link" disabled={refreshing} onClick={() => void m.refresh(true)}>刷新车况</button></div>
           <div><strong>会话失效</strong><p>自动续期失败时，需要重新授权。</p>
             <Link className="link" to={m.ha.expired || m.mode === 'ha' ? '/ha' : '/login'}>重新登录</Link></div>

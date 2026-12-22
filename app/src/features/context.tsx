@@ -26,6 +26,7 @@ import { applyConfirmedControls, awaitingControlEcho, confirmedStatePatch, contr
 import type { ConfirmedControl, RemoteCommand } from '../data/cloud/remote';
 import { CloudRateLimited, newestState, readDuringVehicleStateRecovery, recordingTime, retryVehicleStateRead,
   transientVehicleStateFailure, VehiclePolling, vehicleStateRecoveryMs, vehicleStateRetryDelay } from '../data/cloud/polling';
+import { clearAllCachedCarStates, readCachedCarState, saveCachedCarState } from '../data/cloud/stateCache';
 import { useCloudRecords } from '../data/cloud/useRecords';
 import type { CarState, Powertrain, Vehicle } from '../data/types';
 import { useAutoCheckIn } from './settings/useAutoCheckIn';
@@ -358,8 +359,18 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
     const previous = qc.getQueryData<CarState>(['cloud', 'state', cloudKey]);
     return newestState(previous, next);
   }
+  // 车况只在用户手动点击刷新时查询：打开 App、切回前台、恢复网络都不再自动请求，
+  // 避免每次启动都唤醒车机。首次渲染直接展示本机保存的上次车况。
+  const cachedState = useMemo(() => readCachedCarState(cloudKey), [cloudKey]);
   const cloudState = useQuery({
     queryKey: stateQueryKey, enabled: stateEnabled,
+    initialData: cachedState?.state,
+    initialDataUpdatedAt: cachedState?.fetchedAt,
+    staleTime: Infinity,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchInterval: false,
     queryFn: ({ signal }) => {
       const state = qc.getQueryState(stateQueryKey);
       if (!state?.fetchFailureCount) return fetchVehicleState(signal);
@@ -369,44 +380,19 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
       }
       return readDuringVehicleStateRecovery(signal, remaining, state.fetchFailureReason, fetchVehicleState);
     },
-    refetchOnWindowFocus: 'always', networkMode: 'always', retryDelay: vehicleStateRetryDelay,
+    networkMode: 'always', retryDelay: vehicleStateRetryDelay,
     retry: (failures, error) => {
       const now = Date.now();
       if (failures === 0) recovery.deadline = now + vehicleStateRecoveryMs;
       return now + vehicleStateRetryDelay(failures) < recovery.deadline && retryVehicleStateRead(failures, error, canExtendRecovery());
     },
-    refetchInterval: query => {
-      if (query.state.error instanceof CloudSessionExpired) return false;
-      const liveMap = route.pathname === '/home' || route.pathname === '/location' || recordTab === 'trips';
-      return recordCloud || vehiclePolling.limited() || liveMap && query.state.data?.isDriving ? vehiclePolling.delay() : 30_000;
-    },
   });
   useEffect(() => {
-    if (!stateEnabled) return;
-    const filter = { queryKey: ['cloud', 'state', cloudKey], exact: true };
-    let mounted = true;
-    const unsubscribe = focusManager.subscribe(focused => {
-      if (!focused || !homeRecovery.current || document.hidden || Date.now() < recovery.deadline) return;
-      const state = qc.getQueryState(filter.queryKey);
-      if (!state?.fetchFailureCount || state.fetchStatus === 'idle') return;
-      // An automatic focus refetch can otherwise join a retry paused before the app was backgrounded.
-      void qc.cancelQueries(filter).then(() => {
-        if (mounted) void qc.refetchQueries({ ...filter, type: 'active' }, { cancelRefetch: false });
-      });
-    });
-    return () => { mounted = false; unsubscribe(); };
-  }, [cloudKey, qc, recovery, stateEnabled]);
+    if (cloudState.data && cloudState.dataUpdatedAt > 0) saveCachedCarState(cloudKey, cloudState.data, cloudState.dataUpdatedAt);
+  }, [cloudKey, cloudState.data, cloudState.dataUpdatedAt]);
   const stateFailure = cloudState.failureReason ?? cloudState.error;
   const stateRecovering = mode === 'cloud' && !expired && !!stateFailure &&
     transientVehicleStateFailure(stateFailure) && cloudState.isFetching;
-  const lastNativeScope = useRef('');
-  useEffect(() => {
-    const previous = lastNativeScope.current;
-    lastNativeScope.current = nativeSampling ? cloudKey : '';
-    if (previous && previous === cloudKey && !nativeSampling && client && !expired) {
-      void qc.invalidateQueries({ queryKey: ['cloud', 'state', cloudKey], exact: true }, { cancelRefetch: false });
-    }
-  }, [nativeSampling, cloudKey, client, expired, qc]);
   function selectedRead() {
     if (!client || expired || !vehicle || activeRead.current?.scope !== readScope) throw new Error('请先选择已授权车辆');
     return activeRead.current;
@@ -741,9 +727,10 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
         const vins = new Set([...vehicles, ...cloud.vehicles].map(item => item.vin.toUpperCase()).filter(Boolean));
         await Promise.allSettled([...vins].map(vin => forgetOperationPin(JSON.stringify([cloud.account.userId, vin]))));
       }
-      qc.removeQueries({ queryKey: ['operation-auth'] });
-    }
-    if (mode === 'ha') await ha.disconnect();
+    qc.removeQueries({ queryKey: ['operation-auth'] });
+    clearAllCachedCarStates();
+  }
+  if (mode === 'ha') await ha.disconnect();
     setCloud(null);
     setCloudExpired(false);
     setMode(null);
