@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { ParkedDrain } from '../../data/modelsource';
-import { periodStart, periodTitles } from '../../data/recordPeriod';
+import { periodStart, periodTitles, type RecordPeriod } from '../../data/recordPeriod';
 import { AppBar, Hint, value } from '../../ui/components';
 import { Icon } from '../../ui/Icon';
 import { useModelContext } from '../context';
@@ -15,6 +15,13 @@ const monthDay = (ts: number) => {
 /** 折算日掉电率：掉电幅度 ÷ 静置小时 × 24。 */
 function dailyRate(row: ParkedDrain): number | null {
   return row.durationHours > 0 ? row.socDropPct / row.durationHours * 24 : null;
+}
+
+/** 按当前时间范围筛选驻车记录；「最近一次」只取最新一段。 */
+export function visibleParkedDrains(drains: ParkedDrain[], period: RecordPeriod): ParkedDrain[] {
+  const from = periodStart(period);
+  const sorted = drains.filter(row => row.endedAt >= from).sort((a, b) => b.startedAt - a.startedAt);
+  return period === 'recent' ? sorted.slice(0, 1) : sorted;
 }
 
 function WeeklySummary({ rows, price, periodLabel }: { rows: ParkedDrain[]; price: number | null; periodLabel: string }) {
@@ -64,12 +71,8 @@ export function ParkedDrainsContent() {
   const m = useModelContext();
   const drains = m.modelscope.parkedDrains;
   const period = m.recordPeriod;
-  const from = periodStart(period);
   // 与行程/充电共用顶部时间范围：最近一次只看最新一段，其余按周一起点过滤。
-  const rows = useMemo(() => {
-    const sorted = drains.filter(r => r.endedAt >= from).sort((a, b) => b.startedAt - a.startedAt);
-    return period === 'recent' ? sorted.slice(0, 1) : sorted;
-  }, [drains, from, period]);
+  const rows = useMemo(() => visibleParkedDrains(drains, period), [drains, period]);
   // 均价取交流峰谷均值，仅用于“≈¥”估算展示。
   const price = useMemo(() => {
     const ac = m.tariff?.ac;

@@ -36,7 +36,7 @@ import { useRecordTemperatures } from './useRecordTemperature';
 import { VirtualRecordRows } from './VirtualRecordRows';
 import { RecordRow, recordViews, type RecordView, demoPlace } from './RecordRow';
 import { ExportRecords } from './ExportRecords';
-import { ParkedDrainsContent } from './ParkedDrains';
+import { ParkedDrainsContent, visibleParkedDrains } from './ParkedDrains';
 
 const types = { ac: '交流 · 慢充', dc: '直流 · 快充', mixed: '多种类型', unknown: '类型未知' };
 const socText = (soc: number | null | undefined) => soc == null ? '—' : value(soc, 1) + '%';
@@ -192,6 +192,9 @@ export function RecordsPage({ tab, active, view, changeView, readings }: {
   ] : [];
   const showChargeInRecorder = !!phoneCharge && m.manualTrip.state?.ownsSampling;
   const period = m.recordPeriod, from = periodStart(period);
+  // 切换标签顶部直接显示当前时间范围内的驻车条数，和下方列表/汇总口径一致。
+  const parkedCount = useMemo(() => visibleParkedDrains(m.modelscope.parkedDrains, period).length,
+    [m.modelscope.parkedDrains, period]);
   const recent = period === 'recent';
   const tomorrow = new Date().setHours(24, 0, 0, 0);
   const trips = useMemo(() => sourceRecords.trips.filter(row => row.startedAt >= from && row.startedAt < tomorrow), [sourceRecords.trips, from, tomorrow]);
@@ -255,7 +258,7 @@ export function RecordsPage({ tab, active, view, changeView, readings }: {
     finally { setRefreshing(false); }
   }
   return <><AppBar title={permitted ?
-    <SlidingSelector label="记录类型" options={['行程', '充电', '驻车']} selected={tab} change={selectTab} /> : '记录'}
+    <SlidingSelector label="记录类型" options={['行程', '充电', `驻车 (${parkedCount})`]} selected={tab} change={selectTab} /> : '记录'}
     className="records-appbar"
     action={<div className="records-actions" role="group" aria-label="记录视图与设置">
       {permitted && <>
@@ -471,19 +474,7 @@ function RecordDays<T extends Trip | Charge>({ rows, unit, render, byMonth, view
 }
 
 function EmptyRecords({ kind }: { kind: string }) {
-  const m = useModelContext();
-  const cloud = m.mode === 'cloud' && m.usesPhone;
-  const ha = m.source === 'ha';
-  const loading = ha && (m.ha.identifying || m.ha.recordSyncing);
-  const unavailable = ha && (kind === '行程' ? m.ha.tripUnavailable : m.ha.chargeUnavailable);
-  const title = loading ? `正在同步${kind}记录…` : unavailable ? `${kind}记录暂不可用` : `暂无${kind}记录`;
-  if (m.source === 'off' && (kind === '行程' ? m.tripsLoading : m.chargesLoading)) return <p className="muted" role="status">正在读取{kind}记录…</p>;
-  if (m.source === 'off') return <div className="card empty"><b>{title}</b><p className="tiny muted">当前已关闭采样，可选择数据源开始记录。</p>
-    <ChildPageLink className="btn secondary sm" to="/records-source">选择数据来源</ChildPageLink></div>;
-  return <div className="card empty"><div className="confirm-ic"><Icon name={kind === '行程' ? 'route' : 'plug'} /></div><b>{title}</b>
-    {!loading && <p className="tiny muted">{ha ? unavailable ? '可在 HA 同步设置中重试并查看同步状态。' : '当前同步范围内没有可用记录。' :
-      cloud ? '行程来自零跑云车况采样，车辆行驶后会生成记录。' : 'App 后台记录需要登录零跑账号。'}</p>}
-    <ChildPageLink className="btn secondary sm" to={m.source === 'ha' ? '/ha' : cloud ? '/records-source' : '/background-guide'}>{m.source === 'ha' ? '同步设置' : cloud ? '记录设置' : 'App 后台记录设置'}</ChildPageLink></div>;
+  return <div className="card empty"><div className="confirm-ic"><Icon name={kind === '行程' ? 'route' : 'plug'} /></div><b>暂无{kind}记录</b></div>;
 }
 
 function DetailHeader({ row, charging = false, loading, active, onExport }: {
