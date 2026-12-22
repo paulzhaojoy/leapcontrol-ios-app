@@ -529,7 +529,7 @@ html[data-theme='dark'] :is(.record-detail-content .amap-view, .trip-thumbnail) 
 .trip-chart-head b { margin-left: auto; font-size: 14px; }
 .trip-chart-head b small { color: var(--text2); font-size: 10px; font-weight: 400; }
 .trip-chart-range { min-width: 58px; text-align: right; color: var(--text2); font-size: 10px; }
-.trip-chart-svg { width: 100%; height: 41px; overflow: visible; }
+.trip-chart-svg { width: 100%; height: 41px; overflow: visible; touch-action: none; cursor: crosshair; }
 .trip-chart-baseline { stroke: var(--line); stroke-width: 1; }
 .trip-chart-cursor { stroke: var(--text2); stroke-width: 1; stroke-dasharray: 2 2; opacity: .7; }
 .trip-telemetry-board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 6px; margin: 2px 0 0; padding-top: 10px; border-top: 1px solid var(--line); }

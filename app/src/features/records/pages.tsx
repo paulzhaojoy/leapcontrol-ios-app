@@ -573,10 +573,11 @@ function TripDetailContent({ trip, loading = false, restoringSession = false, ac
       </div>}
       {trip?.reconstructed && <Hint>{trip.mileageRemainder ? '本段为 App 后台记录中尚未被 HA 行程覆盖的里程。' : '本段里程来自两次总里程表读数之差。'}起止时间为观测范围，实际驾驶时间未知。</Hint>}
       {displayMap && (first ? <AmapView lat={active && last ? last.lat : first.lat} lon={active && last ? last.lon : first.lon} height={recordMapHeight} route={route} live={active} illustrated={m.simulated}
-        animateRoute={animateRoute && !active} selectedAt={selectedAt} fitSignal={fitSignal}
+        animateRoute={animateRoute && !active} selectedAt={playbackReady ? null : selectedAt} fitSignal={fitSignal}
         playbackAt={playbackReady ? playback.at : undefined} playbackFollow={playback.playing && playbackFollow}
         onRouteSelect={at => {
-          playback.stop();
+          // 回放态下拖轨迹直接驱动播放时间，读数与曲线随之同步。
+          if (playbackReady) { playback.seek(at); return; }
           selectSample(at);
         }} /> :
         <div className="amap-view trip-map-placeholder" style={{ height: recordMapHeight }} role="status"><Icon name="map" size={22} />
@@ -584,7 +585,7 @@ function TripDetailContent({ trip, loading = false, restoringSession = false, ac
         </div>)}
       {playbackReady && <TripPlayback samples={samples} ctrl={playback} follow={playbackFollow} onFollow={setPlaybackFollow}
         onFit={() => { playback.seek(null); selectSample(null); setFitSignal(n => n + 1); }} />}
-      {playbackReady && <PlaybackTelemetry samples={samples} at={playback.at ?? samples[0].at} />}
+      {playbackReady && <PlaybackTelemetry samples={samples} at={playback.at ?? samples[0].at} onSeek={playback.seek} />}
       {!displayMap && <Hint icon="shield">车辆定位未授权。</Hint>}
       {routeDetails}
       <RecordFaces face={face} title="行程数据">

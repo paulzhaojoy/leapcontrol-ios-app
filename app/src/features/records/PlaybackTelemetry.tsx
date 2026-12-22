@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type PointerEvent } from 'react';
 import type { TrackSample } from '../../data/ha/measurements';
 import { value } from '../../ui/components';
 
@@ -27,9 +27,9 @@ function readingAt(samples: TrackSample[], at: number, field: NumericField): num
   return av + (bv - av) * t;
 }
 
-function Sparkline({ samples, field, at, color, label, unit, digits = 1 }: {
+function Sparkline({ samples, field, at, color, label, unit, onSeek, digits = 1 }: {
   samples: TrackSample[]; field: NumericField; at: number; color: string;
-  label: string; unit: string; digits?: number;
+  label: string; unit: string; onSeek: (at: number) => void; digits?: number;
 }) {
   const start = samples[0]?.at ?? 0;
   const end = samples[samples.length - 1]?.at ?? start;
@@ -50,13 +50,24 @@ function Sparkline({ samples, field, at, color, label, unit, digits = 1 }: {
     return { path, x, min, max };
   }, [samples, field, start, span]);
   const current = readingAt(samples, at, field);
+  // 在任意曲线上按下/拖动，按横向位置换算时间并同步地图车标与实时读数。
+  const seekFrom = (event: PointerEvent<SVGSVGElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (!rect.width) return;
+    const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    onSeek(start + ratio * (end - start));
+  };
   return <div className="trip-chart-row">
     <div className="trip-chart-head">
       <span className="trip-chart-label"><i style={{ background: color }} aria-hidden="true" />{label}</span>
       <b className="num" style={{ color }}>{value(current, digits)}<small> {unit}</small></b>
       <span className="trip-chart-range">{chart ? `${value(chart.min, digits)}–${value(chart.max, digits)}` : '—'}</span>
     </div>
-    <svg className="trip-chart-svg" viewBox="0 0 320 41" preserveAspectRatio="none" role="img" aria-label={`${label}曲线`}>
+    <svg className="trip-chart-svg" viewBox="0 0 320 41" preserveAspectRatio="none" role="img" aria-label={`${label}曲线，可拖动选点`}
+      onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); seekFrom(event); }}
+      onPointerMove={event => { if (event.buttons) seekFrom(event); }}
+      onPointerUp={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}
+      onPointerCancel={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}>
       <line className="trip-chart-baseline" x1="0" y1="37" x2="320" y2="37" />
       {chart && <>
         <path d={chart.path} fill="none" stroke={color} strokeWidth="1.8" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
@@ -67,7 +78,7 @@ function Sparkline({ samples, field, at, color, label, unit, digits = 1 }: {
 }
 
 /** 行程回放的曲线区：速度/功率/电量/电池温度走曲线，其余读数统一在进度条下方。 */
-export function PlaybackTelemetry({ samples, at }: { samples: TrackSample[]; at: number }) {
+export function PlaybackTelemetry({ samples, at, onSeek }: { samples: TrackSample[]; at: number; onSeek: (at: number) => void }) {
   // 与进度条下方重复的读数不再展示，只保留未重复的补充数据。
   const board = useMemo(() => [
     { label: '车内温度', reading: value(readingAt(samples, at, 'interiorTemp'), 1), unit: '°C' },
@@ -75,10 +86,10 @@ export function PlaybackTelemetry({ samples, at }: { samples: TrackSample[]; at:
   ], [samples, at]);
   return <section className="trip-telemetry" aria-label="行程回放数据">
     <div className="trip-telemetry-head"><b>轨迹曲线</b><span>速度 · 功率 · 电量 · 电池温度</span></div>
-    <Sparkline samples={samples} at={at} field="value" color="var(--accent)" label="速度" unit="km/h" digits={0} />
-    <Sparkline samples={samples} at={at} field="power" color="var(--success)" label="功率" unit="kW" digits={1} />
-    <Sparkline samples={samples} at={at} field="soc" color="#8b5cf6" label="电量" unit="%" digits={1} />
-    <Sparkline samples={samples} at={at} field="batteryTemp" color="var(--warning)" label="电池温度" unit="°C" digits={1} />
+    <Sparkline samples={samples} at={at} field="value" color="var(--accent)" label="速度" unit="km/h" onSeek={onSeek} digits={0} />
+    <Sparkline samples={samples} at={at} field="power" color="var(--success)" label="功率" unit="kW" onSeek={onSeek} digits={1} />
+    <Sparkline samples={samples} at={at} field="soc" color="#8b5cf6" label="电量" unit="%" onSeek={onSeek} digits={1} />
+    <Sparkline samples={samples} at={at} field="batteryTemp" color="var(--warning)" label="电池温度" unit="°C" onSeek={onSeek} digits={1} />
     <dl className="trip-telemetry-board">
       {board.map(row => <div key={row.label}><dt>{row.label}</dt><dd className="num">{row.reading}<small>{row.unit}</small></dd></div>)}
     </dl>
