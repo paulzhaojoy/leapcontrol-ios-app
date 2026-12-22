@@ -450,7 +450,7 @@ final class VehicleKeyConnection {
                 for (ParcelUuid uuid : record.getServiceUuids()) {
                     String value = uuid.toString();
                     if (value.matches("000001[0-9a-f]{2}-0000-1000-8000-00805f9b34fb")) {
-                        key = key.withMinor(Integer.parseInt(value.substring(6, 8), 16));
+                        if (!key.minorFromCloud()) key = key.withMinor(Integer.parseInt(value.substring(6, 8), 16));
                         break;
                     }
                 }
@@ -532,7 +532,7 @@ final class VehicleKeyConnection {
         private void sendAuthentication() {
             try {
                 byte[] packet = protocol.authenticate(key.template(), key.proof(), account, device, key.modernCar(),
-                    restoring && key.autoUnlock(), restoring && key.autoLock(), configured.zone(), key.minor(),
+                    restoring && key.autoUnlock(), restoring && key.autoLock(), configured.zone(), key.minor(), key.calibration(),
                     System.currentTimeMillis() / 1000);
                 authStarted = true;
                 after(12_000, () -> close("车端未确认蓝牙钥匙认证。"));
@@ -774,7 +774,7 @@ final class VehicleKeyConnection {
     record Credential(String vin, String account, String device, String address, String publicKey,
                               String card, String template, String proof, boolean modernCar, int minor,
                               boolean autoUnlock, boolean autoLock, Long sharedUntil, boolean pending, int keyType,
-                              Zone zone, Zone appliedZone) {
+                              Zone zone, Zone appliedZone, String calibration, boolean minorFromCloud) {
         static final String STORE = "native-bluetooth-key";
 
         static Credential fromCall(Context context, PluginCall call) {
@@ -791,11 +791,16 @@ final class VehicleKeyConnection {
             Long sharedUntil = Boolean.TRUE.equals(call.getBoolean("sharedKey", false))
                 ? currentGrant(context, account, device, vin, true) : null;
             if (sharedUntil != null && sharedUntil < 0) return null;
-            // 官方口径：广播缺少版本 UUID 不能推断为 1.8，默认按 1.9（4 个开关字段）认证。
+            // 云端下发的真实协议版本/标定优先；缺失时沿用 1.9 兜底，认证写死标定兜底。
+            Integer cloudMinor = call.getInt("protocolMinor");
+            int minor = cloudMinor != null && cloudMinor >= 0 && cloudMinor <= 255 ? cloudMinor : 9;
+            String calibration = call.getString("calibrationText", "");
+            if (calibration.isEmpty()) calibration = null;
             return new Credential(vin, account, device, address, call.getString("ecdhPublicKey", ""),
                 call.getString("passwordCard", ""), call.getString("plainText", ""), call.getString("signResult", ""),
-                modern, 9, Boolean.TRUE.equals(call.getBoolean("autoUnlock", false)),
-                Boolean.TRUE.equals(call.getBoolean("autoLock", false)), sharedUntil, true, type, zone, Zone.DEFAULT);
+                modern, minor, Boolean.TRUE.equals(call.getBoolean("autoUnlock", false)),
+                Boolean.TRUE.equals(call.getBoolean("autoLock", false)), sharedUntil, true, type, zone, Zone.DEFAULT,
+                calibration, cloudMinor != null);
         }
 
         void validate() throws GeneralSecurityException {
@@ -815,19 +820,19 @@ final class VehicleKeyConnection {
         Credential withMode(PluginCall call) {
             return new Credential(vin, account, device, address, publicKey, card, template, proof, modernCar, minor,
                 Boolean.TRUE.equals(call.getBoolean("autoUnlock", false)), Boolean.TRUE.equals(call.getBoolean("autoLock", false)),
-                sharedUntil, pending, keyType, zone, appliedZone);
+                sharedUntil, pending, keyType, zone, appliedZone, calibration, minorFromCloud);
         }
         Credential withMinor(int value) {
             return new Credential(vin, account, device, address, publicKey, card, template, proof, modernCar,
-                value, autoUnlock, autoLock, sharedUntil, pending, keyType, zone, appliedZone);
+                value, autoUnlock, autoLock, sharedUntil, pending, keyType, zone, appliedZone, calibration, false);
         }
         Credential withZone(Zone value) {
             return new Credential(vin, account, device, address, publicKey, card, template, proof, modernCar,
-                minor, autoUnlock, autoLock, sharedUntil, pending, keyType, value, appliedZone);
+                minor, autoUnlock, autoLock, sharedUntil, pending, keyType, value, appliedZone, calibration, minorFromCloud);
         }
         Credential confirmed(Zone desiredZone) {
             return new Credential(vin, account, device, address, publicKey, card, template, proof, modernCar,
-                minor, autoUnlock, autoLock, sharedUntil, false, keyType, desiredZone, zone);
+                minor, autoUnlock, autoLock, sharedUntil, false, keyType, desiredZone, zone, calibration, minorFromCloud);
         }
         JSObject status() {
             return new JSObject().put("vin", vin).put("accountId", account).put("enabled", true).put("pending", pending)
@@ -846,18 +851,22 @@ final class VehicleKeyConnection {
             Zone zone = Zone.parse(json.optString("zone", "default"));
             Zone applied = Zone.parse(json.optString("appliedZone", "default"));
             if (zone == null || applied == null) throw new org.json.JSONException("Unsupported sensing zone");
+            String calibration = json.optString("calibration", "");
+            if (calibration.isEmpty()) calibration = null;
             return new Credential(json.getString("vin"), json.getString("account"), json.getString("device"),
                 json.getString("address"), json.getString("publicKey"), json.getString("card"), json.getString("template"),
                 json.getString("proof"), json.getBoolean("modernCar"), json.getInt("minor"), json.getBoolean("autoUnlock"),
                 json.getBoolean("autoLock"), json.has("sharedUntil") ? json.getLong("sharedUntil") : null,
-                json.optBoolean("pending", false), type, zone, applied);
+                json.optBoolean("pending", false), type, zone, applied, calibration, json.optBoolean("minorFromCloud", false));
         }
         JSONObject encode() throws org.json.JSONException {
-            return new JSONObject().put("vin", vin).put("account", account).put("device", device)
+            var out = new JSONObject().put("vin", vin).put("account", account).put("device", device)
                 .put("address", address).put("publicKey", publicKey).put("card", card).put("template", template)
                 .put("proof", proof).put("modernCar", modernCar).put("minor", minor).put("pending", pending).put("keyType", keyType)
                 .put("autoUnlock", autoUnlock).put("autoLock", autoLock).put("sharedUntil", sharedUntil)
-                .put("zone", zone.value).put("appliedZone", appliedZone.value);
+                .put("zone", zone.value).put("appliedZone", appliedZone.value).put("minorFromCloud", minorFromCloud);
+            if (calibration != null && !calibration.isEmpty()) out.put("calibration", calibration);
+            return out;
         }
         static void save(Context context, Credential key) throws Exception {
             LeapVaultPlugin.store(context, STORE, key.encode().toString());

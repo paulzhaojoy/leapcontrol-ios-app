@@ -39,7 +39,7 @@ public class VehicleKeyProtocolTest {
         };
         try {
             var key = new VehicleKeyConnection.Credential(VIN, "driver", "phone", "12:34:56:78:9A:BC", PEER,
-                CARD, "a;driver;phone;b;c;d", "AQID", true, 9, false, false, 0L, true, VehicleKeyProtocol.ECC, Zone.FAR, Zone.DEFAULT);
+                CARD, "a;driver;phone;b;c;d", "AQID", true, 9, false, false, 0L, true, VehicleKeyProtocol.ECC, Zone.FAR, Zone.DEFAULT, null, false);
             key.validate();
             VehicleKeyConnection.Credential.save(isolated, key);
             String stored = base.getSharedPreferences(testStore, Context.MODE_PRIVATE)
@@ -86,7 +86,7 @@ public class VehicleKeyProtocolTest {
     @Test public void remoteEnrollmentPreservesAutomaticModeAndRejectsInvalidMaterial() throws Exception {
         var key = new VehicleKeyConnection.Credential(VIN, "driver", "phone", "12:34:56:78:9A:BC", PEER,
             CARD, "a;driver;phone;b;c;d", "AQID", true, 9, true, false, 2_000_000_000_000L, true,
-            VehicleKeyProtocol.ECC, Zone.DEFAULT, Zone.DEFAULT);
+            VehicleKeyProtocol.ECC, Zone.DEFAULT, Zone.DEFAULT, null, false);
         var saved = VehicleKeyConnection.Credential.decode(key.encode());
         assertTrue(saved.autoUnlock());
         assertFalse(saved.autoLock());

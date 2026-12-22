@@ -179,9 +179,25 @@ final class VehicleKeyProtocol {
         iv.resetBytes(in: iv.indices)
     }
 
+    /// 校验云端下发的标定串并按感应区档位应用：`距离基准;系数;解锁标定;闭锁标定`。
+    /// 云端串的第 3 项是默认解锁标定；较近/较远档位用官方档位值（04/07），默认档保留云端基准。
+    static func calibrationText(_ cloud: String?, zone: VehicleKeyZone) -> String? {
+        guard let cloud, !cloud.isEmpty else { return nil }
+        var parts = cloud.split(separator: ";", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 4, let distance = UInt8(parts[0]), distance > 0,
+              let coefficient = Double(parts[1]), coefficient > 0, coefficient * 100 <= Double(UInt16.max),
+              let _ = UInt8(parts[2]), let _ = UInt8(parts[3]) else { return nil }
+        switch zone {
+        case .standard: break
+        case .near: parts[2] = "04"
+        case .far: parts[2] = "07"
+        }
+        return parts.joined(separator: ";")
+    }
+
     func authenticate(_ certificate: VehicleKeyCertificate, account: String, device: String, modernCar: Bool,
                       mode: VehicleKeyMode? = nil, zone: VehicleKeyZone = .standard, minor: Int = 9,
-                      seconds: UInt64) throws -> Data {
+                      calibration: String? = nil, seconds: UInt64) throws -> Data {
         var certificateFields = Array(certificate.fields)
         guard certificateFields.count >= 6 else { throw VehicleKeyError.invalidCertificate }
         // 官方 1.22.66 口径：保留完整 plainText，只替换账号与设备号，不能丢掉后续字段。
@@ -192,7 +208,9 @@ final class VehicleKeyProtocol {
         certificateFields[1] = account[...]
         certificateFields[2] = device[...]
         let distance = zone.distance(modernCar: modernCar)
-        let calibration = modernCar ? "69;1.00;0\(distance);21" : "56;2.00;0\(distance);16"
+        // 优先用云端按 VIN 下发的真实标定（按感应区档位应用）；非法或缺失时退回写死值。
+        let calibration = Self.calibrationText(calibration, zone: zone)
+            ?? (modernCar ? "69;1.00;0\(distance);21" : "56;2.00;0\(distance);16")
         let autoUnlock = mode?.autoUnlock == true
         let autoLock = mode?.autoLock == true
         var authFields = [

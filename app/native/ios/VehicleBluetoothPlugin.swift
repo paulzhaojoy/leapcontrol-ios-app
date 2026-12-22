@@ -161,6 +161,9 @@ private struct VehicleKeyEnrollment: Codable {
     let modernCar: Bool
     let peripheral: UUID?
     let minor: Int
+    // 官方按 VIN 下发的真实协议版本/距离标定；旧记录缺失时为 nil，认证时按写死值兜底。
+    var calibration: String? = nil
+    var minorFromCloud: Bool = false
     let mode: VehicleKeyMode
     // Existing enrollments already received a vehicle acknowledgement.
     let pending: Bool?
@@ -251,6 +254,8 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
         let crypto: VehicleKeyProtocol
         var certificate: VehicleKeyCertificate?
         var minor: Int
+        var calibration: String?
+        var minorFromCloud: Bool
         var authenticationRetried = false
         var configurationConfirmed = false
         var phase = Phase.starting
@@ -279,6 +284,8 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
             self.discovery = previous.peripheral == nil && previous.pending == true
                 ? VehicleKeyDiscovery(vin: identity.vin, address: material.address) : nil
             self.minor = previous.minor
+            self.calibration = previous.calibration
+            self.minorFromCloud = previous.minorFromCloud
             let certificate = try material.certificate()
             self.certificate = certificate
             self.crypto = try VehicleKeyProtocol(vin: identity.vin, certificate: certificate)
@@ -497,10 +504,13 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
         let mode = VehicleKeyMode(autoUnlock: call.getBool("autoUnlock") == true, autoLock: call.getBool("autoLock") == true)
         // 官方口径：广播缺少 000001xx 版本 UUID 不能推断为 1.8（iOS 扫描响应常省略该 UUID）。
         // 默认按 1.9（4 个开关字段）认证；旧车若确为 1.8，车机会返回 resultCode=9，再由认证重试降级。
-        let initialMinor = enrollment?.minor ?? 9
+        // 云端下发的真实协议版本优先；无值则沿用已保存版本或 1.9 兜底。
+        let cloudMinor = call.getInt("protocolMinor").flatMap { (0...255).contains($0) ? $0 : nil }
+        let initialMinor = cloudMinor ?? enrollment?.minor ?? 9
+        let cloudCalibration = call.getString("calibrationText").flatMap { $0.isEmpty ? nil : $0 }
         let saved = VehicleKeyEnrollment(identity: identity, material: material, modernCar: modern,
-            peripheral: enrollment?.peripheral, minor: initialMinor, mode: mode, pending: true,
-            zone: zone, appliedZone: enrollment?.appliedZone)
+            peripheral: enrollment?.peripheral, minor: initialMinor, calibration: cloudCalibration ?? enrollment?.calibration,
+            minorFromCloud: cloudMinor != nil, mode: mode, pending: true, zone: zone, appliedZone: enrollment?.appliedZone)
         do { try saved.save() }
         catch { call.reject("无法安全保存蓝牙钥匙。"); return }
         reconnect?.cancel()
@@ -669,7 +679,7 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
               advertisementData[CBAdvertisementDataIsConnectable] as? Bool != false else { return }
         let minor = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []).compactMap(Self.protocolMinor).first
         if peripheral.identifier == link.savedPeripheral {
-            link.minor = minor ?? link.minor
+            if !link.minorFromCloud { link.minor = minor ?? link.minor }
             connect(peripheral, link: link)
             return
         }
@@ -679,7 +689,7 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
                              manufacturer: advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data,
                              service: serviceData?[Self.service]) {
             guard authorized(link.identity, restoring: link.background) else { checkAuthorization(); return }
-            link.minor = minor ?? link.minor
+            if !link.minorFromCloud { link.minor = minor ?? link.minor }
             connect(peripheral, link: link)
             return
         }
@@ -786,7 +796,7 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
         do {
             let frame = try link.crypto.authenticate(certificate, account: link.identity.account, device: link.identity.device,
                 modernCar: link.modernCar, mode: link.restoring && link.discovery == nil ? link.mode : nil,
-                zone: enrollment?.preferredZone ?? link.zone, minor: link.minor, seconds: seconds)
+                zone: enrollment?.preferredZone ?? link.zone, minor: link.minor, calibration: link.calibration, seconds: seconds)
             link.phase = .authenticating
             record("认证帧已发送 minor=\(link.minor) len=\(frame.count) 头=\(frame.prefix(4).map { String(format: "%02X", $0) }.joined())")
             after(12, "车端未确认蓝牙钥匙认证。")
@@ -883,9 +893,11 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
                     link.authenticationRetried = true
                     let next = link.minor >= 9 ? 8 : 9
                     link.minor = next
+                    link.minorFromCloud = false
                     if let saved = enrollment, saved.minor != next {
                         let upgraded = VehicleKeyEnrollment(identity: saved.identity, material: saved.material,
-                            modernCar: saved.modernCar, peripheral: saved.peripheral, minor: next, mode: saved.mode,
+                            modernCar: saved.modernCar, peripheral: saved.peripheral, minor: next,
+                            calibration: saved.calibration, minorFromCloud: false, mode: saved.mode,
                             pending: saved.pending, zone: saved.zone, appliedZone: saved.appliedZone)
                         try? upgraded.save()
                         enrollment = upgraded
@@ -936,7 +948,8 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
             guard authorized(link.identity, restoring: link.restoring) else { checkAuthorization(); return }
             if !link.restoring || enrollment?.pending == true || link.zone != enrollment?.confirmedZone {
                 let confirmed = VehicleKeyEnrollment(identity: link.identity, material: link.material, modernCar: link.modernCar,
-                    peripheral: peripheral.identifier, minor: link.minor, mode: link.mode, pending: false,
+                    peripheral: peripheral.identifier, minor: link.minor, calibration: link.calibration,
+                    minorFromCloud: link.minorFromCloud, mode: link.mode, pending: false,
                     zone: enrollment?.preferredZone ?? link.zone, appliedZone: link.zone)
                 do { try confirmed.save(); enrollment = confirmed }
                 catch { close("无法安全保存后台蓝牙钥匙。"); return }

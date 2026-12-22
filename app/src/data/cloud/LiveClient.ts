@@ -1024,6 +1024,60 @@ export class LiveVehicleClient implements VehicleClient {
     throw new RemoteCommandError('蓝牙钥匙证书同步失败' + detail + '。');
   }
 
+  // 官方 1.22.66 口径：从 commoninfo/sync 读取车辆蓝牙协议版本，避免盲发 minor=9 导致参数错误/拒绝。
+  // 老链路签名（account.token 参与短 MD5，不发送 token），动态车辆中心 host。
+  private async fetchBLEProtocolMinor(vehicle: Vehicle, signal: AbortSignal): Promise<number | undefined> {
+    const { vin } = vehicle;
+    const center = await this.appointmentOrigin(vehicle, 12000);
+    signal.throwIfAborted();
+    const nonce = () => String(1_000_000 + crypto.getRandomValues(new Uint32Array(1))[0]! % 9_000_000);
+    const fields = { vin, type: 'bluetoothMac', timespan: String(Date.now()), deviceID: this.deviceId, nonce: nonce() };
+    const signStr = md5(sortAndConcat({ ...fields, token: this.account.token })).slice(8, 24);
+    const form = { ...fields, signStr };
+    const headers = { ...accountHeaders(this.deviceId), 'Content-Type': 'application/x-www-form-urlencoded',
+      'XFX-CDN-VRS': 'v4', 'XFX-CDN-CROSS-NODE': this.account.token };
+    const reply = await requestJson('POST', center + '/carownerservice/v3/api/commoninfo/sync', {
+      headers, body: new URLSearchParams(form).toString(), timeoutMs: 12000, probe: true,
+    });
+    signal.throwIfAborted();
+    requireCloudResponse(reply);
+    const data = record(reply.data);
+    const list = Array.isArray(data.list) ? data.list : [];
+    const info = list.length === 1 ? record(list[0]).bluetoothInfo : undefined;
+    if (typeof info !== 'string' || !info.trim()) return undefined;
+    // 取最后一个逗号分隔段作为版本号（官方口径）。
+    const token = info.split(',').pop()!.trim();
+    if (!token || token.length > 128 || !/^\d+(\.\d+)*$/.test(token)) return undefined;
+    const parts = token.split('.').map(Number);
+    const major = parts[0]!;
+    if (!Number.isSafeInteger(major) || major < 1 || major > 255) return undefined;
+    const minor = parts.length > 1 ? parts[1]! : 0;
+    // 官方 compareVersion2_lmv：2.x 等更高版本仍用 1.9 字段口径。
+    return major > 1 || minor >= 9 ? 9 : minor;
+  }
+
+  // 官方按 VIN 下发每车真实距离标定串（如 56;2.00;08;16），替换 App 内写死的标定值。
+  // 新网关签名（accessToken + hkdfKey 的 HMAC），固定 global host + POST form。
+  private async fetchBLECalibration(vehicle: Vehicle, signal: AbortSignal, platform: 'android' | 'ios'): Promise<string | undefined> {
+    const { vin, carType } = vehicle;
+    const manufacture = platform === 'ios' ? 'iphone' : 'android';
+    const params = { manufacture, model: manufacture, vin };
+    const headers = await signedHeaders(this.car, this.account.userId, this.deviceId, params, vin, carType);
+    signal.throwIfAborted();
+    const reply = await requestJson('POST', GLOBAL_BASE + 'v3/api/bluetoothkey/getAnchorPoint/calibrateParams', {
+      headers, body: new URLSearchParams(params).toString(), timeoutMs: 12000, probe: true,
+    });
+    signal.throwIfAborted();
+    requireCloudResponse(reply);
+    const node = record(reply.data);
+    const text = node.anchorPointParams ?? reply.anchorPointParams;
+    if (typeof text !== 'string') return undefined;
+    const parts = text.split(';');
+    if (parts.length < 4 || !/^\d+$/.test(parts[0]!) || !/^\d+(\.\d+)?$/.test(parts[1]!) ||
+        !/^\d+$/.test(parts[2]!) || !/^\d+$/.test(parts[3]!)) return undefined;
+    return text;
+  }
+
   async getBluetoothKey(vehicleId: string, vin: string, signal: AbortSignal, platform: 'android' | 'ios' = 'android',
     remember?: (vehicles: Vehicle[]) => Promise<void>) {
     signal.throwIfAborted();
@@ -1060,7 +1114,16 @@ export class LiveVehicleClient implements VehicleClient {
     signal.throwIfAborted();
     const expired = bluetoothKeyIssue(vehicle);
     if (expired) throw new RemoteCommandError(expired);
-    return { deviceId: this.deviceId, sharedKey: vehicle.shared === true, address, keyType, ecdhPublicKey, passwordCard, plainText, signResult };
+    // 真实协议版本与距离标定：best-effort 增强。云端偶发失败时降级，原生层用写死值兜底，
+    // 不阻断证书获取；两者只在拿到合法值时才下传。
+    let protocolMinor: number | undefined;
+    let calibrationText: string | undefined;
+    try { protocolMinor = await this.fetchBLEProtocolMinor(vehicle, signal); }
+    catch { /* 版本未知，原生按广播/兜底处理 */ }
+    try { calibrationText = await this.fetchBLECalibration(vehicle, signal, platform); }
+    catch { /* 标定不可用，原生用写死值 */ }
+    return { deviceId: this.deviceId, sharedKey: vehicle.shared === true, address, keyType, ecdhPublicKey, passwordCard, plainText, signResult,
+      protocolMinor, calibrationText };
   }
 
   private requireRemoteApproval(response: Record<string, unknown>, verifying: boolean) {

@@ -163,6 +163,32 @@ final class VehicleKeyProtocol implements AutoCloseable {
 
     byte[] authenticate(String template, String signature, String account, String device, boolean modernCar,
                         boolean passiveUnlock, boolean passiveLock, Zone zone, int minor, long seconds) throws GeneralSecurityException {
+        return authenticate(template, signature, account, device, modernCar, passiveUnlock, passiveLock, zone, minor, null, seconds);
+    }
+
+    /// 校验云端按 VIN 下发的标定串并按感应区档位应用：距离基准;系数;解锁标定;闭锁标定。
+    /// 默认档保留云端解锁标定，较近/较远档用官方档位值（04/07）。非法或缺失返回 null。
+    static String calibrationText(String cloud, Zone zone) {
+        if (cloud == null || cloud.isEmpty()) return null;
+        String[] parts = cloud.split(";", -1);
+        if (parts.length != 4) return null;
+        try {
+            int distance = Integer.parseInt(parts[0]);
+            double coefficient = Double.parseDouble(parts[1]);
+            int unlock = Integer.parseInt(parts[2]);
+            int lock = Integer.parseInt(parts[3]);
+            if (distance <= 0 || distance > 255 || coefficient <= 0 || coefficient * 100 > 65535
+                    || unlock < 0 || unlock > 255 || lock < 0 || lock > 255) return null;
+        } catch (NumberFormatException ignored) { return null; }
+        String[] applied = parts.clone();
+        if (zone == Zone.NEAR) applied[2] = "04";
+        else if (zone == Zone.FAR) applied[2] = "07";
+        return String.join(";", applied);
+    }
+
+    byte[] authenticate(String template, String signature, String account, String device, boolean modernCar,
+                        boolean passiveUnlock, boolean passiveLock, Zone zone, int minor, String cloudCalibration,
+                        long seconds) throws GeneralSecurityException {
         if (template.length() > 4096 || signature.length() > 4096) throw new GeneralSecurityException("Certificate too large");
         String[] fields = template.split(";", -1);
         if (fields.length < 6 || account.contains(";") || device.contains(";")) {
@@ -171,8 +197,10 @@ final class VehicleKeyProtocol implements AutoCloseable {
         // 官方 1.22.66 口径：保留完整 plainText，只替换账号与设备号。
         fields[1] = account;
         fields[2] = device;
-        String calibration = (modernCar ? "69;1.00;0" : "56;2.00;0")
-            + zone.distance(modernCar) + (modernCar ? ";21" : ";16");
+        String appliedCalibration = calibrationText(cloudCalibration, zone);
+        String calibration = appliedCalibration != null ? appliedCalibration
+            : (modernCar ? "69;1.00;0" : "56;2.00;0")
+                + zone.distance(modernCar) + (modernCar ? ";21" : ";16");
         StringBuilder text = new StringBuilder().append(seconds).append(';').append(String.join(";", fields))
             .append(';').append(calibration).append(';');
         if (minor >= 9) {

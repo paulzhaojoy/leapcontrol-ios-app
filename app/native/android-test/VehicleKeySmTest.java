@@ -67,7 +67,7 @@ public class VehicleKeySmTest {
         String certificate = certificate(true);
         var pending = new VehicleKeyConnection.Credential(VIN, "driver", "phone", "12:34:56:78:9A:BC",
             certificate, CARD, "a;driver;phone;b;c;d", "AQID", true, 9,
-            false, false, 0L, true, VehicleKeyProtocol.SM, Zone.DEFAULT, Zone.DEFAULT);
+            false, false, 0L, true, VehicleKeyProtocol.SM, Zone.DEFAULT, Zone.DEFAULT, null, false);
         pending.validate();
         var restored = VehicleKeyConnection.Credential.decode(pending.encode());
         assertEquals(VehicleKeyProtocol.SM, restored.withMinor(8).confirmed(Zone.DEFAULT).keyType());
