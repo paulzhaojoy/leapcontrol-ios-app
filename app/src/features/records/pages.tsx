@@ -30,6 +30,7 @@ import { AmapView, useMapStyle } from '../vehicle/AmapView';
 import { mapPoint } from '../vehicle/Location';
 import { useAmapAddress, useCachedAddressLookup } from '../vehicle/amapServices';
 import { Timeline, chargeTimeline, tripTimeline } from './Timeline';
+import { TripPlayback, useTripPlayback } from './TripPlayback';
 import { DetailMetrics, MoreTripMetrics, ExpandableMetrics, RecordFaces, useRecordFace } from './DetailMetrics';
 import { useRecordTemperatures } from './useRecordTemperature';
 import { VirtualRecordRows } from './VirtualRecordRows';
@@ -541,6 +542,8 @@ function TripDetailContent({ trip, loading = false, restoringSession = false, ac
 }) {
   const m = useModelContext();
   const [selectedAt, selectSample] = useState<number | null>(null);
+  const [fitSignal, setFitSignal] = useState(0);
+  const [playbackFollow, setPlaybackFollow] = useState(true);
   const face = useRecordFace();
   const showRoute = m.canSee('location');
   const haId = trip?.id.startsWith('ha-trip-') ? trip.id.slice(8) : '';
@@ -550,6 +553,13 @@ function TripDetailContent({ trip, loading = false, restoringSession = false, ac
     enabled: !active && trip?.endedAt != null && m.canSee('mileage') && showRoute && !!haId && m.ha.connected && !!m.ha.vin, staleTime: 5 * 60_000 });
   const temperatures = useRecordTemperatures(trip, active);
   const samples = useMemo(() => tripTimeline(trip, showRoute ? track.data : undefined), [trip, showRoute, track.data]);
+  const playback = useTripPlayback(samples);
+  const playbackReady = showRoute && !active && samples.length > 1;
+  function togglePlayback() {
+    if (playback.playing) { playback.stop(); return; }
+    selectSample(null);
+    playback.toggle();
+  }
   const speedSamples = showRoute && track.data?.length ? track.data : trip?.speeds;
   const route = useMemo(() => showRoute ? samples.flatMap(sample => sample.position && sample.position.coordinate !== 'unknown'
     ? [{ ...mapPoint(sample.position), speed: sample.value }]
@@ -583,13 +593,18 @@ function TripDetailContent({ trip, loading = false, restoringSession = false, ac
       </div>}
       {trip?.reconstructed && <Hint>{trip.mileageRemainder ? '本段为 App 后台记录中尚未被 HA 行程覆盖的里程。' : '本段里程来自两次总里程表读数之差。'}起止时间为观测范围，实际驾驶时间未知。</Hint>}
       {displayMap && (first ? <AmapView lat={active && last ? last.lat : first.lat} lon={active && last ? last.lon : first.lon} height={recordMapHeight} route={route} live={active} illustrated={m.simulated}
-        animateRoute={animateRoute && !active} selectedAt={selectedAt} onRouteSelect={at => {
+        animateRoute={animateRoute && !active} selectedAt={selectedAt} fitSignal={fitSignal}
+        playbackAt={playbackReady ? playback.at : undefined} playbackFollow={playback.playing && playbackFollow}
+        onRouteSelect={at => {
+          playback.stop();
           selectSample(at);
           if (at !== null && showSamples) face.showChart();
         }} /> :
         <div className="amap-view trip-map-placeholder" style={{ height: recordMapHeight }} role="status"><Icon name="map" size={22} />
           {loading ? '正在读取行程…' : routePending ? '正在读取 HA 轨迹…' : '暂无可用轨迹'}
         </div>)}
+      {playbackReady && <TripPlayback samples={samples} ctrl={playback} follow={playbackFollow} onFollow={setPlaybackFollow}
+        onFit={() => { playback.seek(null); selectSample(null); setFitSignal(n => n + 1); }} />}
       {!displayMap && <Hint icon="shield">车辆定位未授权。</Hint>}
       {routeDetails}
       <RecordFaces face={face} title="行程数据" chart={trip && showSamples && <Timeline title="行程采样" unit="km/h" temperatures={temperatures}

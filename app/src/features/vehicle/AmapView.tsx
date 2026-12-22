@@ -12,6 +12,7 @@ import { DemoRoads } from './DemoRoads';
 import { maxTileZoom, project, tileSize as TILE, tileZoomFor, unproject } from './amapProjection';
 
 import { mapTiles } from './mapSources';
+import { interpolateAt } from '../records/playbackMath';
 
 export type MapStyle = 'vector' | 'satellite' | 'dark';
 const mapChoices = ['vector', 'satellite', 'dark', 'system'] as const;
@@ -104,10 +105,11 @@ export type FavoriteMarker = { place: Favorite; point: { lat: number; lon: numbe
 // Store local coordinates relative to the first point. Subtracting the
 // origin before handing values to SVG avoids float precision loss at high zoom.
 const routeZoom = 18;
-export const AmapView = memo(function AmapView({ lat, lon, height = 240, marker = 'car', name = marker === 'charge' ? '' : '车辆位置', live = false, preview = false, illustrated: demo = false, favorites, locationTarget, onLocateVehicle, route, animateRoute = false, selectedAt, onRouteSelect }: {
+export const AmapView = memo(function AmapView({ lat, lon, height = 240, marker = 'car', name = marker === 'charge' ? '' : '车辆位置', live = false, preview = false, illustrated: demo = false, favorites, locationTarget, onLocateVehicle, route, animateRoute = false, selectedAt, onRouteSelect, playbackAt, playbackFollow = false, fitSignal = 0 }: {
   lat: number; lon: number; height?: CSSProperties['height']; name?: string; live?: boolean; preview?: boolean; illustrated?: boolean;
   favorites?: FavoriteMarker[]; locationTarget?: FavoriteMarker | 'vehicle'; onLocateVehicle?: () => void;
   marker?: 'car' | 'charge'; route?: RoutePoint[]; animateRoute?: boolean; selectedAt?: number | null; onRouteSelect?: (at: number | null) => void;
+  playbackAt?: number | null; playbackFollow?: boolean; fitSignal?: number;
 }) {
   const box = useRef<HTMLDivElement | null>(null);
   const pointers = useRef(new Map<number, ScreenPoint>());
@@ -167,6 +169,13 @@ export const AmapView = memo(function AmapView({ lat, lon, height = 240, marker 
     if (!follow) return;
     setView(current => ({ center: fit?.center ?? [focused?.point.lat ?? lat, focused?.point.lon ?? lon], zoom: fit?.zoom ?? current.zoom }));
   }, [lat, lon, follow, fit, focused]);
+  const lastFitSignal = useRef(fitSignal);
+  useEffect(() => {
+    if (fitSignal === lastFitSignal.current) return;
+    lastFitSignal.current = fitSignal;
+    setFollow(true);
+    if (fit) updateCamera(fit);
+  }, [fitSignal, fit]);
 
   const isDark = mapStyle === 'dark';
   const { zoom: z, center } = view;
@@ -237,6 +246,21 @@ export const AmapView = memo(function AmapView({ lat, lon, height = 240, marker 
   const selectedIndex = selectedAt == null ? undefined : timeIndex.get(selectedAt);
   const picked = selectedIndex == null ? undefined : onScreen(segments[selectedIndex]);
   const selectedPoint = selectedIndex == null ? undefined : route?.[selectedIndex];
+  // Interpolate a point along the route by timestamp for smooth playback.
+  const playback = useMemo(() => {
+    if (playbackAt == null || segments.length === 0) return undefined;
+    const at = interpolateAt(segments, playbackAt);
+    return at && { screen: onScreen(at), speed: at.speed };
+  }, [playbackAt, segments, tx, ty, scale]);
+  // During playback, follow the moving car when it nears the edge of the viewport.
+  useEffect(() => {
+    if (!playbackFollow || !playback) return;
+    const focus = playback.screen;
+    if (Math.abs(focus.x - size.w / 2) > size.w / 2 - 56 || Math.abs(focus.y - size.h / 2) > size.h / 2 - 56) {
+      const geo = unproject(focus.x + originX, focus.y + originY, camera.current.zoom);
+      updateCamera({ ...camera.current, center: geo });
+    }
+  }, [playbackFollow, playback, size.w, size.h, originX, originY]);
   useEffect(() => {
     if (selectedAt != null) setRouteIntro(false);
     if (!selectedPoint) return;
@@ -336,6 +360,12 @@ export const AmapView = memo(function AmapView({ lat, lon, height = 240, marker 
         <circle className={drawingRoute ? 'amap-route-arrival' : undefined} onAnimationEnd={drawingRoute ? finishRouteIntro : undefined}
           aria-label={live ? '最新定位' : '终点'} data-sample-at={segments.at(-1)!.at} cx={end.x} cy={end.y} r="6" fill="var(--trip-destination)" stroke="white" strokeWidth="2" />
         {picked && <circle className="amap-route-cursor" data-sample-at={selectedAt} cx={picked.x} cy={picked.y} r="7" fill="var(--accent)" stroke="white" strokeWidth="3" />}
+        {playback && !picked && <g className="amap-playback-car" transform={`translate(${playback.screen.x} ${playback.screen.y})`}>
+          <circle className="amap-playback-halo" r="19" />
+          <circle className="amap-playback-dot" r="14" />
+          <text className="amap-playback-num" x="0" y="-1" textAnchor="middle">{Math.round(playback.speed ?? 0)}</text>
+          <text className="amap-playback-unit" x="0" y="9" textAnchor="middle">km/h</text>
+        </g>}
       </svg>}
       {picked && <span aria-hidden="true" className="map-sample-time" style={{ left: picked.x, top: picked.y }}>{pinTime}</span>}
       {trajectory.withSpeed && segments.length > 1 && <div className="amap-speed-legend" aria-label="轨迹速度范围">

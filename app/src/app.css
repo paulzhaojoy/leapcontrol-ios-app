@@ -487,6 +487,33 @@ html[data-theme='dark'] :is(.record-detail-content .amap-view, .trip-thumbnail) 
 @keyframes amap-route-arrive { from { opacity: 0; } }
 .amap-speed-legend { position: absolute; z-index: 1; left: 7px; bottom: 5px; display: flex; align-items: center; gap: 5px; padding: 2px 6px; border-radius: 5px; background: var(--card); color: var(--text2); font-size: 10px; pointer-events: none; }
 .amap-speed-legend i { width: clamp(30px, 16vw, 68px); height: 4px; border-radius: 2px; background: linear-gradient(90deg, #2b86ae, #229486, #9fa14a, #dd9545, #cc6355); }
+/* 回放车标：速度读数落在轨迹上 */
+.amap-playback-car { pointer-events: none; }
+.amap-playback-halo { fill: var(--success); opacity: .18; }
+.amap-playback-dot { fill: var(--success); stroke: #fff; stroke-width: 2.5; }
+.amap-playback-num { fill: #fff; font-size: 12px; font-weight: 700; }
+.amap-playback-unit { fill: #fff; font-size: 6.5px; opacity: .9; }
+/* 回放控制条 */
+.trip-playback { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--card); }
+.trip-playback-play { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--success); color: #fff; cursor: pointer; }
+.trip-playback-play svg { width: 18px; height: 18px; fill: currentColor; }
+.trip-playback-track { flex: 1 1 150px; min-width: 120px; }
+.trip-playback-track input[type=range] { width: 100%; accent-color: var(--success); cursor: pointer; }
+.trip-playback-times { display: flex; justify-content: space-between; color: var(--text2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.trip-playback-read { flex: none; display: flex; gap: 14px; }
+.trip-playback-read span { display: flex; flex-direction: column; align-items: center; line-height: 1.15; }
+.trip-playback-read b { color: var(--accent); font-size: 16px; font-variant-numeric: tabular-nums; }
+.trip-playback-read small { color: var(--text2); font-size: 10px; }
+.trip-playback-rates, .trip-playback-follow, .trip-playback-fit { flex: none; }
+.trip-playback-rates { display: flex; gap: 4px; }
+.trip-playback-rates button { min-width: 32px; height: 28px; padding: 0 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--card-2); color: var(--text2); font-size: 11px; cursor: pointer; }
+.trip-playback-rates button[data-on=true] { background: var(--success); border-color: var(--success); color: #fff; }
+.trip-playback-follow, .trip-playback-fit { width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--card-2); color: var(--text2); cursor: pointer; }
+.trip-playback-follow.on { color: var(--success); border-color: var(--success); }
+@media (max-width: 380px) {
+  .trip-playback-read { gap: 9px; }
+  .trip-playback-rates button { min-width: 28px; }
+}
 .appearance-tools { display: flex; gap: 9px; }
 .appearance-route { height: 100%; }
 .stage3d.appearance-layout { display: grid; height: 100%; min-height: 0; grid-template-rows: clamp(190px, 45dvh, 400px) minmax(0, 1fr); }

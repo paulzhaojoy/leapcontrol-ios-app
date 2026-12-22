@@ -1,0 +1,111 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { TrackSample } from '../../data/ha/measurements';
+import { Icon } from '../../ui/Icon';
+import { value } from '../../ui/components';
+
+const RATES = [5, 15, 30, 60] as const;
+const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
+const clock = (at: number) => new Date(at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+export function useTripPlayback(samples: TrackSample[]) {
+  const [playing, setPlaying] = useState(false);
+  const [at, setAt] = useState<number | null>(null);
+  const [rate, setRate] = useState<number>(30);
+  const raf = useRef(0);
+  const last = useRef(0);
+  const atRef = useRef<number | null>(null);
+  const start = samples[0]?.at ?? 0;
+  const end = samples.length ? samples[samples.length - 1].at : 0;
+  const total = Math.max(1, end - start);
+
+  useEffect(() => { atRef.current = at; }, [at]);
+
+  useEffect(() => {
+    if (!playing || samples.length < 2) return;
+    last.current = performance.now();
+    const step = (now: number) => {
+      const dt = Math.min(200, now - last.current);
+      last.current = now;
+      const base = atRef.current == null || atRef.current >= end ? start : atRef.current;
+      const next = base + dt * rate;
+      if (next >= end) {
+        atRef.current = end;
+        setAt(end);
+        setPlaying(false);
+        return;
+      }
+      atRef.current = next;
+      setAt(next);
+      raf.current = requestAnimationFrame(step);
+    };
+    raf.current = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf.current);
+  }, [playing, rate, start, end, samples.length]);
+
+  const toggle = useCallback(() => {
+    if (playing) { setPlaying(false); return; }
+    if (atRef.current == null || atRef.current >= end) {
+      atRef.current = start;
+      setAt(start);
+    }
+    setPlaying(true);
+  }, [playing, start, end]);
+
+  const seek = useCallback((next: number | null) => {
+    setPlaying(false);
+    atRef.current = next;
+    setAt(next);
+  }, []);
+
+  const stop = useCallback(() => setPlaying(false), []);
+
+  return { playing, at, rate, start, end, total, setRate, toggle, seek, stop };
+}
+
+export type TripPlaybackControl = ReturnType<typeof useTripPlayback>;
+
+export function TripPlayback({ samples, ctrl, follow, onFollow, onFit }: {
+  samples: TrackSample[]; ctrl: TripPlaybackControl; follow: boolean; onFollow: (next: boolean) => void; onFit: () => void;
+}) {
+  const { playing, at, rate, start, end, total, setRate, toggle, seek } = ctrl;
+  const readouts = useMemo(() => {
+    if (at == null) return { speed: null, soc: null, distance: null };
+    const last = (field: 'value' | 'soc' | 'distanceKm') => {
+      for (let i = samples.length - 1; i >= 0; i--) {
+        const sample = samples[i];
+        if (sample.at <= at && sample[field] != null) return sample[field] as number;
+      }
+      return null;
+    };
+    return { speed: last('value'), soc: last('soc'), distance: last('distanceKm') };
+  }, [at, samples]);
+  const progress = at == null ? 0 : clamp(Math.round((at - start) / total * 1000), 0, 1000);
+
+  return <div className="trip-playback" data-playing={playing}>
+    <button type="button" className="trip-playback-play" onClick={toggle}
+      aria-label={playing ? '暂停回放' : '播放回放'}>
+      <Icon name={playing ? 'pause' : 'play'} size={17} />
+    </button>
+    <div className="trip-playback-track">
+      <input type="range" min={0} max={1000} value={progress} aria-label="回放进度"
+        onChange={event => seek(start + Number(event.target.value) / 1000 * total)} />
+      <div className="trip-playback-times"><time>{clock(at ?? start)}</time><time>{clock(end)}</time></div>
+    </div>
+    <div className="trip-playback-read" aria-live="off">
+      <span><b>{value(readouts.speed, 0)}</b><small>km/h</small></span>
+      <span><b>{value(readouts.soc, 0)}</b><small>%</small></span>
+      <span><b>{value(readouts.distance, 1)}</b><small>km</small></span>
+    </div>
+    <div className="trip-playback-rates" role="group" aria-label="回放倍速">
+      {RATES.map(item => <button type="button" key={item} data-on={rate === item}
+        aria-pressed={rate === item} onClick={() => setRate(item)}>×{item}</button>)}
+    </div>
+    <button type="button" className={'trip-playback-follow' + (follow ? ' on' : '')} onClick={() => onFollow(!follow)}
+      aria-pressed={follow} aria-label="回放时跟随车辆" title="回放时跟随车辆">
+      <Icon name="car" size={16} />
+    </button>
+    <button type="button" className="trip-playback-fit" onClick={onFit} aria-label="全览轨迹" title="全览轨迹">
+      <Icon name="locate" size={16} />
+    </button>
+  </div>;
+}
