@@ -361,10 +361,11 @@ export const AmapView = memo(function AmapView({ lat, lon, height = 240, marker 
           aria-label={live ? '最新定位' : '终点'} data-sample-at={segments.at(-1)!.at} cx={end.x} cy={end.y} r="6" fill="var(--trip-destination)" stroke="white" strokeWidth="2" />
         {picked && <circle className="amap-route-cursor" data-sample-at={selectedAt} cx={picked.x} cy={picked.y} r="7" fill="var(--accent)" stroke="white" strokeWidth="3" />}
         {playback && !picked && <g className="amap-playback-car" transform={`translate(${playback.screen.x} ${playback.screen.y})`}>
-          <circle className="amap-playback-halo" r="19" />
-          <circle className="amap-playback-dot" r="14" />
-          <text className="amap-playback-num" x="0" y="-1" textAnchor="middle">{Math.round(playback.speed ?? 0)}</text>
-          <text className="amap-playback-unit" x="0" y="9" textAnchor="middle">km/h</text>
+          <path className="amap-playback-triangle" d="M0 -9 L8 8 L-8 8 Z" />
+          <g transform="translate(0 -32)">
+            <rect className="amap-playback-pill" x="-31" y="-11" width="62" height="22" rx="11" />
+            <text className="amap-playback-label" x="0" y="4" textAnchor="middle">{Math.round(playback.speed ?? 0)} km/h</text>
+          </g>
         </g>}
       </svg>}
       {picked && <span aria-hidden="true" className="map-sample-time" style={{ left: picked.x, top: picked.y }}>{pinTime}</span>}

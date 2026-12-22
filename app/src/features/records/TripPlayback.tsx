@@ -69,15 +69,15 @@ export function TripPlayback({ samples, ctrl, follow, onFollow, onFit }: {
 }) {
   const { playing, at, rate, start, end, total, setRate, toggle, seek } = ctrl;
   const readouts = useMemo(() => {
-    if (at == null) return { speed: null, soc: null, distance: null };
-    const last = (field: 'value' | 'soc' | 'distanceKm') => {
+    if (at == null) return { speed: null, soc: null, power: null, batteryTemp: null };
+    const last = (field: 'value' | 'soc' | 'power' | 'batteryTemp') => {
       for (let i = samples.length - 1; i >= 0; i--) {
         const sample = samples[i];
         if (sample.at <= at && sample[field] != null) return sample[field] as number;
       }
       return null;
     };
-    return { speed: last('value'), soc: last('soc'), distance: last('distanceKm') };
+    return { speed: last('value'), soc: last('soc'), power: last('power'), batteryTemp: last('batteryTemp') };
   }, [at, samples]);
   const progress = at == null ? 0 : clamp(Math.round((at - start) / total * 1000), 0, 1000);
 
@@ -93,8 +93,9 @@ export function TripPlayback({ samples, ctrl, follow, onFollow, onFit }: {
     </div>
     <div className="trip-playback-read" aria-live="off">
       <span><b>{value(readouts.speed, 0)}</b><small>km/h</small></span>
-      <span><b>{value(readouts.soc, 0)}</b><small>%</small></span>
-      <span><b>{value(readouts.distance, 1)}</b><small>km</small></span>
+      <span><b>{value(readouts.soc, 1)}</b><small>% SOC</small></span>
+      <span><b>{value(readouts.power, 1)}</b><small>kW</small></span>
+      <span><b>{value(readouts.batteryTemp, 1)}</b><small>°C 电池</small></span>
     </div>
     <div className="trip-playback-rates" role="group" aria-label="回放倍速">
       {RATES.map(item => <button type="button" key={item} data-on={rate === item}

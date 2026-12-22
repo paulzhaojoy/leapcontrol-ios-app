@@ -15,7 +15,7 @@
  * baseUrl 即魔搭 .ms.show 域名，secret 即创空间密文变量 API_SECRET。
  */
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
-import type { Charge, Trip, MetricSample } from './ha/measurements';
+import type { Charge, Trip, MetricSample, TrackSample } from './ha/measurements';
 import type { Point } from './ha/measurements';
 import type { LiveVehicles } from './cloud/LiveClient';
 import { readSetting, saveSetting } from './localDatabase.ts';
@@ -147,6 +147,22 @@ export function mapModelscopeTrip(raw: Record<string, unknown>, points: Record<s
     .filter(s => s.value != null) as { at: number; value: number | null }[];
   const interiorTempSamples = points.map(p => ({ at: num(p.ts_ms ?? p.at) ?? 0, value: num(p.interior_temp_c) }))
     .filter(s => s.value != null) as MetricSample[];
+  const telemetry = points.map(p => {
+    const at = num(p.ts_ms ?? p.at) ?? 0;
+    const voltage = num(p.voltage_v);
+    const current = num(p.current_a);
+    return {
+      at,
+      value: num(p.speed_kmh ?? p.speed),
+      soc: num(p.soc),
+      position: msPoint(p),
+      voltage,
+      current,
+      power: voltage != null && current != null ? voltage * current / 1000 : null,
+      batteryTemp: num(p.battery_temp_c),
+      interiorTemp: num(p.interior_temp_c),
+    } as TrackSample;
+  }).filter(s => s.position || s.value != null || s.power != null || s.batteryTemp != null);
   return {
     id: MS_TRIP_PREFIX + id,
     source: 'live',
@@ -171,6 +187,7 @@ export function mapModelscopeTrip(raw: Record<string, unknown>, points: Record<s
     // ⚠️ 服务端已存但此前 App 未映射的字段
     maxSpeedKmh: num(raw.max_speed_kmh),
     interiorTempSamples,
+    telemetry,
   } as Trip;
 }
 

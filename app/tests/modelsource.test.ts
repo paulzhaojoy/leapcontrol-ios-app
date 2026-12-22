@@ -12,9 +12,9 @@ test('魔搭行程映射：时间/里程/SOC/能耗/轨迹点正确转成零控�
     driver_ec_kwh: 1.6, ac_ec_kwh: 0.4, other_ec_kwh: 0,
   };
   const points = [
-    { ts_ms: 1_700_000_000_000, lat: 31.2, lon: 121.4, speed_kmh: 0, soc: 80, coord_system: 'GCJ02' },
-    { ts_ms: 1_700_000_300_000, lat: 31.25, lon: 121.45, speed_kmh: 60, soc: 75, coord_system: 'GCJ02' },
-    { ts_ms: 1_700_000_600_000, lat: 31.3, lon: 121.5, speed_kmh: 0, soc: 70, coord_system: 'GCJ02' },
+    { ts_ms: 1_700_000_000_000, lat: 31.2, lon: 121.4, speed_kmh: 0, soc: 80, coord_system: 'GCJ02', voltage_v: 400, current_a: 0, battery_temp_c: 12, interior_temp_c: 20 },
+    { ts_ms: 1_700_000_300_000, lat: 31.25, lon: 121.45, speed_kmh: 60, soc: 75, coord_system: 'GCJ02', voltage_v: 380, current_a: 50, battery_temp_c: 14, interior_temp_c: 22 },
+    { ts_ms: 1_700_000_600_000, lat: 31.3, lon: 121.5, speed_kmh: 0, soc: 70, coord_system: 'GCJ02', voltage_v: 370, current_a: -20, battery_temp_c: 15, interior_temp_c: 23 },
   ];
   const trip = mapModelscopeTrip(raw, points)!;
   assert.ok(trip);
@@ -30,6 +30,12 @@ test('魔搭行程映射：时间/里程/SOC/能耗/轨迹点正确转成零控�
   assert.equal(trip.route[0].coordinate, 'gcj02');
   assert.equal(trip.speeds.length, 3);
   assert.equal(trip.socSamples.length, 3);
+  assert.equal(trip.telemetry?.length, 3);
+  assert.equal(trip.telemetry?.[1].voltage, 380);
+  assert.equal(trip.telemetry?.[1].current, 50);
+  assert.equal(trip.telemetry?.[1].power, 19);
+  assert.equal(trip.telemetry?.[1].batteryTemp, 14);
+  assert.equal(trip.telemetry?.[2].power, -7.4);
   assert.equal(trip.complete, true);
 });
 

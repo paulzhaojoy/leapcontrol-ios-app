@@ -1,6 +1,7 @@
 import { MotionValue } from './MotionValue';
 import { useId, useState } from 'react';
 import type { Trip, Charge } from '../../data/ha/measurements';
+import type { ParkedDrain } from '../../data/modelsource';
 import { periodTitles, type RecordPeriod } from '../../data/recordPeriod';
 import { chargeCostTotals } from '../../data/tariff';
 import { value } from '../../ui/components';
@@ -21,13 +22,13 @@ function sum(values: (number | null)[]) {
 
 type Reading = readonly [label: string, number: string, unit?: string, partial?: boolean];
 
-function Summary({ title, metrics, more, charging = false }: { title: string; metrics: Reading[]; more: Reading[]; charging?: boolean }) {
+function Summary({ title, metrics, more, charging = false, parked = false }: { title: string; metrics: Reading[]; more: Reading[]; charging?: boolean; parked?: boolean }) {
   const saved = useSavedPageView();
   const [expanded, setExpanded] = useState(!!saved?.folds['record-summary']);
   const details = useId();
   return <section className="period-summary" aria-label={title + '统计'}>
     <button type="button" className="record-summary-top" data-page-fold="record-summary" aria-expanded={expanded} aria-controls={details}
-      data-charging={charging || undefined}
+      data-charging={charging || undefined} data-parked={parked || undefined}
       onClick={() => setExpanded(!expanded)}>
       {metrics.map(([label, amount, unit, partial], i) => <span key={i}>
         <span className="record-summary-label">{label}{partial && ' · 已知'}</span>
@@ -82,6 +83,20 @@ function chargeSummary(selected: Charge[], period: RecordPeriod, { tariff, charg
     ['累计用时', value(minutes.total), '分钟', minutes.partial],
     [feeTitle, value(costs.total, 2), '元', !!costs.count && costs.count < selected.length],
   ]} more={[['平均单次', value(energy.mean, 1), 'kWh'], ...expenseReadings(costs).slice(1)]} />;
+}
+
+/** 驻车汇总行：与行程/充电共用同一条统计栏，口径与驻车明细一致。 */
+export function ParkedSummary({ rows, period }: { rows: ParkedDrain[]; period: RecordPeriod }) {
+  const prefix = periodTitles[period];
+  const energy = sum(rows.map(row => row.energyKwh));
+  const rates = rows.map(row => row.durationHours > 0 ? row.socDropPct / row.durationHours * 24 : null)
+    .filter((v): v is number => v != null);
+  const avgRate = rates.length ? rates.reduce((a, b) => a + b, 0) / rates.length : null;
+  return <Summary parked title={prefix + '驻车'} metrics={[
+    ['归档次数', String(rows.length), '次'],
+    ['累计待机耗电', value(energy.total, 1), 'kWh', energy.partial],
+    ['日均掉电率', value(avgRate, 1), '%/天'],
+  ]} more={[]} />;
 }
 
 export function DayTotals({ rows }: { rows: (Trip | Charge)[] }) {

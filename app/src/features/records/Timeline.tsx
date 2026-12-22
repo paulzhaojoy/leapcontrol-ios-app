@@ -32,6 +32,14 @@ export function tripTimeline(trip: Trip | undefined, readings?: TrackSample[]) {
     byTime.set(sample.at, { ...sample, value: sample.value ?? local?.value ?? null,
       position: sample.position ?? local?.position, soc: sample.soc ?? local?.soc });
   });
+  // 魔搭行程的完整遥测直接随 trip 下发，无需额外网络请求。
+  trip.telemetry?.forEach(sample => {
+    const local = byTime.get(sample.at);
+    byTime.set(sample.at, { ...local, ...sample,
+      value: sample.value ?? local?.value ?? null,
+      soc: sample.soc ?? local?.soc,
+      position: sample.position ?? local?.position });
+  });
   let previous: TrackSample['position'];
   let distanceKm = 0;
   return [...byTime.values()].sort((a, b) => a.at - b.at).map(sample => {

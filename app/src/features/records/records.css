@@ -184,25 +184,14 @@ html[data-theme=dark] .charge-thumbnail [data-series=thermometer] { color: #ffac
 .records-actions .parked-entry:active { background: var(--card-2); }
 
 .parked-page { padding-inline: var(--page-side); }
-.parked-summary {
-  margin-top: 10px; padding: 16px; border-radius: var(--r);
-  background: linear-gradient(135deg, rgba(34,131,96,.10), rgba(34,131,96,.02)), var(--card);
-  box-shadow: var(--shadow-card);
+/* 驻车汇总行：与行程/充电统计栏同构，数值配色沿用驻车明细卡 */
+.record-summary-top[data-parked] > :nth-child(2) .record-reading { color: var(--success); }
+.record-summary-top[data-parked] > :nth-child(3) .record-reading { color: var(--warning); }
+.record-summary-top[data-parked] > span { gap: 3px; }
+.record-summary-top[data-parked] > :first-child .record-reading { font: 550 26px/32px var(--numeric); letter-spacing: -.03em; }
+@media (max-width: 380px) {
+  .record-summary-top[data-parked] > :first-child .record-reading { font-size: 23px; }
 }
-.parked-summary-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
-.parked-summary-head > b { font-size: 15px; font-weight: 650; }
-.parked-sync { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text2); }
-.parked-sync i { width: 7px; height: 7px; border-radius: 50%; background: var(--text2); opacity: .6; }
-.parked-sync.synced { color: var(--success); }
-.parked-sync.synced i { background: var(--success); opacity: 1; }
-.parked-summary-metrics { display: flex; justify-content: space-between; gap: 8px; margin: 0; }
-.parked-summary-metrics > div { flex: 1; min-width: 0; }
-.parked-summary-metrics dt { font-size: 12px; color: var(--text2); margin-bottom: 5px; }
-.parked-summary-metrics dd { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
-.parked-summary-metrics dd small { font-size: 11px; font-weight: 500; color: var(--text2); letter-spacing: normal; }
-.parked-summary-metrics > div:nth-child(2) dd { color: var(--success); }
-.parked-summary-metrics > div:nth-child(3) dd { color: var(--warning); }
-.parked-summary-note { margin: 12px 0 0; }
 
 .parked-list-title { font-size: 14px; font-weight: 650; margin: 18px 2px 10px; }
 .parked-card {

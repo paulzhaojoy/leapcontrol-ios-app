@@ -31,12 +31,13 @@ import { mapPoint } from '../vehicle/Location';
 import { useAmapAddress, useCachedAddressLookup } from '../vehicle/amapServices';
 import { Timeline, chargeTimeline, tripTimeline } from './Timeline';
 import { TripPlayback, useTripPlayback } from './TripPlayback';
+import { PlaybackTelemetry } from './PlaybackTelemetry';
 import { DetailMetrics, MoreTripMetrics, ExpandableMetrics, RecordFaces, useRecordFace } from './DetailMetrics';
 import { useRecordTemperatures } from './useRecordTemperature';
 import { VirtualRecordRows } from './VirtualRecordRows';
 import { RecordRow, recordViews, type RecordView, demoPlace } from './RecordRow';
 import { ExportRecords } from './ExportRecords';
-import { ParkedDrainsContent, visibleParkedDrains } from './ParkedDrains';
+import { ParkedDrainsContent } from './ParkedDrains';
 
 const types = { ac: '交流 · 慢充', dc: '直流 · 快充', mixed: '多种类型', unknown: '类型未知' };
 const socText = (soc: number | null | undefined) => soc == null ? '—' : value(soc, 1) + '%';
@@ -192,9 +193,6 @@ export function RecordsPage({ tab, active, view, changeView, readings }: {
   ] : [];
   const showChargeInRecorder = !!phoneCharge && m.manualTrip.state?.ownsSampling;
   const period = m.recordPeriod, from = periodStart(period);
-  // 切换标签顶部直接显示当前时间范围内的驻车条数，和下方列表/汇总口径一致。
-  const parkedCount = useMemo(() => visibleParkedDrains(m.modelscope.parkedDrains, period).length,
-    [m.modelscope.parkedDrains, period]);
   const recent = period === 'recent';
   const tomorrow = new Date().setHours(24, 0, 0, 0);
   const trips = useMemo(() => sourceRecords.trips.filter(row => row.startedAt >= from && row.startedAt < tomorrow), [sourceRecords.trips, from, tomorrow]);
@@ -258,7 +256,7 @@ export function RecordsPage({ tab, active, view, changeView, readings }: {
     finally { setRefreshing(false); }
   }
   return <><AppBar title={permitted ?
-    <SlidingSelector label="记录类型" options={['行程', '充电', `驻车 (${parkedCount})`]} selected={tab} change={selectTab} /> : '记录'}
+    <SlidingSelector label="记录类型" options={['行程', '充电', '驻车']} selected={tab} change={selectTab} /> : '记录'}
     className="records-appbar"
     action={<div className="records-actions" role="group" aria-label="记录视图与设置">
       {permitted && <>
@@ -596,6 +594,7 @@ function TripDetailContent({ trip, loading = false, restoringSession = false, ac
         </div>)}
       {playbackReady && <TripPlayback samples={samples} ctrl={playback} follow={playbackFollow} onFollow={setPlaybackFollow}
         onFit={() => { playback.seek(null); selectSample(null); setFitSignal(n => n + 1); }} />}
+      {playbackReady && <PlaybackTelemetry samples={samples} at={playback.at ?? samples[0].at} />}
       {!displayMap && <Hint icon="shield">车辆定位未授权。</Hint>}
       {routeDetails}
       <RecordFaces face={face} title="行程数据" chart={trip && showSamples && <Timeline title="行程采样" unit="km/h" temperatures={temperatures}

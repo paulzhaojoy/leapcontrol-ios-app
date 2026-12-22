@@ -6,7 +6,11 @@ import { estimateSocEnergy, socPercent } from '../vehicleEnergy.ts';
 
 export type Point = { at: number; lat: number; lon: number; coordinate: 'gcj02' | 'wgs84' | 'unknown'; gapBefore?: boolean };
 export type MetricSample = { at: number; value: number | null; soc?: number | null };
-export type TrackSample = MetricSample & { position?: Point; distanceKm?: number };
+export type TrackSample = MetricSample & {
+  position?: Point; distanceKm?: number;
+  voltage?: number | null; current?: number | null; power?: number | null;
+  batteryTemp?: number | null; interiorTemp?: number | null;
+};
 export type Reading = Partial<Record<Field, number | string | null>> & { position?: Point | null; rangeBasis?: string };
 export type Frame = { at: number; data: Reading; changed: Field[]; tripBoundary?: 'interrupted' | 'ended' | 'parked' | 'manual'; tripStartedAt?: number; chargeBoundary?: true; chargeOnly?: true; pollIntervalMs?: number };
 export type Trip = TripSummary & { route: Point[]; speeds: { at: number; value: number }[]; gap: boolean; group?: 'archive';
@@ -18,7 +22,9 @@ export type Trip = TripSummary & { route: Point[]; speeds: { at: number; value: 
   /** 魔搭云端存储的最高速度（km/h），比轨迹采样更准。 */
   maxSpeedKmh?: number | null;
   /** 魔搭轨迹点车内温度采样（°C），用于行程详情温度展示。 */
-  interiorTempSamples?: MetricSample[] };
+  interiorTempSamples?: MetricSample[];
+  /** 魔搭轨迹点完整遥测（电压/电流/功率/电池温度），用于回放曲线与状态板。 */
+  telemetry?: TrackSample[] };
 export type Charge = ChargeSession & { position?: Point; powers: { at: number; value: number }[]; powerTimeline?: MetricSample[]; socSamples?: MetricSample[]; batteryTemperatures?: MetricSample[]; group?: 'archive'; active?: boolean;
   energyBasis?: 'official' | 'soc'; sampledId?: string; minRecordedBatteryTempC?: number;
   /** 魔搭充电总里程锚点（km）：本次充电前表显总里程。 */
