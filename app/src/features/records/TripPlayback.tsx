@@ -64,8 +64,8 @@ export function useTripPlayback(samples: TrackSample[]) {
 
 export type TripPlaybackControl = ReturnType<typeof useTripPlayback>;
 
-export function TripPlayback({ samples, ctrl, follow, onFollow, onFit }: {
-  samples: TrackSample[]; ctrl: TripPlaybackControl; follow: boolean; onFollow: (next: boolean) => void; onFit: () => void;
+export function TripPlayback({ samples, ctrl }: {
+  samples: TrackSample[]; ctrl: TripPlaybackControl;
 }) {
   const { playing, at, rate, start, end, total, setRate, toggle, seek } = ctrl;
   const readouts = useMemo(() => {
@@ -107,15 +107,6 @@ export function TripPlayback({ samples, ctrl, follow, onFollow, onFit }: {
       <div className="trip-playback-rates" role="group" aria-label="回放倍速">
         {RATES.map(item => <button type="button" key={item} data-on={rate === item}
           aria-pressed={rate === item} onClick={() => setRate(item)}>×{item}</button>)}
-      </div>
-      <div className="trip-playback-tools">
-        <button type="button" className={'trip-playback-follow' + (follow ? ' on' : '')} onClick={() => onFollow(!follow)}
-          aria-pressed={follow} aria-label="回放时跟随车辆" title="回放时跟随车辆">
-          <Icon name="car" size={16} />
-        </button>
-        <button type="button" className="trip-playback-fit" onClick={onFit} aria-label="全览轨迹" title="全览轨迹">
-          <Icon name="locate" size={16} />
-        </button>
       </div>
     </div>
   </div>;

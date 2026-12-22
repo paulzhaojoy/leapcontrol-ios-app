@@ -515,7 +515,7 @@ export function TripDetail({ restoringSession = false }: { restoringSession?: bo
     <div className="page no-nav record-detail" onTouchStart={event => {
       const t = event.touches[0];
       swipe.current = open && event.touches.length === 1 &&
-        !(event.target as Element).closest('button, a, input, dialog, .amap-view, .sample-timeline, [data-no-tab-swipe]')
+        !(event.target as Element).closest('button, a, input, dialog, .amap-view, .sample-timeline, .trip-playback, .trip-telemetry, [data-no-tab-swipe]')
         ? { x: t.clientX, y: t.clientY } : undefined;
     }} onTouchCancel={() => { swipe.current = undefined; }} onTouchEnd={event => {
       const from = swipe.current, t = event.changedTouches[0];
@@ -531,8 +531,6 @@ function TripDetailContent({ trip, loading = false, restoringSession = false, ac
 }) {
   const m = useModelContext();
   const [selectedAt, selectSample] = useState<number | null>(null);
-  const [fitSignal, setFitSignal] = useState(0);
-  const [playbackFollow, setPlaybackFollow] = useState(true);
   const face = useRecordFace();
   const showRoute = m.canSee('location');
   const haId = trip?.id.startsWith('ha-trip-') ? trip.id.slice(8) : '';
@@ -573,8 +571,8 @@ function TripDetailContent({ trip, loading = false, restoringSession = false, ac
       </div>}
       {trip?.reconstructed && <Hint>{trip.mileageRemainder ? '本段为 App 后台记录中尚未被 HA 行程覆盖的里程。' : '本段里程来自两次总里程表读数之差。'}起止时间为观测范围，实际驾驶时间未知。</Hint>}
       {displayMap && (first ? <AmapView lat={active && last ? last.lat : first.lat} lon={active && last ? last.lon : first.lon} height={recordMapHeight} route={route} live={active} illustrated={m.simulated}
-        animateRoute={animateRoute && !active} selectedAt={playbackReady ? null : selectedAt} fitSignal={fitSignal}
-        playbackAt={playbackReady ? playback.at : undefined} playbackFollow={playback.playing && playbackFollow}
+        animateRoute={animateRoute && !active} selectedAt={playbackReady ? null : selectedAt}
+        playbackAt={playbackReady ? playback.at : undefined}
         onRouteSelect={at => {
           // 回放态下拖轨迹直接驱动播放时间，读数与曲线随之同步。
           if (playbackReady) { playback.seek(at); return; }
@@ -583,8 +581,7 @@ function TripDetailContent({ trip, loading = false, restoringSession = false, ac
         <div className="amap-view trip-map-placeholder" style={{ height: recordMapHeight }} role="status"><Icon name="map" size={22} />
           {loading ? '正在读取行程…' : routePending ? '正在读取 HA 轨迹…' : '暂无可用轨迹'}
         </div>)}
-      {playbackReady && <TripPlayback samples={samples} ctrl={playback} follow={playbackFollow} onFollow={setPlaybackFollow}
-        onFit={() => { playback.seek(null); selectSample(null); setFitSignal(n => n + 1); }} />}
+      {playbackReady && <TripPlayback samples={samples} ctrl={playback} />}
       {playbackReady && <PlaybackTelemetry samples={samples} at={playback.at ?? samples[0].at} onSeek={playback.seek} />}
       {!displayMap && <Hint icon="shield">车辆定位未授权。</Hint>}
       {routeDetails}

@@ -505,13 +505,10 @@ html[data-theme='dark'] :is(.record-detail-content .amap-view, .trip-thumbnail) 
 .trip-playback-read span { min-width: 0; display: flex; flex-direction: column; align-items: center; line-height: 1.15; }
 .trip-playback-read b { color: var(--accent); font-size: 14px; font-variant-numeric: tabular-nums; }
 .trip-playback-read small { color: var(--text2); font-size: 9px; white-space: nowrap; }
-.trip-playback-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.trip-playback-tools { display: flex; gap: 6px; }
+.trip-playback-actions { display: flex; align-items: center; justify-content: flex-start; gap: 8px; }
 .trip-playback-rates { display: flex; gap: 4px; }
 .trip-playback-rates button { min-width: 32px; height: 28px; padding: 0 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--card-2); color: var(--text2); font-size: 11px; cursor: pointer; }
 .trip-playback-rates button[data-on=true] { background: var(--success); border-color: var(--success); color: #fff; }
-.trip-playback-follow, .trip-playback-fit { width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--card-2); color: var(--text2); cursor: pointer; }
-.trip-playback-follow.on { color: var(--success); border-color: var(--success); }
 @media (max-width: 380px) {
   .trip-playback-read b { font-size: 12px; }
   .trip-playback-read small { font-size: 8px; }
@@ -532,13 +529,6 @@ html[data-theme='dark'] :is(.record-detail-content .amap-view, .trip-thumbnail) 
 .trip-chart-svg { width: 100%; height: 41px; overflow: visible; touch-action: none; cursor: crosshair; }
 .trip-chart-baseline { stroke: var(--line); stroke-width: 1; }
 .trip-chart-cursor { stroke: var(--text2); stroke-width: 1; stroke-dasharray: 2 2; opacity: .7; }
-.trip-telemetry-board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 6px; margin: 2px 0 0; padding-top: 10px; border-top: 1px solid var(--line); }
-.trip-telemetry-board dt { color: var(--text2); font-size: 10px; }
-.trip-telemetry-board dd { margin: 3px 0 0; font-size: 14px; font-weight: 600; }
-.trip-telemetry-board dd small { margin-left: 2px; color: var(--text2); font-size: 9px; font-weight: 400; }
-@media (max-width: 380px) {
-  .trip-telemetry-board { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
 .appearance-tools { display: flex; gap: 9px; }
 .appearance-route { height: 100%; }
 .stage3d.appearance-layout { display: grid; height: 100%; min-height: 0; grid-template-rows: clamp(190px, 45dvh, 400px) minmax(0, 1fr); }
