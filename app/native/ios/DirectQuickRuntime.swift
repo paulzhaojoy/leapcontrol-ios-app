@@ -81,6 +81,17 @@ enum DirectQuickVault {
         guard SecItemCopyMatching(q as CFDictionary, &value) == errSecSuccess, let data = value as? Data else { return nil }
         return String(data: data, encoding: .utf8)
     }
+    // Same migrated lookup as LeapVaultPlugin.read, so the check-in page always
+    // uses the active session even right after an App Group migration.
+    static func appRead(_ key: String) -> String? {
+        guard supported(key) else { return nil }
+        var q = appQuery(key)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var value: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &value) == errSecSuccess, let data = value as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
 }
 
 final class QuickTransport: NSObject, URLSessionTaskDelegate {

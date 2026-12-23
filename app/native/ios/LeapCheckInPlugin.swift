@@ -26,7 +26,7 @@ final class LeapCheckInPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func checkInOpen(_ call: CAPPluginCall) {
         Task { @MainActor in
             close()
-            guard let run = call.getString("run"), let stored = DirectQuickVault.read("leapmotor-session"),
+            guard let run = call.getString("run"), let stored = DirectQuickVault.appRead("leapmotor-session"),
                   let session = try? JSONSerialization.jsonObject(with: Data(stored.utf8)) as? [String: Any],
                   let account = session["account"] as? [String: Any], let user = account["userId"] as? String,
                   user == call.getString("account"), let token = account["token"] as? String,

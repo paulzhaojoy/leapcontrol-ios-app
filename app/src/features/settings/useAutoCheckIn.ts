@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { focusManager } from '@tanstack/react-query';
-import { updateDataset } from '../../data/localDatabase';
+import { deleteDataset, updateDataset } from '../../data/localDatabase';
 import { useSetting } from '../../data/preferences';
 import { cloudDay, dayStart } from '../../data/cloud/records';
 import { checkInSigned, performCheckIn, type CheckInResult, type PageStep } from '../../data/cloud/checkIn';
@@ -44,7 +44,7 @@ export function useAutoCheckIn(scope: string, account: string, eligible: boolean
   useEffect(() => {
     if (!enabled || !eligible || !scope) return;
     let live = true, busy = false, wakeAgain = false;
-    let currentRun = '';
+    let currentRun = '', lastConfirmedDone = 0;
     const key = 'daily-checkin:' + scope;
     const paused = () => !live || document.hidden || !focusManager.isFocused();
     let midnight: ReturnType<typeof setTimeout>, leaseTimer: ReturnType<typeof setTimeout>;
@@ -67,12 +67,22 @@ export function useAutoCheckIn(scope: string, account: string, eligible: boolean
         const entry = await updateDataset<Entry>(key, previous => {
           if (previous?.day === day && (previous.state === 'done' ||
               now - previous.at < (previous.state === 'checking' ? 90_000 : 15 * 60_000))) return previous;
-          return { day, at: now, state: 'checking', owner, submitted: previous?.day === day && (previous.submitted || previous.state === 'manual') };
+          return { day, at: now, state: 'checking', owner, submitted: false };
         });
         claimed = entry.owner === owner;
         submitted = !!entry.submitted;
         show(entry);
         if (!claimed) {
+          // 本地缓存显示已签到时，回到前台向官方网关复核；官方未签到则清除缓存并重新办理。
+          if (entry.state === 'done' && scope !== 'demo' && now - lastConfirmedDone > 60_000) {
+            lastConfirmedDone = now;
+            try {
+              if (await signed(account, active)) return;
+              await deleteDataset(key);
+              wake();
+              return;
+            } catch { /* 查询失败保留缓存，等下次前台恢复再复核 */ }
+          }
           if (entry.state === 'checking' && live) {
             clearTimeout(leaseTimer);
             leaseTimer = setTimeout(wake, Math.max(100, entry.at + 90_100 - Date.now()));
@@ -81,8 +91,9 @@ export function useAutoCheckIn(scope: string, account: string, eligible: boolean
         }
         if (!active()) throw new Error('cancelled');
         let result: CheckInResult;
+        // 不以本地 submitted 标记跳过签到页：始终以官方账号网关的当日状态为准，
+        // 避免“上次点了但未到账”时一直显示已签到。
         if (scope === 'demo') result = 'done';
-        else if (submitted) result = await signed(account, active) ? 'done' : 'manual';
         else result = await performCheckIn({
           signed: () => signed(account, active), active,
           open: () => page.checkInOpen({ run: owner, account }),
