@@ -26,21 +26,24 @@ function Summary({ title, metrics, more, charging = false, parked = false }: { t
   const saved = useSavedPageView();
   const [expanded, setExpanded] = useState(!!saved?.folds['record-summary']);
   const details = useId();
+  // 驻车没有额外展开指标，纯展示三列汇总，点击无效。
+  const content = metrics.map(([label, amount, unit, partial], i) => <span key={i}>
+    <span className="record-summary-label">{label}{partial && ' · 已知'}</span>
+    <span className="record-reading num" data-length={amount.length > 6 ? 'long' : amount.length > 4 ? 'mid' : 'short'}>
+      <b><MotionValue text={amount} index={i} /></b>{unit && <small>{' ' + unit}</small>}
+    </span>
+  </span>);
   return <section className="period-summary" aria-label={title + '统计'}>
-    <button type="button" className="record-summary-top" data-page-fold="record-summary" aria-expanded={expanded} aria-controls={details}
-      data-charging={charging || undefined} data-parked={parked || undefined}
-      onClick={() => setExpanded(!expanded)}>
-      {metrics.map(([label, amount, unit, partial], i) => <span key={i}>
-        <span className="record-summary-label">{label}{partial && ' · 已知'}</span>
-        <span className="record-reading num" data-length={amount.length > 6 ? 'long' : amount.length > 4 ? 'mid' : 'short'}>
-          <b><MotionValue text={amount} index={i} /></b>{unit && <small>{' ' + unit}</small>}
-        </span>
-      </span>)}
-    </button>
-    <dl className="record-summary-metrics" id={details} hidden={!expanded}>
-      {more.map(([label, amount, unit], i) => <div key={i}><dt>{label}</dt>
-        <dd className="num"><MotionValue text={amount} index={metrics.length + i} />{unit && <small>{' ' + unit}</small>}</dd></div>)}
-    </dl>
+    {parked ? <div className="record-summary-top" data-parked>{content}</div> : <>
+      <button type="button" className="record-summary-top" data-page-fold="record-summary" aria-expanded={expanded} aria-controls={details}
+        data-charging={charging || undefined} onClick={() => setExpanded(!expanded)}>
+        {content}
+      </button>
+      <dl className="record-summary-metrics" id={details} hidden={!expanded}>
+        {more.map(([label, amount, unit], i) => <div key={i}><dt>{label}</dt>
+          <dd className="num"><MotionValue text={amount} index={metrics.length + i} />{unit && <small>{' ' + unit}</small>}</dd></div>)}
+      </dl>
+    </>}
   </section>;
 }
 

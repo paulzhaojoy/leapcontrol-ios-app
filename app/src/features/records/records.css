@@ -136,7 +136,7 @@
 .trip-card .record-caption { font-size: 12px; line-height: 16px; }
 @media (max-width: 359px) {
   .record-summary-top > span { gap: 3px; }
-  .record-summary-top:not([data-charging]) > span:first-child { width: 100%; display: flex; align-items: baseline; gap: 8px; }
+  .record-summary-top:not([data-charging],[data-parked]) > span:first-child { width: 100%; display: flex; align-items: baseline; gap: 8px; }
   .record-summary-top > :first-child .record-reading { font-size: 28px; line-height: 32px; }
   .record-fold-toggle, .record-fold-toggle time { gap: 5px; }
   .trip-day-totals { font-size: 11px; }
@@ -184,13 +184,19 @@ html[data-theme=dark] .charge-thumbnail [data-series=thermometer] { color: #ffac
 .records-actions .parked-entry:active { background: var(--card-2); }
 
 .parked-page { padding-inline: var(--page-side); }
-/* 驻车汇总行：与行程/充电统计栏同构，数值配色沿用驻车明细卡 */
+/* 驻车汇总行：三列等宽居中，数字统一字号同一水平线，纯展示不可点击展开 */
+.record-summary-top[data-parked] {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center;
+  gap: 0; text-align: center;
+}
+.record-summary-top[data-parked] > span {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+}
+.record-summary-top[data-parked] > span .record-reading { font: 550 24px/30px var(--numeric); letter-spacing: -.03em; }
 .record-summary-top[data-parked] > :nth-child(2) .record-reading { color: var(--success); }
 .record-summary-top[data-parked] > :nth-child(3) .record-reading { color: var(--warning); }
-.record-summary-top[data-parked] > span { gap: 3px; }
-.record-summary-top[data-parked] > :first-child .record-reading { font: 550 26px/32px var(--numeric); letter-spacing: -.03em; }
 @media (max-width: 380px) {
-  .record-summary-top[data-parked] > :first-child .record-reading { font-size: 23px; }
+  .record-summary-top[data-parked] > span .record-reading { font-size: 21px; }
 }
 
 .parked-list-title { font-size: 14px; font-weight: 650; margin: 18px 2px 10px; }

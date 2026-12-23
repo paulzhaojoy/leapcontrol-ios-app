@@ -277,7 +277,7 @@ export function RecordsPage({ tab, active, view, changeView, readings }: {
         label={deleting ? '正在删除…' : '确认删除'} disabled={deleting} danger />
     </Sheet>}
     <div className="page records-page" data-platform={Capacitor.getPlatform()}>
-    {!permitted ? <MileageNotice /> : tab === 2 ? <div className="parked-page"><ParkedDrainsContent /></div> : <>
+    {!permitted ? <MileageNotice /> : tab === 2 ? <ParkedDrainsContent /> : <>
       {m.source === 'ha' && m.ha.error && <Hint kind="warn">{m.ha.error} <Link to="/ha" className="link">查看连接</Link></Hint>}
       {m.source === 'ha' && !m.ha.vin && <Hint>{m.ha.identifying ? '正在识别 HA 车辆…' : '需要连接 HA 并识别到车辆。'} <Link className="link" to="/ha">设置 HA</Link></Hint>}
       {cloudRecords && m.background.supported && !m.background.active && !m.background.busy &&
