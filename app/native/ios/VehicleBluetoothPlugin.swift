@@ -703,10 +703,12 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
                                         signal: rssi.intValue == 127 ? -128 : rssi.intValue, minor: minor)
     }
 
+    /// 兼容 CoreBluetooth 广播里的短服务 UUID（0109）与完整 128 位形式（00000109-0000-1000-8000-00805F9B34FB）。
     private static func protocolMinor(_ uuid: CBUUID) -> Int? {
         let value = uuid.uuidString.uppercased()
-        guard value.range(of: #"^000001[0-9A-F]{2}-0000-1000-8000-00805F9B34FB$"#, options: .regularExpression) != nil else { return nil }
-        return Int(value.dropFirst(6).prefix(2), radix: 16)
+        guard value.range(of: #"^(?:01[0-9A-F]{2}|000001[0-9A-F]{2}(?:-0000-1000-8000-00805F9B34FB)?)$"#,
+                          options: .regularExpression) != nil else { return nil }
+        return Int(value.prefix(8).suffix(2), radix: 16)
     }
 
     private func showCandidates() {

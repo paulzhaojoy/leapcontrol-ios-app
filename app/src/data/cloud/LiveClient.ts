@@ -20,6 +20,7 @@ import { readDataset, updateDataset } from '../localDatabase';
 import { cloudDay, dayStart, energyParts, officialCharge, vehicleTimestamp } from './records';
 import { CloudRateLimited, vehicleRateLimited } from './polling';
 import { ACCOUNT_BASE, APP_SUBVERSION, APP_VERSION, GLOBAL_HOST, GLOBAL_BASE, CAR_BASE, b64urlToBytes, deriveHkdfKeyHex, hmacSha256Hex, randomDeviceId, rsaEncryptPhone, sha256Hex, sortAndConcat } from './liveCrypto';
+import { deriveWindowOpen } from './windowSignals';
 import { requestBinary, requestJson, vehicleServiceOrigin } from './liveHttp';
 import { canAdjustTemperature, chargePlanState, chargeRepeatDays, encodeRemote, encryptOperationPin, needsParkingSentry, OperationPinRejected, RemoteCommandError } from './remote';
 import type { ChargePlanPatch, RemoteCommand } from './remote';
@@ -515,7 +516,8 @@ export function mapState(vehicleId: string, vin: string, payload: Record<string,
     sentry: binarySignal(raw['3636']),
     locked: binarySignal(raw['1298']),
     trunkOpen: trunk == null ? null : trunk === 1,
-    windowOpen: windows.includes(true) ? true : windows.every(open => open === false) ? false : null,
+    // 不再要求 4 个信号齐全，避免单车缺报某一路车窗信号时首页车窗按钮永久置灰。
+    windowOpen: deriveWindowOpen(windows),
     windowPercent,
     sunshadeOpen: sunshade === null || sunshade < 0 || sunshade > 100 ? null : sunshade > 0,
     sunshadePercent: sunshade,

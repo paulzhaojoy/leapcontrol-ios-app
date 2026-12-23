@@ -122,7 +122,9 @@ function useControlsModel() {
     reportedWindow ? preciseWindow && preciseWindow !== 'closed' ? preciseWindow : 'open' : 'closed';
   const window = windows[windowPosition];
   const windowOpen = windowPosition !== 'closed' && windowPosition !== 'unknown';
-  const canToggleWindow = windowPosition !== 'unknown' && model.scenario !== 'stale' && !cmd.reason('window');
+  // 车况改为手动刷新并缓存上次状态后，超过 30 分钟会进入 stale；
+  // 车窗不再因 stale 永久置灰（发车/安全停车由云端与车辆二次校验），仅受命令授权/行驶态限制。
+  const canToggleWindow = !cmd.reason('window');
   const canChooseWindowMode = canToggleWindow && supportsWindowModes(model.vehicle);
   // The live client does not support fully opening the windows.
   const windowOptions = windowChoices.filter(key => key !== 'full' || model.simulated)
@@ -286,7 +288,7 @@ function useControlsModel() {
   function find() { cmd.ask({ kind: 'find', title: '鸣笛寻车', icon: 'carHorn', description: '车辆将闪灯并鸣笛。', remote: { kind: 'find' } }); }
   const chargeLabel = model.simulated ? demoPlugLabels[model.debug.charging] : chargeLabels[model.current.charging];
   return { ...cmd, availablePresets, demoControlsReady, settings, chargeLabel, sentry, sentryActive, keepSentry, toggleSentry, cancelKeepSentry: () => liveSentry.save(false), applyPreparation, setDoorLock, setClimatePower, climate, targetTemp, heating, hasComfort, cabinWritable, cabinCommand, sheet, setSheet, locked, lockTitle, climateOn, climateTitle, trunk, trunkTitle,
-    window, windowOpen, canToggleWindow, shadeOpen, lock, toggleTrunk, setWindow, canChooseWindowMode, windowOptions, shade, toggleClimate, adjustTemperature, powerCommand, climateCommand, presetCommand, preset, seatLevel, charging, find };
+    window, windowPosition, windowOpen, canToggleWindow, shadeOpen, lock, toggleTrunk, setWindow, canChooseWindowMode, windowOptions, shade, toggleClimate, adjustTemperature, powerCommand, climateCommand, presetCommand, preset, seatLevel, charging, find };
 }
 const Controls = createContext<ReturnType<typeof useControlsModel> | null>(null);
 export const useVehicleControls = () => useContext(Controls)!;
@@ -523,7 +525,8 @@ export function VehicleShortcuts({ compact = false, visible = true }: { compact?
         status={c.trunk === null ? '后备箱状态未知' : c.trunk ? '后备箱未关' : '后备箱已关'} active={c.trunk === true} onClick={c.toggleTrunk} disabled={!!c.reason('trunk')} />}
       {cabin.action(230) && <QuickButton icon={c.window.icon} label="车窗" title="车窗" status={c.window.status} active={c.windowOpen}
         detail={compact ? c.window.status === '全关' ? '已关闭' : c.window.status.replace('车窗', '') : undefined}
-        expanded={c.canChooseWindowMode ? !!anchor : undefined} onClick={button => c.canChooseWindowMode ? setAnchor(button) : c.setWindow(c.windowOpen ? 'closed' : 'vent')}
+        expanded={c.canChooseWindowMode ? !!anchor : undefined} onClick={button => c.canChooseWindowMode ? setAnchor(button) :
+          c.setWindow(c.windowOpen || c.windowPosition === 'unknown' ? 'closed' : 'vent')}
         disabled={!c.canToggleWindow} />}
       {cabin.action(240) && <QuickButton icon={c.shadeOpen ? 'roofShadeOpen' : 'roofShade'} label="遮阳帘" title="遮阳帘"
         detail={compact ? state(c.shadeOpen) : undefined}
