@@ -1219,6 +1219,10 @@ export class LiveVehicleClient implements VehicleClient {
     if (command.kind === 'prepare' && !allowsPreparationContent(cabinVehicle, command.content, false, !vehicle.shared || !!vehicle.grants?.location, before)) {
       throw new RemoteCommandError('当前车辆或账号不支持预设中的操作。');
     }
+    // 标准远控对齐源项目：走车辆所属区域网关的 app-control-service，老链路短 MD5 表单签名。
+    // 路由失败时回退 CAR_BASE 的 v2.0 签名端点，兼容旧车/旧区域。预约类仍走 appCenter。
+    const regionalControlOrigin = preparation ? null
+      : await this.assignedVehicleOrigin(vehicle.vin, carType, remoteTimeout).catch(() => null);
     const base = preparation ? await this.appointmentOrigin(vehicle, remoteTimeout) : CAR_BASE;
     const planPatch = command.kind === 'charge' && 'plan' in command ? command.plan : null;
     const plan = planPatch ? await this.getChargePlan(vehicleId, remoteTimeout) : {};
@@ -1231,6 +1235,27 @@ export class LiveVehicleClient implements VehicleClient {
       return requestJson('POST', base + '/carownerservice/' + path, {
         headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams(payload).toString(), timeoutMs: remoteTimeout,
+      });
+    };
+    const postRegionalControl = async (origin: string, payload: Record<string, string>) => {
+      const fields = {
+        ...payload,
+        timespan: String(Date.now()),
+        nonce: String(1_000_000 + crypto.getRandomValues(new Uint32Array(1))[0]! % 9_000_000),
+        deviceID: this.deviceId,
+      };
+      const signStr = md5(sortAndConcat({ ...fields, token: this.account.token })).slice(8, 24);
+      const form = { ...fields, signStr };
+      const headers = {
+        ...accountHeaders(this.deviceId),
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'XFX-CDN-VRS': 'v4',
+        'XFX-CDN-CROSS-NODE': this.account.token,
+      };
+      signal.throwIfAborted();
+      preparing();
+      return requestJson('POST', origin + '/app/app-control-service/v3/api/appremotectl', {
+        headers, body: new URLSearchParams(form).toString(), timeoutMs: remoteTimeout,
       });
     };
     await pinVerified?.();
@@ -1252,7 +1277,9 @@ export class LiveVehicleClient implements VehicleClient {
     }
     const response = await (encoded.id === null
       ? post('v3/api/healthyCharging/control', { carvin: vin, state: String(encoded.state), oppwd: password })
-      : post('v3/api/appremotectl', payload));
+      : regionalControlOrigin
+        ? await postRegionalControl(regionalControlOrigin, payload).catch(() => post('v3/api/appremotectl', payload))
+        : post('v3/api/appremotectl', payload));
     this.requireRemoteApproval(response, false);
     return { vehicleId, vin, carType, before, sentAt, base, userId, planPatch, plan, commandId: encoded.id,
       preparationTarget: schedule, preheatTarget: preheat?.plan, ...controlReceipt(response) };

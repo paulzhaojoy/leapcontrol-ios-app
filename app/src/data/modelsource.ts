@@ -138,6 +138,10 @@ export function mapModelscopeTrip(raw: Record<string, unknown>, points: Record<s
   }
   const ec = [raw.driver_ec_kwh, raw.ac_ec_kwh, raw.other_ec_kwh].map(num).filter((v): v is number => v != null);
   const energyKwh = ec.length ? ec.reduce((a, b) => a + b, 0) : num(raw.energy_kwh);
+  // 表显续航优先取行程起止字段，缺失时从轨迹点的 remaining_range_km 首尾兜底。
+  const pointRanges = points.map(p => num(p.remaining_range_km)).filter((v): v is number => v != null && v >= 0);
+  const rangeStartKm = num(raw.start_range_km) ?? (pointRanges.length ? pointRanges[0] : null);
+  const rangeEndKm = num(raw.end_range_km) ?? (pointRanges.length ? pointRanges[pointRanges.length - 1] : null);
   const durationMin = endedAt != null ? Math.max(0, Math.round((endedAt - startedAt) / 60000)) : null;
   const avgSpeedKmh = distanceKm != null && durationMin != null && durationMin > 0
     ? Math.round(distanceKm / (durationMin / 60) * 10) / 10 : num(raw.max_speed_kmh);
@@ -184,6 +188,8 @@ export function mapModelscopeTrip(raw: Record<string, unknown>, points: Record<s
     socSamples,
     startOdometerKm: num(raw.start_mileage),
     endOdometerKm: num(raw.end_mileage),
+    rangeStartKm,
+    rangeEndKm,
     // ⚠️ 服务端已存但此前 App 未映射的字段
     maxSpeedKmh: num(raw.max_speed_kmh),
     interiorTempSamples,

@@ -105,6 +105,30 @@ test('魔搭凭据同步载荷：旧账号令牌与新网关会话都带上，�
   assert.equal(raw.newAuth.signKeyBase64, Buffer.from('001122aabb', 'hex').toString('base64'));
 });
 
+test('魔搭行程映射：估算耗电与起止表显续航（含轨迹点兜底）正确带出', () => {
+  const direct = mapModelscopeTrip({
+    id: 61, status: 'completed', start_time_ms: 1000, end_time_ms: 1_381_000,
+    distance_km: 20, start_soc: 65.7, end_soc: 61.2,
+    energy_kwh: 2.53, start_range_km: 268, end_range_km: 266,
+  })!;
+  assert.equal(direct.energyKwh, 2.53);
+  assert.equal(direct.efficiency, 12.7);
+  assert.equal(direct.rangeStartKm, 268);
+  assert.equal(direct.rangeEndKm, 266);
+
+  const fallback = mapModelscopeTrip({
+    id: 62, status: 'completed', start_time_ms: 1000, end_time_ms: 1_381_000,
+    distance_km: 14, energy_kwh: 2.3,
+  }, [
+    { ts_ms: 1000, lat: 31, lon: 121, remaining_range_km: 1739 },
+    { ts_ms: 1_381_000, lat: 31.1, lon: 121.1, remaining_range_km: 1730 },
+  ])!;
+  assert.equal(fallback.energyKwh, 2.3);
+  assert.equal(fallback.efficiency, 16.4);
+  assert.equal(fallback.rangeStartKm, 1739);
+  assert.equal(fallback.rangeEndKm, 1730);
+});
+
 test('魔搭行程映射：最高速度与车内温度采样（⚠️ 字段）正确带出', () => {
   const trip = mapModelscopeTrip({
     id: 51, status: 'completed', start_time_ms: 1000, end_time_ms: 3_600_000,
