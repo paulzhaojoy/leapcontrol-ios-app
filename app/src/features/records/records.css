@@ -203,6 +203,12 @@ html[data-theme=dark] .charge-thumbnail [data-series=thermometer] { color: #ffac
 .parked-card-head > b svg { color: var(--text2); }
 .parked-tag { flex: none; font-size: 11px; color: var(--text2); background: var(--card-2); padding: 3px 8px; border-radius: 8px; }
 .parked-card-line { font-size: 12px; color: var(--text2); line-height: 1.5; }
+.parked-card-detail { margin-top: 10px; padding: 9px 11px; border-radius: 10px; background: var(--card-2); display: grid; gap: 6px; font-size: 12px; }
+.parked-card-detail > div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.parked-card-detail > div > span { color: var(--text2); flex: none; }
+.parked-card-detail > div > b { font-weight: 600; text-align: right; }
+.parked-card-detail em { font-style: normal; color: var(--error); }
+.parked-card-detail small { font-size: 11px; font-weight: 500; color: var(--text2); }
 .parked-card-metrics { display: flex; justify-content: space-between; gap: 8px; margin: 13px 0 0; }
 .parked-card-metrics > div { flex: 1; min-width: 0; text-align: center; }
 .parked-card-metrics dt { font-size: 12px; color: var(--text2); margin-bottom: 5px; }

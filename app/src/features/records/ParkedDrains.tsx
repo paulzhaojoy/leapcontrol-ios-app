@@ -35,8 +35,12 @@ function DrainCard({ row, price }: { row: ParkedDrain; price: number | null }) {
       <span className="parked-tag">{label}</span>
     </div>
     <div className="parked-card-line">
-      静置 {value(row.durationHours, 1)}h · {socText(row.socStart)} → {socText(row.socEnd)}
-      {row.minBatteryTempC != null && <> · 电池最低 {value(row.minBatteryTempC, 1)}°C</>}
+      静置 {value(row.durationHours, 1)}h · 哨兵占比 {Math.round(row.sentryRatio * 100)}%
+    </div>
+    <div className="parked-card-detail">
+      <div><span>SOC 变化</span><b>{socText(row.socStart)} → {socText(row.socEnd)} <em className="drop">{(row.socDropPct > 0 ? '-' : '') + value(row.socDropPct, 1)}%</em> <small>({value(row.energyKwh, 2)} kWh)</small></b></div>
+      <div><span>剩余续航变化</span><b>{rangeText(row.startRangeKm, row.endRangeKm)}</b></div>
+      <div><span>驻车最低电池温</span><b>{row.minBatteryTempC != null ? `${value(row.minBatteryTempC, 1)} °C` : '—'}</b></div>
     </div>
     <dl className="parked-card-metrics">
       <div><dt>掉电幅度</dt><dd className="num drop"><b><MotionValue text={(row.socDropPct > 0 ? '-' : '') + value(row.socDropPct, 1)} /></b> <small>%</small></dd></div>
@@ -47,6 +51,15 @@ function DrainCard({ row, price }: { row: ParkedDrain; price: number | null }) {
 }
 
 const socText = (soc: number | null) => soc == null ? '—' : `${value(soc, 1)}%`;
+
+const rangeText = (start: number | null, end: number | null) => {
+  if (start == null && end == null) return '—';
+  const s = start == null ? '—' : `${value(start, 0)} km`;
+  const e = end == null ? '—' : `${value(end, 0)} km`;
+  if (start == null || end == null) return `${s} → ${e}`;
+  const drop = start - end;
+  return `${s} → ${e} ${drop >= 0 ? '-' : '+'}${value(Math.abs(drop), 0)} km`;
+};
 
 /** 驻车掉电内容，供独立页与记录页第三个 tab 复用。 */
 export function ParkedDrainsContent() {

@@ -137,7 +137,8 @@ test('驻车掉电映射：时长/SOC/电量/温度正确转换，缺字段不�
   const row = mapParkedDrain({
     id: 3, start_time_ms: 1_700_000_000_000, end_time_ms: 1_700_000_000_000 + 18.8 * 3_600_000,
     duration_hours: 18.8, start_soc: 72, end_soc: 71, soc_drop_pct: 1.0,
-    energy_kwh: 0.79, sentry_active_ratio: 0, min_battery_temp_c: 22, odometer_km: 12345,
+    energy_kwh: 0.79, sentry_active_ratio: 0, min_battery_temp_c: 22,
+    start_range_km: 268, end_range_km: 266, odometer_km: 12345,
   })!;
   assert.ok(row);
   assert.equal(row.id, 'pd-3');
@@ -145,6 +146,8 @@ test('驻车掉电映射：时长/SOC/电量/温度正确转换，缺字段不�
   assert.equal(row.socDropPct, 1.0);
   assert.equal(row.energyKwh, 0.79);
   assert.equal(row.minBatteryTempC, 22);
+  assert.equal(row.startRangeKm, 268);
+  assert.equal(row.endRangeKm, 266);
   assert.equal(row.sentryRatio, 0);
   // 折算日掉电率 = 1.0 / 18.8 * 24 ≈ 1.28 %/天
   assert.ok(Math.abs((row.socDropPct / row.durationHours * 24) - 1.2766) < 0.01);
@@ -153,6 +156,8 @@ test('驻车掉电映射：时长/SOC/电量/温度正确转换，缺字段不�
     id: 4, start_time_ms: 1000, end_time_ms: 3_601_000, start_soc: 50, end_soc: 49,
   })!;
   assert.equal(fallback.socDropPct, 1); // 缺 soc_drop_pct 时按起止差算
+  assert.equal(fallback.startRangeKm, null);
+  assert.equal(fallback.endRangeKm, null);
   assert.ok(fallback.durationHours > 0);
   assert.equal(mapParkedDrain({ id: 5 }), null); // 缺时间直接丢弃
 });

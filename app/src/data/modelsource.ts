@@ -264,7 +264,7 @@ export async function fetchModelScopeRecords(vin: string): Promise<ModelScopeRec
 
 /* ---------------- 驻车掉电记录 ---------------- */
 
-/** 魔搭 parked_drain_logs -> App 驻车掉电记录（零经纬度，仅能量/时长/SOC）。 */
+/** 魔搭 parked_drain_logs -> App 驻车掉电记录（零经纬度，仅能量/时长/SOC/续航/温度）。 */
 export type ParkedDrain = {
   id: string;
   startedAt: number;
@@ -276,6 +276,8 @@ export type ParkedDrain = {
   energyKwh: number;
   sentryRatio: number;
   minBatteryTempC: number | null;
+  startRangeKm: number | null;
+  endRangeKm: number | null;
   odometerKm: number | null;
 };
 
@@ -296,6 +298,8 @@ export function mapParkedDrain(raw: Record<string, unknown>): ParkedDrain | null
     energyKwh: num(raw.energy_kwh) ?? 0,
     sentryRatio: num(raw.sentry_active_ratio) ?? 0,
     minBatteryTempC: num(raw.min_battery_temp_c),
+    startRangeKm: num(raw.start_range_km),
+    endRangeKm: num(raw.end_range_km),
     odometerKm: num(raw.odometer_km),
   };
 }
