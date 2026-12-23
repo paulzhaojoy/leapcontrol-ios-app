@@ -341,6 +341,7 @@ enum VehicleKeyFrame {
     case encrypted(Data)
     case rejected(code: UInt8?, raw: Data)
     case lockEvent(VehicleLockAction, active: Bool)
+    case areaEvent(crc8: UInt8, area: UInt8)
 }
 
 struct VehicleKeyFrameDecoder {
@@ -376,14 +377,18 @@ struct VehicleKeyFrameDecoder {
             if type == 0xab {
                 frames.append(.encrypted(Data(buffer[payload..<end])))
             } else {
-                // 事件类型位置两家口径不同：壹跑在 bytes[5]，lingpao 在 payload[0]（bytes[10]）。
-                // 两者都识别，取 payload 最后一字节为 resultCode。
-                let eventType = buffer[start + 5] == 1 || buffer[start + 5] == 2 ? buffer[start + 5] : buffer[payload]
+                // 官方 AA AC 的 messageType 在 bytes[5]：1=错误应答，2=解闭锁事件，3=区域事件。
+                // payload[0] 是 CRC8（如 0x07），绝不能当事件类型，否则「进入解锁区域」帧会被判成 0 帧丢掉。
+                // 仅当 bytes[5] 不是 1/2/3 时，才回退到 lingpao 的 payload[0] 口径。
+                let officialType = buffer[start + 5]
+                let eventType = (1...3).contains(officialType) ? officialType : buffer[payload]
                 let raw = Data(buffer[start..<end])
                 if eventType == 1 {
                     frames.append(.rejected(code: buffer[payload..<end].last, raw: raw))
                 } else if eventType == 2, size >= 3, let action = VehicleLockAction(rawValue: buffer[payload + 2]) {
-                    frames.append(.lockEvent(action, active: buffer[payload + 1] == 1))
+                    frames.append(.lockEvent(action, active: action != .none))
+                } else if eventType == 3, size >= 2 {
+                    frames.append(.areaEvent(crc8: buffer[payload], area: buffer[payload + 1]))
                 }
             }
             start = end

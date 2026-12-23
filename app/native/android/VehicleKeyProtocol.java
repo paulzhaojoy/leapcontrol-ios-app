@@ -337,7 +337,9 @@ final class VehicleKeyProtocol implements AutoCloseable {
                 if (type == 0xac) {
                     int at5 = pending.get(start + 5) & 255;
                     int at10 = pending.get(start + header) & 255;
-                    event = (at5 == 1 || at5 == 2) ? at5 : at10;
+                    // 官方 AA AC 的 messageType 在 bytes[5]：1=错误应答、2=解闭锁、3=区域事件。
+                    // payload[0] 是 CRC8，不能当事件类型；仅非 1/2/3 时回退到 lingpao 口径。
+                    event = (at5 >= 1 && at5 <= 3) ? at5 : at10;
                 }
                 byte[] payload = new byte[size];
                 pending.position(start + header);

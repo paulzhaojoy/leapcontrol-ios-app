@@ -559,7 +559,9 @@ final class VehicleKeyConnection {
             if (active != this) return;
             if (frame.event() == -1) {
                 String reply = protocol.response(frame.payload());
-                if (!authenticated && reply.matches("0;[^;\\r\\n]+;?")) {
+                // 官方按首字段分派：0=认证应答（实车为「0;2;2.0.0」，锁状态后可带协议版本），1=重连凭证。
+                String[] fields = reply.split(";", -1);
+                if (!authenticated && fields.length >= 2 && fields[0].equals("0") && !fields[1].isEmpty()) {
                     authenticated = true;
                     finish();
                 } else if (configurationSent && !ready && VehicleKeyProtocol.acceptsConfiguration(reply)) {

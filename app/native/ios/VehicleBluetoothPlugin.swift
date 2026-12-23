@@ -864,10 +864,16 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
         case .encrypted(let payload):
             let reply = try link.crypto.response(payload)
             record("加密回执(\(link.phase.label)) 明文=\(String(reply.prefix(60)))")
-            if link.phase == .authenticating, reply.range(of: #"^0;[^;\r\n]+;?$"#, options: .regularExpression) != nil {
-                record("认证通过")
+            let fields = reply.split(separator: ";", omittingEmptySubsequences: false).map(String.init)
+            // 官方按首字段分派：0=认证应答（实车为「0;2;2.0.0」，锁状态后可带协议版本），
+            // 1=快速重连凭证，2=指令回执。旧正则只接受 1~2 段，导致认证成功却卡在「认证中」。
+            if link.phase == .authenticating, fields.count >= 2, fields[0] == "0", !fields[1].isEmpty {
+                record("认证通过(锁状态=\(fields[1]))")
+                link.locked = fields[1] == "2"
                 link.authenticated = true
                 completeIfReady(link)
+            } else if link.phase == .authenticating, fields.count >= 2, fields[0] == "1", !fields[1].isEmpty {
+                record("收到车端快速重连凭证")
             } else if link.phase == .configuring, VehicleKeyProtocol.acceptsConfiguration(reply) {
                 link.configurationConfirmed = true
                 completeIfReady(link)
@@ -881,6 +887,8 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
                 link.pending?.confirmed = true
                 completeIfReady(link)
             } else { notify("lockStateChanged", link.readback) }
+        case .areaEvent(let crc8, let area):
+            record("区域事件 area=\(area) crc8=\(String(format: "%02X", crc8))")
         case .rejected(let code, let raw):
             record("拒绝帧 code=\(code.map(String.init) ?? "nil") raw=\(raw.map { String(format: "%02X", $0) }.joined())")
             let detail = Self.rejectionDetail(code, raw: raw)
