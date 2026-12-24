@@ -241,6 +241,76 @@ final class VehicleKeyProtocol {
         return frame
     }
 
+    static func decodeReconnectToken(_ token: String) -> Data? {
+        guard !token.isEmpty, token.count.isMultiple(of: 2), token.count <= 1024 else { return nil }
+        var data = Data()
+        var index = token.startIndex
+        while index < token.endIndex {
+            let next = token.index(index, offsetBy: 2)
+            guard let byte = UInt8(token[index..<next], radix: 16) else { return nil }
+            data.append(byte)
+            index = next
+        }
+        return data
+    }
+
+    /// 官方 1.22.66 的 9 字节蓝牙钥匙配置（v1.9 为 9 字节，1.8 为 7 字节）。
+    static func configurationWireBytes(_ mode: VehicleKeyMode, modernCar: Bool, minor: Int,
+                                       zone: VehicleKeyZone = .standard, calibration: String? = nil) -> Data {
+        let parts = calibrationText(calibration, zone: zone)?.split(separator: ";").map(String.init)
+        let distance: UInt8 = parts?.first.flatMap { UInt8($0) } ?? (modernCar ? 69 : 56)
+        let coefficient: UInt16 = parts?.dropFirst().first
+            .flatMap { Double(String($0)).map { UInt16(($0 * 100).rounded()) } } ?? (modernCar ? 100 : 200)
+        let unlock: UInt8 = parts?.dropFirst(2).first.flatMap { UInt8($0) } ?? zone.distance(modernCar: modernCar)
+        let lock: UInt8 = parts?.dropFirst(3).first.flatMap { UInt8($0) } ?? (modernCar ? 21 : 16)
+        var result = Data([distance])
+        result.append(Self.littleEndian(coefficient))
+        result.append(contentsOf: [unlock, lock])
+        let autoLock: UInt8 = mode.autoLock ? 1 : 0
+        let autoUnlock: UInt8 = mode.autoUnlock ? 1 : 0
+        if minor < 9 {
+            result.append(contentsOf: [autoUnlock, autoLock])
+        } else {
+            // 官方 v1.9：总开关固定 1，末位 supportsButton 固定 1。
+            result.append(contentsOf: [1, autoLock, autoUnlock, 1])
+        }
+        return result
+    }
+
+    /// 官方 1.22.66 token 快速重连帧（AA EE）：认证通过后车端下发 `1;<hex>` 凭证，
+    /// 下次连接优先复用本帧恢复会话，避免每次都做完整 SM2/SM4 握手触发车端加密芯片无应答。
+    func reconnect(account: String, token: String, mode: VehicleKeyMode, minor: Int,
+                   zone: VehicleKeyZone = .standard, calibration: String? = nil,
+                   modernCar: Bool, seconds: UInt64) throws -> Data {
+        guard let tokenData = Self.decodeReconnectToken(token),
+              !account.isEmpty, !account.contains(";") else { throw VehicleKeyError.invalidFrame }
+        let accountData = Data(account.utf8)
+        guard accountData.count <= Int(UInt16.max) else { throw VehicleKeyError.invalidFrame }
+        var plain = Self.littleEndian(seconds)
+        plain.append(tokenData)
+        plain.append(Self.configurationWireBytes(mode, modernCar: modernCar, minor: minor, zone: zone, calibration: calibration))
+        plain.append(Self.littleEndian(UInt16(accountData.count)))
+        plain.append(accountData)
+        let ciphertext = try crypt(plain, operation: CCOperation(kCCEncrypt)).base64EncodedData()
+        let payloadLength = 4 + publicKey.count + ciphertext.count + 2 + 16
+        guard let size = UInt16(exactly: payloadLength) else { throw VehicleKeyError.invalidFrame }
+        var frame = Data([0xaa, 0xee])
+        frame.append(Self.littleEndian(size))
+        frame.append(Self.littleEndian(sessionID))
+        frame.append(publicKey)
+        frame.append(ciphertext)
+        frame.append(contentsOf: [1, 9])
+        var digest = [UInt8](repeating: 0, count: 32)
+        let header = [UInt8](frame)
+        if keyType == .sm {
+            guard lm_sm_digest(header, header.count, &digest) else { throw VehicleKeyError.encryption }
+        } else {
+            digest = Array(SHA256.hash(data: frame))
+        }
+        frame.append(contentsOf: digest.prefix(16))
+        return frame
+    }
+
     func command(_ action: VehicleLockAction, seconds: UInt64) throws -> Data {
         var body = Self.littleEndian(seconds)
         body.append(action.rawValue)

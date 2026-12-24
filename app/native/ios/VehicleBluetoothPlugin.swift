@@ -164,9 +164,11 @@ private struct VehicleKeyEnrollment: Codable {
     // 官方按 VIN 下发的真实协议版本/距离标定；旧记录缺失时为 nil，认证时按写死值兜底。
     var calibration: String? = nil
     var minorFromCloud: Bool = false
-    let mode: VehicleKeyMode
+    // 车端认证通过后下发的 AA EE 快速重连凭证，避免每次都做完整 SM2/SM4 握手。
+    var reconnectToken: String? = nil
+    var mode: VehicleKeyMode
     // Existing enrollments already received a vehicle acknowledgement.
-    let pending: Bool?
+    var pending: Bool?
     var zone: VehicleKeyZone?
     var appliedZone: VehicleKeyZone?
 
@@ -258,6 +260,8 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
         var minorFromCloud: Bool
         var authenticationRetried = false
         var chipRetryCount = 0
+        var usedReconnect = false
+        var reconnectToken: String?
         var configurationConfirmed = false
         var phase = Phase.starting
         var connecting: CAPPluginCall?
@@ -287,6 +291,7 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
             self.minor = previous.minor
             self.calibration = previous.calibration
             self.minorFromCloud = previous.minorFromCloud
+            self.reconnectToken = previous.reconnectToken
             let certificate = try material.certificate()
             self.certificate = certificate
             self.crypto = try VehicleKeyProtocol(vin: identity.vin, certificate: certificate)
@@ -797,14 +802,35 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
     private func sendAuthentication(_ link: Link) {
         guard let certificate = link.certificate else { close("蓝牙钥匙证书无效。"); return }
         do {
-            let frame = try link.crypto.authenticate(certificate, account: link.identity.account, device: link.identity.device,
-                modernCar: link.modernCar, mode: link.restoring && link.discovery == nil ? link.mode : nil,
-                zone: enrollment?.preferredZone ?? link.zone, minor: link.minor, calibration: link.calibration, seconds: seconds)
+            let frame: Data
+            if !link.usedReconnect, let token = link.reconnectToken, link.minor >= 9 {
+                // 对齐官方 1.22.66 / 小零助手：有车端凭证时优先 AA EE 快速重连，失败再回退完整 AA AE 认证。
+                link.usedReconnect = true
+                frame = try link.crypto.reconnect(account: link.identity.account, token: token, mode: link.mode,
+                    minor: link.minor, zone: enrollment?.preferredZone ?? link.zone, calibration: link.calibration,
+                    modernCar: link.modernCar, seconds: seconds)
+                record("快速重连帧已发送 AAEE minor=\(link.minor) len=\(frame.count)")
+            } else {
+                frame = try link.crypto.authenticate(certificate, account: link.identity.account, device: link.identity.device,
+                    modernCar: link.modernCar, mode: link.restoring && link.discovery == nil ? link.mode : nil,
+                    zone: enrollment?.preferredZone ?? link.zone, minor: link.minor, calibration: link.calibration, seconds: seconds)
+                let profile = link.material.keyType == .sm ? "SM2/SM4" : "ECC/AES"
+                record("认证帧已发送 minor=\(link.minor) len=\(frame.count) 头=\(frame.prefix(4).map { String(format: "%02X", $0) }.joined()) 算法=\(profile) 标定=\(link.calibration ?? "默认兜底") 云端版本=\(link.minorFromCloud) 重连凭证=\(link.reconnectToken == nil ? "无" : "有")")
+            }
             link.phase = .authenticating
-            record("认证帧已发送 minor=\(link.minor) len=\(frame.count) 头=\(frame.prefix(4).map { String(format: "%02X", $0) }.joined())")
             after(12, "车端未确认蓝牙钥匙认证。")
             beginWrite(frame, link: link)
-        } catch { record("认证帧构造异常:\(error)"); close("蓝牙钥匙证书无效。") }
+        } catch {
+            if link.usedReconnect {
+                record("快速重连帧构造失败，回退完整认证:\(error)")
+                link.usedReconnect = false
+                link.reconnectToken = nil
+                sendAuthentication(link)
+                return
+            }
+            record("认证帧构造异常:\(error)")
+            close("蓝牙钥匙证书无效。")
+        }
     }
 
     private var seconds: UInt64 { UInt64(max(0, Date().timeIntervalSince1970)) }
@@ -873,8 +899,19 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
                 link.locked = fields[1] == "2"
                 link.authenticated = true
                 completeIfReady(link)
-            } else if link.phase == .authenticating, fields.count >= 2, fields[0] == "1", !fields[1].isEmpty {
-                record("收到车端快速重连凭证")
+            } else if (link.phase == .authenticating || link.phase == .configuring),
+                      fields.count >= 2, fields[0] == "1", !fields[1].isEmpty {
+                if VehicleKeyProtocol.decodeReconnectToken(fields[1]) != nil {
+                    link.reconnectToken = fields[1]
+                    if var saved = enrollment {
+                        saved.reconnectToken = fields[1]
+                        try? saved.save()
+                        enrollment = saved
+                    }
+                    record("收到车端快速重连凭证 len=\(fields[1].count)")
+                } else {
+                    record("收到无效快速重连凭证")
+                }
             } else if link.phase == .configuring, VehicleKeyProtocol.acceptsConfiguration(reply) {
                 link.configurationConfirmed = true
                 completeIfReady(link)
@@ -892,6 +929,19 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
             record("区域事件 area=\(area) crc8=\(String(format: "%02X", crc8))")
         case .rejected(let code, let raw):
             record("拒绝帧 code=\(code.map(String.init) ?? "nil") raw=\(raw.map { String(format: "%02X", $0) }.joined())")
+            if link.usedReconnect {
+                // 快速重连凭证可能已过期或车端已重启，清掉并回退完整认证，而不是直接判失败。
+                record("快速重连未被车端确认，清凭证并回退完整认证")
+                link.usedReconnect = false
+                link.reconnectToken = nil
+                if var saved = enrollment, saved.reconnectToken != nil {
+                    saved.reconnectToken = nil
+                    try? saved.save()
+                    enrollment = saved
+                }
+                sendAuthentication(link)
+                return
+            }
             let detail = Self.rejectionDetail(code, raw: raw)
             if let pending = link.pending {
                 pending.call.reject("车辆拒绝了蓝牙指令\(detail)。")
@@ -905,11 +955,13 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
                     if link.chipRetryCount == 2 {
                         link.minor = link.minor >= 9 ? 8 : 9
                         link.minorFromCloud = false
+                        link.reconnectToken = nil
                         if let saved = enrollment, saved.minor != link.minor {
-                            let upgraded = VehicleKeyEnrollment(identity: saved.identity, material: saved.material,
+                            var upgraded = VehicleKeyEnrollment(identity: saved.identity, material: saved.material,
                                 modernCar: saved.modernCar, peripheral: saved.peripheral, minor: link.minor,
                                 calibration: saved.calibration, minorFromCloud: false, mode: saved.mode,
                                 pending: saved.pending, zone: saved.zone, appliedZone: saved.appliedZone)
+                            upgraded.reconnectToken = nil
                             try? upgraded.save()
                             enrollment = upgraded
                         }
@@ -929,11 +981,13 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
                     let next = link.minor >= 9 ? 8 : 9
                     link.minor = next
                     link.minorFromCloud = false
+                    link.reconnectToken = nil
                     if let saved = enrollment, saved.minor != next {
-                        let upgraded = VehicleKeyEnrollment(identity: saved.identity, material: saved.material,
+                        var upgraded = VehicleKeyEnrollment(identity: saved.identity, material: saved.material,
                             modernCar: saved.modernCar, peripheral: saved.peripheral, minor: next,
                             calibration: saved.calibration, minorFromCloud: false, mode: saved.mode,
                             pending: saved.pending, zone: saved.zone, appliedZone: saved.appliedZone)
+                        upgraded.reconnectToken = nil
                         try? upgraded.save()
                         enrollment = upgraded
                     }
@@ -964,8 +1018,17 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
     }
 
     private func rejectConfiguration() {
-        close("车辆拒绝了自动解闭锁设置。", retry: false)
-        if enrollment != nil { clearPassive() }
+        // 对齐小零助手「尚未设置无感钥匙，可手动使用蓝牙控锁」：配置失败只关闭无感开关，不清除本机钥匙。
+        downgradeToManualMode()
+        close("车辆未确认无感数字钥匙设置，已保留手动蓝牙控锁；可在设置中重试开启自动解闭锁。", retry: false)
+    }
+
+    private func downgradeToManualMode() {
+        guard var saved = enrollment else { return }
+        saved.mode = VehicleKeyMode(autoUnlock: false, autoLock: false)
+        saved.pending = false
+        try? saved.save()
+        enrollment = saved
     }
 
     private func completeIfReady(_ link: Link) {
@@ -982,10 +1045,11 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
         } else if link.phase == .configuring, link.configurationConfirmed, let peripheral = link.peripheral {
             guard authorized(link.identity, restoring: link.restoring) else { checkAuthorization(); return }
             if !link.restoring || enrollment?.pending == true || link.zone != enrollment?.confirmedZone {
-                let confirmed = VehicleKeyEnrollment(identity: link.identity, material: link.material, modernCar: link.modernCar,
+                var confirmed = VehicleKeyEnrollment(identity: link.identity, material: link.material, modernCar: link.modernCar,
                     peripheral: peripheral.identifier, minor: link.minor, calibration: link.calibration,
                     minorFromCloud: link.minorFromCloud, mode: link.mode, pending: false,
                     zone: enrollment?.preferredZone ?? link.zone, appliedZone: link.zone)
+                confirmed.reconnectToken = link.reconnectToken
                 do { try confirmed.save(); enrollment = confirmed }
                 catch { close("无法安全保存后台蓝牙钥匙。"); return }
             }
@@ -1034,7 +1098,7 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
         }
         link.connecting?.reject(message)
         link.pending?.call.reject("蓝牙指令结果未确认，请先核对车辆锁状态。")
-        if !link.restoring && link.phase == .configuring && enrollment != nil && enrollment?.pending != true { _ = clearPassive() }
+        if !link.restoring && link.phase == .configuring && enrollment != nil && enrollment?.pending != true { downgradeToManualMode() }
         else if retry { scheduleReconnect() }
         notify("sessionChanged", [:])
     }
