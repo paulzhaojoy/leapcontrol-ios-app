@@ -1,6 +1,9 @@
 # 零控改造说明
 
-本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，把**行程记录、充电记录**改为双向同步到自建的腾讯云 CloudBase，并重新打包为 iOS ipa。上游原版说明见 [README.md](README.md)。
+本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
+
+> 当前架构（2026-12-24 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；早期腾讯云 CloudBase 双向同步方案已整体移除，下文「腾讯云」章节仅作历史记录。
+> 变更日志按时间顺序追加在文末，最新为 **v0.1.37 / build 60**（魔搭服务端 **6.0.15**）。
 
 ## 改了什么
 
@@ -102,3 +105,279 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 - **CORS 修复**：魔搭网关的 CORS 白名单不含 `X-Tracker-Secret`，WebView 的 `fetch` 带该头会被预检拦截（`TypeError: Failed to fetch`，App 显示「无法连接」）。`modelsource.ts` 的 `request()` 改为原生平台走 `CapacitorHttp.request()`（原生网络层无 CORS 限制），Web 仍用 `fetch`。已用真实浏览器复现确认修复有效。
 - 验证：`pnpm typecheck` 通过；`tests/modelsource.test.ts` 6/6 通过（字段映射/降级/active 行程/快慢充/默认状态/凭据载荷）；全量 166 项中 163 通过，剩余 3 个鸿蒙 release 测试因 Windows 缺 `unzip`/`openssl` 失败，与改动无关。服务端 Python 文件 `py_compile` 通过，手动结束与冻结保护逻辑已用桩测试验证（冻结旧值不开单、真实位移后开新单）。
 - 安装：用 AltStore / Sideloadly / 爱思助手选自己的 Apple ID 重签侧载；SideStore 勾选「Keep App Extensions」保留桌面小组件。
+
+## 增补：魔搭 ⚠️ 字段补齐 + 驻车掉电页面（2026-12-21）
+
+按另一个 App 的行程/充电详情截图核对后，把服务端已存但 App 此前未映射的 ⚠️ 字段补进详情页，并新增驻车掉电页面。服务端 `lp-tracker-ms` 无需改动——这些字段原本就在接口返回里，只改 App 映射与展示。
+
+- **行程详情**（`MoreTripMetrics` / `modelsource.ts`）：新增「最高速度」（优先用服务端 `max_speed_kmh`，比采样更准）、「静止等待」（原零速时长）、「车内最低温 / 最高温」（轨迹点 `interior_temp_c` 采样）。服务端 `/api/tracks` 早已返回 `interior_temp_c`，本次映射成 `interiorTempSamples`。
+- **充电详情**（`ChargeDetailContent`）：新增「云端充电统计」分组——上次/本次总里程（`anchor_odometer_km` + `settled_driven_km`）、补能速度（里程差÷充电时长）、最低/最高/平均桶功率与高功率占比（由 5 分钟电量桶 `energy_slices` 换算，桶功率≥峰值 60% 的时长占比，标注为参考值）。
+- **驻车掉电页面**（新增 `ParkedDrains.tsx`，路由 `/parked-drains`）：从记录页右上角「驻车」入口进入。顶部本周汇总（归档次数 / 累计待机耗电 / 日均掉电率 / 已同步标记，按电价估算金额），下方每次驻车记录卡片（静置时段、休眠静置标签、静置时长、起止 SOC、电池最低温、掉电幅度、待机耗电≈¥、折算日掉电率）。汇总按本周（周一 00:00 起）口径，记录列表展示最近所有归档（跨周可见，与截图一致）。
+- **数据层**：`modelsource.ts` 新增 `GET /api/parked-drains` 拉取、`ParkedDrain` 类型与 `mapParkedDrain`；`context.tsx` 随魔搭同步一并拉取驻车记录并暴露 `modelscope.parkedDrains`。补 3 条单测（⚠️ 字段映射、电量桶、驻车掉电）。
+- 验证：`tsc --noEmit` 通过；`modelsource.test.ts` 9/9 通过；用真实浏览器注入模拟魔搭数据确认驻车页面本周汇总与记录卡片渲染正常、无 console 错误。
+
+### 本次出包（已验证，2026-12-21）
+
+- 最终产物：`leapcontrol/零控-v0.1.13-ios.ipa`（6.6 MB，未签名，SHA256 `6b3727ea41f8a6538db382beb1a8a52d8caad854f5af732eeddc22549f1bc0fe`）。
+- 由 GitHub Actions `iOS IPA` workflow run `50767334875`（`macos-15-intel`）构建；源码 commit `375bdd2`，tag `v0.1.13-parked-drains`。（`macos-14` job 因 runner 配置不支持失败，不影响产物。）
+- IPA 校验：bundle id `com.leapcontrol.app`、版本 `0.1.13`、`MinimumOSVersion=15.0`、含 App 扩展；JS bundle 内确认含「驻车掉电 / parked-drains / 折算日掉电 / 最高桶功率 / 补能速度 / 结束行程」等字符串，且不含腾讯云旧字符串。
+- 安装：用 AltStore / Sideloadly / 爱思助手选自己的 Apple ID 重签侧载。
+
+## 增补：详情字段默认展开 + 驻车改为第三 tab（2026-12-21）
+
+- **详情字段默认展开**：用户反馈补充的 ⚠️ 字段藏在「行程数据/充电数据与费用」卡片底部的可折叠区（小横杠），默认收起看不见。`ExpandableMetrics` 新增 `defaultOpen` 参数，行程 `MoreTripMetrics` 与充电 breakdown 均传 `defaultOpen`，一进详情即展开；仍尊重用户手动收起/展开的记忆。另说明：08:04–08:04 的 0km、1 轨迹点行程是地库失联手动结束的空行程，无速度/温度采样，字段即使展开也是「—」，需真实行程才有数据。
+- **驻车改为记录页第三 tab**：按用户要求把「驻车掉电」从右上角入口按钮改成与行程/充电并列的第三个 tab，支持左右滑动切换。
+  - `pages.tsx` 的 `RecordsPage` tab 类型扩到 `0|1|2`，顶部 `SlidingSelector` 选项改为 `['行程','充电','驻车']`，URL 用 `?tab=parked`；去掉右上角驻车按钮；tab=2 时渲染驻车内容，刷新按钮改走 `modelscope.syncNow`；隐藏不适用的周期选择器。
+  - `ParkedDrains.tsx` 拆出 `ParkedDrainsContent`（本周汇总 + 驻车记录卡），供 tab 与独立页（兼容旧链接）共用。
+  - `RecordSurfaces.tsx` 的 `Tab` 扩到 `0|1|2`，缓存与视图映射同步更新。
+  - `App.tsx` 三 tab 滑动邻居 `recordTabRoute`（行程→充电→驻车，两端接主导航）、预览缓存 tab 类型扩到 2、`RecordSurfaces active` 传 `recordTabIndex`。
+- 验证：`tsc --noEmit` 通过；`modelsource.test.ts` 9/9；CDP 浏览器确认三 tab 渲染、点击驻车 tab、键盘方向键与鼠标水平滑动切换均正常，无 console 错误。全量 169 项 166 通过，3 个鸿蒙 release 测试因 Windows 缺 unzip/openssl 失败（与改动无关）。
+
+### 本次出包（已验证，2026-12-21）
+- 最终产物：`leapcontrol/零控-v0.1.13-ios.ipa`（6.6 MB，未签名，SHA256 `857008de5e36dbd06aaaedd64af9dc4b5f55d1f62953084fd714ec71c35373e8`）。
+- GitHub Actions run `50772244827`（tag `v0.1.13-three-tabs`，commit `7b58090`），macos-15-intel job success 产出 IPA（macos-15/macos-14 job 因 runner 配置失败/排队，不影响产物）。
+- IPA 校验：bundle id `com.leapcontrol.app`、版本 `0.1.13`、iOS 15.0+；含 `tab=parked`/驻车/云端充电统计/最高速度/车内最低温/结束行程 等字符串，无腾讯云旧字符串。
+
+## 增补：蓝牙钥匙认证对齐壹跑协议（2026-12-21，v0.1.14）
+
+- 现象：用户实测扫描到车机蓝牙、点击后被车端拒绝（`车辆拒绝了蓝牙钥匙认证`）。对照 `小零助手.ipa`（bundle id `top.dreamforge.leapmotor`，壹跑）及其开源源码 `superchainyd/yipao` 后，确认认证帧字段与官方 1.22.66 口径不一致。
+- 根因（iOS/Android 同一处协议实现）：
+  1. 认证末尾的 `supportsButton` 位写死为 `0`，官方实车要求固定为 `1`。
+  2. 协议 `minor >= 9` 时，总开关位是 `isEnabled=1`；配置帧里之前误写成 `autoUnlock || autoLock`，首次只绑定手动控车时变成 `0`。
+  3. 认证文本只取 `plainText` 的前 6 个字段，丢弃了后续字段；官方实现是保留完整 `plainText`，只替换 `[1]=accountId`、`[2]=deviceId`。
+  4. 认证帧没有按 `minor` 区分字段数：`minor >= 9` 应 4 个标志位，`minor < 9` 只有 2 个标志位；之前固定发 4 位。
+- 修复：
+  - `app/native/ios/VehicleKeyProtocol.swift`、`app/native/android/VehicleKeyProtocol.java` 的 `authenticate()` 按 `minor` 生成标志位，`minor>=9` 使用 `1;autoLock;autoUnlock;1`，`minor<9` 使用 `legacyPassiveEnabled;autoLock`；保留完整证书字段并只替换账号/设备号。
+  - `configurationBody()` 的 `minor>=9` 配置改为 `1;autoLock;autoUnlock;1`。
+  - 调用处传入实测/已保存的 `minor`（iOS `link.minor`、Android `key.minor()`）。
+  - iOS 拒绝帧新增 `resultCode` 解码与文字说明，便于后续定位（如 `验签不通过`、`参数解析错误`）。
+- 验证：`npm run typecheck` 通过；`npm test` 166/169，3 个失败仍是 Windows 缺 `unzip/openssl` 的鸿蒙 release 用例，与本次改动无关。
+- 补充对照：用户后续提供的 `nnkk000023/lingpaozhikong-ios` 开源实现中，`BLECrypto.swift` 会话密钥派生、`BLEFrameCodec.swift` 认证帧（完整 plainText 只替换 `[1]/[2]`、`minor>=9` 四位标志、尾部 `[0x01,0x09]`、UInt16 长度）与本次修复一致；`stephenwang1011/lpauto-release` 为闭源发行仓库，无可分析 BLE 源码。事件帧长度字段仍按壹跑 iOS 实车抓包口径（0xAC 4 字节长度、messageType 在 offset 5）处理。
+- 出包与交付：commit `b6ff898` / tag `v0.1.14-bluetooth-key`，Actions run `50786371588`；macos-15-intel artifact `LeapControl-iOS-macos-15-intel`（zip SHA256 `0b192c27d43171fee2deb9ac23d17848d83c5e5d7016b6f30ecba4c7ec10fdc6`）解出 `leapcontrol/零控-v0.1.14-ios.ipa`，IPA SHA256 `fed6fcff132bf4ffe548f274017759bd1bf1e2727d67066612279015ebfcbe43`，bundle id `com.leapcontrol.app`、版本 `0.1.14`（build 37）、iOS 15.0+。待实机复测。
+
+## 增补：驻车页补齐时间范围筛选（2026-12-21，v0.1.15）
+- 用户反馈：行程、充电 tab 右上角有「最近一次 / 本周 / 本月 / 全部」下拉，驻车 tab 没有，需要补齐。
+- 改动：
+  - `app/src/features/records/pages.tsx`：顶部筛选按钮改为三个 tab 都显示，驻车 tab 的 aria 标签写「驻车时间范围」，与行程/充电共用 `m.recordPeriod`。
+  - `app/src/features/records/ParkedDrains.tsx`：驻车汇总与列表不再固定为本周/全部，改为按 `periodStart(m.recordPeriod)` 过滤；`recent` 只显示最新一次驻车归档；有云端记录但当前时段为空时提示「该时段暂无驻车记录。」。
+- 验证：`npm run typecheck` 通过；`npm run build` 通过；`npm test` 166/169，3 个鸿蒙 release 用例仍因 Windows 缺 `unzip/openssl` 失败，与本次改动无关。
+- 版本：`0.1.15`，build 38。
+
+## 增补：iOS 蓝牙钥匙补系统定位权限（2026-12-21，v0.1.16）
+- 用户反馈：其他第三方车控 App 使用蓝牙数字钥匙时会申请系统定位权限，用于后台自动感应解锁。
+- 说明：Android 端本来就会在蓝牙钥匙场景申请 `ACCESS_FINE_LOCATION`（或 Android 12+ 的「附近设备」权限），并检查系统定位开关；iOS 端此前刻意移除了定位权限，只保留蓝牙权限 + `bluetooth-central` 后台模式。
+- 改动：
+  - `app/scripts/ios-project.rb`：恢复 `NSLocationWhenInUseUsageDescription` / `NSLocationAlwaysAndWhenInUseUsageDescription`，并把 `location` 加回 `UIBackgroundModes`。
+  - `app/native/ios/VehicleBluetoothPlugin.swift`：新增 `requestLocationAccess` 原生方法；开启自动解闭锁时请求「始终允许」定位；用 `CLLocationManager.significantLocationChangeMonitoringAvailable()` 的显著位置变化监听唤醒后台蓝牙钥匙扫描，不持续 GPS；关闭钥匙或非自动模式自动停止监听。
+  - `app/src/features/vehicle/vehicleBluetooth.ts`：iOS 且启用自动解闭锁时调用 `requestLocationAccess()`；拒绝权限不影响手动蓝牙钥匙。
+- 验证：`npm run typecheck` / `npm run build` 通过；Swift 由 GitHub Actions 的 Xcode 构建验证。
+- 版本：`0.1.16`，build 39。
+- 出包与交付：commit `d3d0fdf` / tag `v0.1.16-location-wake`，Actions run `50791299209`；macos-15-intel artifact `LeapControl-iOS-macos-15-intel`（zip SHA256 `dbdf14853ed31843bb2c099cfdcb349a239fa107663c8007e671eeb38e519547`）解出 `leapcontrol/零控-v0.1.16-ios.ipa`，IPA SHA256 `13f83a4e9a3d11a955b53fc4c15e683920587ca6e2c8535012fff5c6df09509d`。IPA 内 Info.plist 已确认含 `NSLocationWhenInUseUsageDescription` / `NSLocationAlwaysAndWhenInUseUsageDescription`，`UIBackgroundModes = processing, bluetooth-central, location`；二进制含 `requestLocationAccess`，构建 JS 含驻车筛选与定位请求逻辑。
+- 驻车筛选出包：v0.1.15（commit `c211239` / tag `v0.1.15-parked-period`，run `50789969165`）已构建通过，其改动已包含在 v0.1.16 中，最终交付以 v0.1.16 为准。
+
+## 增补：蓝牙钥匙 resultCode=9 参数解析错误修复（2026-12-21，v0.1.17）
+- 用户反馈：安装 v0.1.16 后实机测试，蓝牙钥匙认证被车机拒绝，提示 `resultCode=9`（参数解析错误）。
+- 根因定位（对照壹跑 `superchainyd/yipao` 与 `nnkk000023/lingpaozhikong-ios` 源码逐字段比对）：
+  - 认证文本结构、密钥派生、帧头、标定字符串、标志位口径均与两个参考项目一致，不是这些环节出错。
+  - 真正差异在**协议版本 minor 的判定**：车机是 1.9 协议，认证文本需要 4 个开关字段（`1;autoLock;autoUnlock;1`）；而当前实现在广播未提供 `000001xx` 版本 UUID 时把 minor 默认成 8（`modern ? 9 : 8`），只发 2 个开关字段，车机按分号解析参数时字段数不符 → `resultCode=9`。
+  - iOS 的 CoreBluetooth 扫描响应经常省略 service UUID，导致拿不到版本 UUID；非 C10/C16 车型（modernCar=false）必然落到 8。壹跑对此明确处理：`resolvedProtocolMinor` 拿不到版本时绝不隐式降级为 1.8，而是拒绝认证并联网查询；无独有偶，其注释直接写明「Missing advertisements are not 1.8 evidence」。
+- 修复：
+  - `app/native/ios/VehicleBluetoothPlugin.swift`：初始 minor 默认由 `modern ? 9 : 8` 改为 `9`，永不隐式降级；广播/已保存记录若有明确版本仍优先采用。
+  - 兼容已绑定（旧记录 minor=8）用户：认证阶段收到 `resultCode=9` 且 `minor<9` 时，自动升级 minor 到 9 并重发认证帧一次，同时把升级后的 minor 持久化；认证帧发送抽成 `sendAuthentication(_:)` 便于重发；拒绝帧解析保留 `resultCode` 诊断。
+  - `app/native/ios/VehicleKeyProtocol.swift`：`authenticate()` 增加账号/设备号分号校验，防止注入的账号/设备含分号导致车机按分号解析错位（同为 code9 诱因）。
+  - `app/native/android/VehicleKeyConnection.java`：初始 minor 默认同步改为 `9`（Android 侧本来就有账号分号校验和广播版本提取）。
+- 验证：`npm run typecheck` / `npm run build` 通过；Swift 由 GitHub Actions Xcode 构建验证。
+- 版本：`0.1.17`，build 40。
+- 出包与交付：commit `5a578c6` / tag `v0.1.17-bt-minor`，Actions run `50796267956`；macos-15-intel artifact `LeapControl-iOS-macos-15-intel`（zip SHA256 `0444772f081062d251a600c68e4ff265778337d70e8d7cd08afe8ecce162f7b2`）解出 `leapcontrol/零控-v0.1.17-ios.ipa`，IPA SHA256 `7fcfc6d978ff07024fd6badffe07827fefb93d5f2625b9a1b223e5710b203952`，bundle id `com.leapcontrol.app`、版本 `0.1.17`（build 40）、iOS 15.0+，`UIBackgroundModes=processing,bluetooth-central,location`。二进制已确认内嵌 `authenticationRetried` / `sendAuthentication` / `参数解析错误` / `requestLocationAccess`。待实机复测。
+
+## 增补：拒绝帧双口径兼容 + 双向版本重试（2026-12-21，v0.1.18）
+- 用户反馈：安装 v0.1.17 后实机测试仍提示「车辆拒绝了蓝牙认证」，且**没有 resultCode**。
+- 二次定位：
+  - 当前代码的 `.rejected` 分支理论上必带 resultCode（payload 至少 1 字节），"无错误码"说明拒绝帧可能没被解析成 `.rejected`。
+  - 对照两个参考项目发现 `AA AC` 事件帧存在两套口径：壹跑按 4 字节小端声明长度、`messageType=bytes[5]`；lingpao 按 2 字节声明长度、`eventType=payload[0]`（bytes[10]）。当前实现只支持壹跑口径，若车机按 lingpao 口径返回则事件类型识别错位。
+  - 另一个可能：v0.1.17 的 minor 单向重试只做 8→9；若车机实为 1.8 而默认已按 9 认证，则不会降级。
+- 修复：
+  - `app/native/ios/VehicleKeyProtocol.swift` / `app/native/android/VehicleKeyProtocol.java`：事件帧长度统一按低 2 字节读取（兼容两种口径，拒绝帧 payload < 65535）；事件类型同时识别 `bytes[5]` 与 `payload[0]`；`VehicleKeyFrame.rejected` / `Frame` 携带原始帧字节。
+  - `app/native/ios/VehicleBluetoothPlugin.swift` / `app/native/android/VehicleKeyConnection.java`：拒绝提示附带 `resultCode` 与**原始回执十六进制**（无码时也显示原始帧）；认证阶段 `code9` 改为**双向翻转 minor**（9↔8）重试一次并持久化，覆盖车机实为 1.8 或 1.9 两种误判。
+- 验证：`npm run typecheck` / `npm run build` 通过；Swift/Java 由 GitHub Actions 构建验证。
+- 版本：`0.1.18`，build 41。
+- 出包与交付：commit `9783b0f` / tag `v0.1.18-bt-frame`，Actions run `50804614712`；macos-15-intel artifact `LeapControl-iOS-macos-15-intel`（artifact id `17440205347`，zip SHA256 `bb790f9a9bc98143531cfab321b4b27b7251be756d51833e5fc74d6187df0daa`）解出 `leapcontrol/零控-v0.1.18-ios.ipa`（6,968,330 字节，IPA SHA256 `d4dae3e1273a7b0e0f7238cff5e36fa8a24d5de43eb3e586da427c5259fde4c4`），bundle id `com.leapcontrol.app`、版本 `0.1.18`（build 41）、iOS 15.0+，`UIBackgroundModes=processing,bluetooth-central,location`。二进制已确认含 `无错误码`/`authenticationRetried`/`sendAuthentication`/`参数解析错误`/`requestLocationAccess`。待实机复测；若仍拒绝，错误提示会带 resultCode 与原始回执十六进制，可直接据此定位。
+
+## 增补：全链路诊断轨迹上报（2026-12-21，v0.1.19）
+- 用户反馈：安装 v0.1.18 后，扫描到车机、点击设备后「没有任何反应」——车机列表消失，过一会回到「重新连接」按钮，无错误提示。
+- 判定：v0.1.18 的改动只在拒绝帧解码与重试，未碰连接建立与扫描；"点了没反应"说明底层连接跑完一圈后 `close()` 了但失败原因没显示。协议字段已连续 5 版盲改未果，停止猜测，改为先拿完整链路数据。
+- 修复（诊断版）：
+  - `app/native/ios/VehicleBluetoothPlugin.swift`：新增 `trace` 环形缓冲（最多 24 条），在连接设备、发起 central.connect、didConnect、发现服务/特征、认证帧发送、收到回执（含前 48 字节 hex）、解码帧数、加密回执明文、认证通过、拒绝帧（code + 原始 hex）、关闭原因等各阶段埋点。`getSession` 在任一状态下返回 `diagnostic` 字段（轨迹用 ` | ` 拼接）。
+  - `app/src/features/vehicle/vehicleBluetooth.ts`：`VehicleSession` 增 `diagnostic` 字段，新增 `keyDiagnostic` 状态由 `getSession` 回填并暴露。
+  - `app/src/features/vehicle/BluetoothKeyCard.tsx` / `app/src/app.css`：非演示模式、未连接且存在诊断时，卡片顶部显示 `.bt-diagnostic` 块（长按可复制），便于用户一次性发回完整链路。
+- 验证：`npm run typecheck` / `npm run build` 通过；构建产物含「蓝牙诊断」「长按可复制」；Swift 由 GitHub Actions Xcode 构建验证。
+- 版本：`0.1.19`，build 42。
+- 出包与交付：commit `28624d3` / tag `v0.1.19-bt-diagnostics`，Actions run `50811689131`；macos-15-intel artifact `LeapControl-iOS-macos-15-intel`（artifact id `17442039718`，zip SHA256 `c1bd7ee0c307dfacc3ff88f13bf8f9616b8bf1feea610d7072594b33f588d180`）解出 `leapcontrol/零控-v0.1.19-ios.ipa`（6,972,951 字节，IPA SHA256 `ec067490bdb0f375c01bfb26e22b85c9e5a3394f228665c8f5226d3816e6fde9`），bundle id `com.leapcontrol.app`、版本 `0.1.19`（build 42）、iOS 15.0+，`UIBackgroundModes=processing,bluetooth-central,location`。二进制已确认含 Swift 埋点字符串（`认证帧已发送`/`收到回执`/`记录`），JS bundle 含「蓝牙诊断」「长按可复制」。待用户实机复测：点设备连接后，把卡片顶部「蓝牙诊断」块的内容（长按复制）发回即可一次定位。
+
+## 增补：车况改为手动刷新（2026-12-22，v0.1.20）
+- 用户反馈：每次打开 App 都会自动刷新车机状态，增加车辆电耗。要求改为仅手动刷新才更新，否则显示上次刷新的车况。
+- 定位：车况由 `cloudState` 查询驱动，原先有三重自动触发——`refetchOnWindowFocus: 'always'`（App 回前台）、`refetchInterval: 30_000`（持续轮询）、默认 `refetchOnMount`（数据过期即拉）；另有两个隐藏路径：`focusManager.subscribe` 在失败时聚焦自动重拉、原生采样结束后的 `invalidateQueries`；「保持哨兵」的 `SentryCheck` 每次进前台也会强制 `readVehicleReport()`。
+- 修复：
+  - 新建 `app/src/data/cloud/stateCache.ts`：按 `账号:车辆ID` 把上次车况与本机刷新时间存入 localStorage，提供读/写/按车清除/全部清除；异常和旧格式一律忽略。
+  - `app/src/features/context.tsx`：`cloudState` 用 `initialData` + `initialDataUpdatedAt` 直接填充上次车况；设 `staleTime: Infinity`、`refetchOnMount/WindowFocus/Reconnect: false`、`refetchInterval: false`，彻底关闭自动查询；删除聚焦自动重试与原生采样结束后的 invalidate；成功查询后写回本地缓存；退出登录清空缓存。`refresh()` 仍走 `refetch()`，手动按钮照常工作。
+  - `app/src/features/vehicle/useLiveSentry.ts`：保持哨兵检查改为只读缓存车况（其自带 30 分钟新鲜度校验，过期自动跳过），不再强制联网查询。
+  - `app/src/features/vehicle/Home.tsx` 刷新按钮加「手动刷新车况」提示；`settings/pages.tsx` 故障诊断说明同步改为手动刷新口径。
+- 验证：`npm run typecheck` / `npm run build` 通过；新增 `tests/state-cache.test.ts` 2/2；全量 171 项 168 通过（3 个鸿蒙 release 用例在 Windows 因缺 unzip/openssl 失败，与改动无关）。
+- 版本：`0.1.20`，build 43；commit `a46d257` / tag `v0.1.20-manual-refresh`。
+- 出包与交付：Actions run `50981908495`，macos-15-intel artifact id `17515441926`（zip SHA256 `5117a4130bae584e97c5bc2115aaee24c8b8bd445b41d2d2b71c0af09e1a9f89`）解出 `leapcontrol/零控-v0.1.20-ios.ipa`（6,972,926 字节，IPA SHA256 `016c04b3fdf7056fd4c8aca752b147419c65c32cc9eb5206de9a54cd84a37217`），bundle id `com.leapcontrol.app`、版本 0.1.20（build 43）、iOS 15.0+，`UIBackgroundModes=processing,bluetooth-central,location`。JS bundle 已确认包含「手动刷新车况」与 `leapmore.last-car-state:` 缓存键。
+
+## 增补：蓝牙钥匙接入云端真实协议版本与距离标定（2026-12-22，v0.1.21）
+- 背景：yipao 源码分析确认，之前 5 版盲改认证帧字段方向错；真正缺的是云端下发的①协议版本、②距离标定（③快速重连 AA EE 暂未做）。核实魔搭服务端与 App 侧凭据/签名能力后，选择 App 直连方案（复用证书接口同款凭据与动态 host，不新增登录链路、不改魔搭）。
+- 改动：
+  - `app/src/data/cloud/LiveClient.ts`：新增 `fetchBLEProtocolMinor()`（POST `{appCenter}/carownerservice/v3/api/commoninfo/sync`，老链路签名，取 `data.list[0].bluetoothInfo` 末段版本，`cloudProtocolMinor` 口径 major>1 或 minor>=9→9）与 `fetchBLECalibration()`（POST `{globalHost}/app/app-global-service/v3/api/bluetoothkey/getAnchorPoint/calibrateParams`，新网关签名，取 `data.anchorPointParams` 并校验 4 段格式）。两者在 `getBluetoothKey()` 里 best-effort 调用，失败降级、不阻断证书获取；作为可选字段 `protocolMinor`/`calibrationText` 随 ticket 下传。
+  - `app/src/features/vehicle/vehicleBluetooth.ts`：`enrollKey({ ...ticket, ... })` 自动透传新字段，无需改动。
+  - iOS `VehicleBluetoothPlugin.swift`：`VehicleKeyEnrollment`/`Link` 加 `calibration`/`minorFromCloud` 字段（可持久化、旧记录默认 nil/false）；enroll 时云端 `protocolMinor` 优先于广播推断；扫描处广播版本不再覆盖云端版本；code9 翻转时清 `minorFromCloud` 并保留标定；认证/确认保存均透传标定。
+  - iOS `VehicleKeyProtocol.swift`：`authenticate` 增加 `calibration` 参数；新增 `calibrationText(_:zone:)` 校验并按感应区档位应用（默认档保留云端解锁标定，较近/较远用 04/07），非法或缺失时回退写死值。
+  - Android `VehicleKeyConnection.java`：`Credential` record 加 `calibration`/`minorFromCloud` 并持久化（encode/decode/fromCall/withMode/withMinor/withZone/confirmed 全构造点同步）；云端 `protocolMinor` 优先、扫描广播不覆盖；认证传入标定。
+  - Android `VehicleKeyProtocol.java`：新增带 `cloudCalibration` 的 `authenticate` 重载与 `calibrationText()` 校验应用（旧重载保留），认证优先用云端标定、否则写死值。
+  - 同步更新 `native/android-test` 两处 Credential 构造点（补 `null, false`）。
+- 验证：`npm run typecheck` / `npm run build` 通过；全量 171 项 168 通过（3 个鸿蒙 release 用例在 Windows 因缺 unzip/openssl 失败，与改动无关）；原生 Swift/Java 由 GitHub Actions Xcode 构建验证。
+- 版本：`0.1.21`，build 44。
+- 出包与交付：Actions run `51004707293`，macos-15-intel artifact id `17524920530`（zip SHA256 `3878153eeb498df413dd032ccdce83806b9aaf3bf5e399a33b970478e3622d8d`）解出 `leapcontrol/零控-v0.1.21-ios.ipa`（6,977,000 字节，IPA SHA256 `6dbafc2b03e515b0f906e4c9f21f5b2f109a685099993abdc434fddac12c49a0`），bundle id `com.leapcontrol.app`、版本 0.1.21（build 44）、iOS 15.0+，`UIBackgroundModes=processing,bluetooth-central,location`。已确认 JS bundle 含两个云端接口路径与 `protocolMinor`/`calibrationText`，Swift 二进制含 `minorFromCloud`/`calibrationText`。
+
+## 增补：行程详情地图轨迹回放（2026-12-22，v0.1.22）
+- 用户诉求：参照 lpauto-release 的 trip-track-demo 动图，以及魔搭创空间「行程轨迹工作台」的回放效果，改造行程详情页地图轨迹呈现。
+- 现状基础：AmapView 已有高德深色底图、按速度分色轨迹、起终点标记与选点交互；`tripTimeline()` 已逐点算好速度/SOC/累计里程，数据齐全。默认底图沿用「跟随系统」。
+- 改动：
+  - 新增 `app/src/features/records/TripPlayback.tsx`：回放状态 hook `useTripPlayback`（requestAnimationFrame 按真实行程时长推进，倍速 ×5/×15/×30/×60 对齐魔搭工作台；播放到终点自动停；拖动进度条定位）与控制条（播放/暂停、进度、实时 速度/电量/里程、倍速、跟随车、全览）。
+  - 新增 `app/src/features/records/playbackMath.ts`：`interpolateAt()` 按时间戳在轨迹点间线性插值，车标平滑移动、速度同步插值；端点钳制、速度缺失回退、同时间戳防除零。
+  - `AmapView.tsx`：新增 `playbackAt`/`playbackFollow`/`fitSignal` 三个 props；SVG 上绘制带速度读数的绿色车标（大圆点+halo+km/h）；回放时车标接近视口边缘自动平移跟随；`fitSignal` 变化触发 fit 整段路线（全览）。保留原选点交互，回放时点轨迹会停止回放。
+  - `pages.tsx` 的 `TripDetailContent`：接入回放 hook 与控制条；回放与手动选点互斥；全览会清除回放/选点状态。
+  - `app.css`：新增 `.trip-playback*` 与 `.amap-playback-*` 样式，复用现有主题变量。
+- 验证：`npm run typecheck` / `npm run build` 通过；新增 `tests/playback-math.test.ts` 6/6；全量 177 项 174 通过（3 个鸿蒙 release 用例在 Windows 因缺 unzip/openssl 失败，与改动无关）。构建产物已确认含「播放回放/全览轨迹/trip-playback-*」字符串。
+- 版本：`0.1.22`，build 45。
+- 出包与交付：Actions run `51028382984`，macos-15-intel artifact id `17535116172` 解出 `leapcontrol/零控-v0.1.22-ios.ipa`（6,979,160 字节，IPA SHA256 `eab49d04aa493ebbba7f3981b6bf7813dbd87fadd0dae9c70b46ed3ae1164b73`），bundle id `com.leapcontrol.app`、版本 0.1.22（build 45）、iOS 15.0+，`UIBackgroundModes=processing,bluetooth-central,location`。已确认 JS bundle 含「播放回放/暂停回放/全览轨迹/回放时跟随车辆/回放进度」与 `trip-playback`/`amap-playback-car` 等新字符串。
+
+## 增补：驻车条数统计与充电空态清理（2026-12-22，v0.1.23）
+- 用户反馈：驻车页顶部缺统计项（应按旁边时间选择项统计并展示条目）；充电无记录时仍显示「当前已关闭采样，可选择数据源开始记录」和「选择数据来源」按钮，与实际只用魔搭数据源不符。
+- 改动：
+  - `app/src/features/records/ParkedDrains.tsx`：抽出 `visibleParkedDrains(drains, period)`，把「按时间范围筛选 + 最近一次只取最新一段」统一成单一口径，汇总卡与条目列表共用。
+  - `app/src/features/records/pages.tsx`：记录类型切换标签改为动态 `驻车 (N)`；N 由 `visibleParkedDrains()` 按当前时间范围计算，顶部统计与下方条目/汇总实时一致。
+  - `EmptyRecords()` 删除旧数据源分支及按钮，空态只保留图标 + 「暂无行程/充电记录」。
+- 验证：`npm run typecheck` / `npm run build` 通过；全量 177 项 174 通过（3 个鸿蒙 release 用例在 Windows 因缺 unzip/openssl 失败，与改动无关）。
+- 版本：`0.1.23`，build 46；commit `a5aadc2` / tag `v0.1.23-record-ui`。
+- 出包与交付：Actions run `51032117261`，macos-15-intel artifact id `17534479291` 解出 `leapcontrol/零控-v0.1.23-ios.ipa`（6,978,892 字节，IPA SHA256 `34bee50db3fa6970fd33ce9fb675da0a9d78f578af0b61fb7373ab90f21fb96f`），bundle id `com.leapcontrol.app`、版本 0.1.23（build 46）、iOS 15.0+，`UIBackgroundModes=processing,bluetooth-central,location`。已确认 JS bundle 含「暂无充电记录」与「驻车 (」。
+
+## 增补：驻车汇总行与行程回放遥测面板（2026-12-22，v0.1.24）
+- 用户反馈：驻车不要用标签括号计数，要和行程/充电一样有一行汇总行（归档次数、累计待机耗电、日均掉电率），汇总与明细参照截图设计；行程详情回放参照魔搭工作台，车标用三角形并在上方显示速度，功率/温度/速度用曲线，其他数据在状态板呈现。
+- 改动：
+  - `RecordSummary.tsx` 新增 `ParkedSummary()`，复用行程/充电的 `period-summary` 汇总行结构，驻车三项指标配色沿用截图（耗电绿、掉电率橙）；`ParkedDrains.tsx` 始终渲染该汇总行，标题恢复为「驻车」，不再在标签里显示 `(N)`。
+  - `measurements.ts` 的 `TrackSample` 扩展 `voltage/current/power/batteryTemp/interiorTemp`，`Trip` 新增 `telemetry`；`modelsource.ts` 把魔搭轨迹点 `voltage_v/current_a/battery_temp_c/interior_temp_c` 映射进遥测，并按 `V×A/1000` 算功率（保留充放电正负号）；`tripTimeline()` 合并遥测，无需额外网络请求。
+  - `AmapView.tsx` 回放车标改为绿色三角形 + 上方速度胶囊；`TripPlayback.tsx` 底部读数改为 速度/SOC/功率/电池温度。
+  - 新增 `PlaybackTelemetry.tsx`：速度、功率、电池温度三条曲线（带回放游标、当前值、区间），下方状态板显示电压、电流、功率、电池温度、车内温度、电量、里程、时刻；`app.css` 补充对应样式。
+- 验证：`npm run typecheck` / `npm run build` 通过；全量 177 项 174 通过（3 个鸿蒙 release 用例在 Windows 因缺 unzip/openssl 失败，与改动无关）。
+- 版本：`0.1.24`，build 47；commit `d12a800` / tag `v0.1.24-telemetry`。
+- 出包与交付：Actions run `51047846650`，macos-15-intel artifact id `17541429893` 解出 `leapcontrol/零控-v0.1.24-ios.ipa`（6,980,130 字节，IPA SHA256 `c8b92aa13833229080b81d0a8dfd572d1178f8c6b7c03d301d09bda9a766b651`），bundle id `com.leapcontrol.app`、版本 0.1.24（build 47）、iOS 15.0+，`UIBackgroundModes=processing,bluetooth-central,location`。已确认 JS bundle 含「轨迹曲线/电池温度/日均掉电率/累计待机耗电」与 `trip-telemetry`/`amap-playback-triangle` 等新字符串。
+
+## 增补：回放控制条布局与曲线选点（2026-12-22，v0.1.26）
+- 用户反馈：控制条倍速与实时数据固定成两行，按钮不能上下跳动；曲线增加电量；三角形顶角指向行车方向；去掉底部原「行程采样」信息栏；曲线下方电压/电流/里程移到进度条下方，重复项取消。随后追加：拖轨迹要同步实时数据与曲线，拖曲线也要同步轨迹与实时数据。
+- 改动：
+  - `TripPlayback.tsx` 重排为 播放/进度、7 项实时读数、倍速+工具 三块，CSS 用 grid 固定读数行与倍速行，读数增加电压/电流/里程；`app.css` 同步调整。
+  - `PlaybackTelemetry.tsx` 新增电量曲线，曲线下只保留车内温度与时刻；`pages.tsx` 移除行程详情底部 `RecordFaces` 的采样曲线栏。
+  - `playbackMath.ts` 新增 `headingAt()` 按轨迹段求航向；`AmapView.tsx` 三角形按航向旋转（速度胶囊保持水平）；新增单测。
+  - 双向联动：地图 `onRouteSelect` 在回放态直接 `playback.seek()`；曲线 SVG 支持 pointer 按下/拖动按横向比例换算时间并 `onSeek()`，地图车标、进度条读数、四条曲线同步。
+- 验证：`npm run typecheck` / `npm run build` 通过；test 175/178（3 个鸿蒙用例为既有 Windows 缺工具失败）。
+- 版本：`v0.1.25` 为中间布局版本（commit `56a7877`）；最终版本 `0.1.26`，build 49，commit `d630271` / tag `v0.1.26-scrub-sync`。
+- 出包与交付：Actions run `51054452341`，macos-15-intel artifact id `17545042407` 解出 `leapcontrol/零控-v0.1.26-ios.ipa`（6,980,303 字节，IPA SHA256 `f9be43751f13fb47102256d83668c08a91cb1cb878ffa62539c55eabbbe6c0fa`），bundle id `com.leapcontrol.app`、版本 0.1.26（build 49）、iOS 15.0+，`UIBackgroundModes=processing,bluetooth-central,location`。已确认 JS bundle 含 `trip-playback-actions`/`trip-playback-tools`、「轨迹曲线/电量 · 电池温度/车内温度/可拖动选点」，且旧「行程采样」栏文案已移除。
+
+## 增补：回放面板精简（2026-12-22，v0.1.27）
+- 用户反馈：曲线下方的车内温度、时刻也删掉；倍速最右两个图标按钮删掉；滑动曲线不要触发「导出轨迹」。
+- 改动：`PlaybackTelemetry.tsx` 删除曲线下状态板；`TripPlayback.tsx` 移除跟随/全览按钮及相关 props；`pages.tsx` 去掉 `playbackFollow`/`fitSignal` 状态，并在行程详情左滑手势排除列表中加入 `.trip-playback`、`.trip-telemetry`，避免曲线拖动误触导出；`app.css` 清理相应样式。
+- 验证：`npm run typecheck` / `npm run build` 通过；test 175/178（3 个鸿蒙用例为既有 Windows 缺工具失败）。
+- 版本：`0.1.27`，build 50，commit `d787879` / tag `v0.1.27-playback-trim`。
+- 出包与交付：Actions run `51058059478`，macos-15-intel artifact id `17547945428` 解出 `leapcontrol/零控-v0.1.27-ios.ipa`（6,979,879 字节，IPA SHA256 `eb94d3ea6ab991b1b751ee18c61c42ac47e137a0077676109735538bb0a7fe91`），bundle id `com.leapcontrol.app`、版本 0.1.27（build 50）、iOS 15.0+，`UIBackgroundModes=processing,bluetooth-central,location`。已确认 JS bundle 中 `trip-telemetry-board`/`trip-playback-follow`/`trip-playback-tools` 均已移除，`trip-playback-rates` 与「可拖动选点」保留。
+
+## 增补：魔搭驻车/温度算法、v0.2.0 蓝牙差异评估与首页车窗修复（2026-12-23，v0.1.28 / 魔搭 6.0.4）
+### 魔搭服务端 `lp-tracker-ms` 6.0.4（需覆盖上传 12 个文件并重启创空间）
+- 问题：22→23 日长时驻车掉约 2 km 续航却显示「暂无长时驻车掉电记录」；22 日电池最低温未更新；胎压为空属本车无 TPMS 自动采集的正常现象。
+- 根因：`poller.py::_flush_watch` 门槛 `soc_drop < 0.8` 与 `db.py::record_parked_drain` 门槛 `soc_drop < 0.5` 过高（2 km ≈ 0.4~0.5% SOC）；且只有发车/插枪或满 24h 且 ≥1.5% 才落盘。每日健康快照 `_observe_daily_health_snapshot` 强制 `effective_driving`，驻车态即使有 `min_battery_temp_c` 也直接跳过，同日刷新还要求降温 ≥1.0°C。
+- 修复：门槛统一降至 0.3%，长时驻车每 6 小时按同一 `start_ts_ms` 幂等刷新一次；电池最低温改为行车/驻车/充电共同取自然日最低，同日 0.05°C 变化即更新；弹窗注明胎压未上报显示 `--` 不影响温度记录。
+- 产物：`leapcontrol/魔搭部署/lp-tracker-ms.zip`（6.0.4，12 个根目录文件）；模拟验证 12 小时 61.6→61.1% 掉电与 6.0→2.5°C 温度快照均正确。
+
+### v0.2.0 源码蓝牙钥匙算法对比（附件 `LeapMore-v0.2.0-source.zip`）
+- 结论：**不可整体替换**。v0.2.0 的蓝牙更新集中在「个人后端完整配对」的授权签发、原机续用与诊断（`VehicleKeyGrant.swift`、`VehicleKeyDiagnostics.swift`、`PairedVehicle*`、`keyDiagnostics.ts`、`docs/backend-bluetooth.md`），文档明确写明云端签发与近车认证仍待实车验证；其手机直连认证反而回退了本项目 v0.1.21 已落地的云端真实 minor/标定、完整 plainText、`supportsButton=1`、事件帧双口径与 resultCode 诊断。
+- 可直接复用的一项：`VehicleKeyProtocol.protocolMinor(_ uuid:)` 同时兼容 CoreBluetooth 短服务 UUID（`0109`）与完整 128 位形式；已移植到本项目 `VehicleBluetoothPlugin.swift`。
+- 诊断记录思路（区分手动/自动连接、只记编译期标签与错误码）与本项目 v0.1.19 全链路 trace 等价，无需重复搬运。
+
+### 首页车窗控制不可点选（v0.1.28）
+- 根因：v0.1.20 改为手动刷新并缓存车况后，超过 30 分钟进入 `stale`；`controls.tsx` 的 `canToggleWindow` 额外要求 `model.scenario !== 'stale'` 与 `windowPosition !== 'unknown'`，导致仅车窗按钮置灰（车门/后备箱/遮阳帘不受此限）。另 `LiveClient.mapState` 要求四路车窗信号齐全才判定 `windowOpen`，缺报一路即永久未知。
+- 修复：`canToggleWindow` 仅受 `cmd.reason('window')`（授权/行驶态/停车挡）约束；`mapState` 改用 `deriveWindowOpen()` 按已上报信号汇总；状态未知时点击默认打开开度选择或安全执行「关闭车窗」，避免误开。
+- 验证：`npm run typecheck` / `npm run build` 通过，test 177/180（3 个既有 Windows 缺工具鸿蒙用例）；新增 `tests/window-control.test.ts`。
+- 版本与出包：`0.1.28`，build 51，commit `9a13924` / tag `v0.1.28-window-and-minor`。首次 run `51217475953` 因 macOS 排队超时被取消（非代码失败），重新手动触发 run `51220081807` 的 `macos-15-intel` 成功，artifact `17616287514` 解出 `leapcontrol/零控-v0.1.28-ios.ipa`（6,980,014 字节，IPA SHA256 `4314bf68c53003a4f32c1c9dfee1d05027fe3697d73df01168d720b185b66b76`）；bundle id `com.leapcontrol.app`、iOS 15.0+、`UIBackgroundModes=processing,bluetooth-central,location`，JS bundle 含「车窗状态未知」。
+
+## 增补：魔搭服务端 6.0.5～6.0.15 持续迭代（2026-12-23～12-24）
+
+产物统一为 `leapcontrol/魔搭部署/lp-tracker-ms.zip`（12 个根目录文件），在魔搭创空间覆盖上传并重启生效；域名仍为 `https://paulzhaojoy-lp-tracker.ms.show`。
+
+| 版本 | 变更 |
+| --- | --- |
+| 6.0.4 修订 | 修复 `service.py` 的 `TRACKER_SERVICE_VERSION` / `VERSION_CODE` 漏改，`/health` 与 `tracker-version.json` 一致报 6.0.4 |
+| 6.0.5 | 新增「当前驻车实时掉电（观察中）」只读展示卡片（`poller.parked_watch_snapshot`、`service.get_live_parked_drain`、`GET /api/parked-drains/live`），仅 Web 弹窗展示、不写库不归档 |
+| 6.0.6 | `/api/parked-drains/live` 加 `getattr` 兼容与 try/except 异常返回 `error`；前端单独 catch，异常时仍显示归档表与快照 |
+| 6.0.7 | 修正确认真因：`_parked_watch_by_vin` 属于 `poller.processor` 而非 `poller`，改为 `self.processor._parked_watch_by_vin.get(clean_vin)`，消除 HTTP 500 |
+| 6.0.8 | 实时驻车卡片的「当前剩余续航」改为「剩余续航变化」（`起点 km → 当前 km -X km`），watch 记录 `start_range_km` / `last_range_km`，旧 watch 惰性回填首次采样续航并标注不可回溯 |
+| 6.0.9 | 驻车归档门槛由 0.3% 降至 **≥0.1% SOC**，移除 0.05 kWh 最小能量过滤，保留时长门槛与 `start_time_ms` 幂等防重 |
+| 6.0.10 | `parked_drain_logs` 新增 `start_range_km` / `end_range_km`（SQLite/PG DDL 与自动迁移），归档表与 App 同步展示「SOC 变化 / 剩余续航变化 / 驻车最低电池温 / 哨兵占比」 |
+| 6.0.11 | `trips` 新增 `start_range_km` / `end_range_km` / `energy_kwh`，`track_points` 新增 `remaining_range_km`（含自动迁移）；`list_trips` 对历史行程按官方分项能耗或 SOC 差×容量现算 `energy_kwh` |
+| 6.0.12 | 魔搭行程右侧详情卡对齐 App 的 11 项指标（新增估算耗电、百公里电耗、起始/结束表显续航、续航达成率），`updateTripRangeMetrics()` 用轨迹点首尾续航兜底 |
+| 6.0.13 | 修复 `/api/trips/stop` 手动结束漏写 `end_range_km` / `energy_kwh`，结束续航按末采样→末轨迹点→随后驻车观察起点兜底，并自愈历史行程 |
+| 6.0.14 | 无信号地库出发按上一驻车基线继承 `start_range_km`，开单瞬间缺失则在首个有效 `remaining_range_km` 一次性回填；历史缺起始续航按首轨迹点→出发前驻车基线补齐写回 |
+| 6.0.15 | 登录页去掉「离谱汽车· 」前缀（含中点与空格），标题与 `<title>` 统一为「行程轨迹工作台」 |
+
+## 增补：驻车归档明细、行程续航字段与蓝牙认证突破（2026-12-23～12-24，v0.1.29～v0.1.32）
+
+- **v0.1.29 / build 52**（`v0.1.29-parked-details`）：配合魔搭 6.0.10，`modelsource.ts` 映射 `ParkedDrain.startRangeKm` / `endRangeKm` / `energyKwh`；`ParkedDrains.tsx` 的三列汇总与卡片展示 SOC 变化、剩余续航变化、驻车最低电池温。Actions run `51258468256` 的 `macos-15-intel` 成功产出 `零控-v0.1.29-ios.ipa`（6,980,259 字节，SHA256 `76031ab96e049a287a57885cd348f4b4e7d9d50b1173c8cda5828d8f8fe006f8`）。
+- **v0.1.30 / build 53**（`559b772` / `v0.1.30-parked-align`）：驻车汇总改为静态三列等宽居中、数字统一 24px 同一水平线，去掉 tab 2 内多余的 `.parked-page` 包裹以消除双重内边距，卡片宽度与充电页一致；`.github/workflows/ios-ipa.yml` matrix 精简为 `[macos-15-intel]`。GitHub 公共 macOS runner 持续拥堵，本版未单独出包，改动并入后续版本。
+- **v0.1.31 / build 54**（`405e702` / `v0.1.31-ble-auth`，蓝牙诊断突破）：实车诊断日志证实**车辆其实已通过认证**——`0;2;2.0.0` 是官方认证应答（锁状态 2=闭锁、版本 2.0.0），`1;007783B4` 是快速重连凭证，`AAAC02000003020000000701` 是区域事件「进入解锁区域」(bytes[5]=3, area=1, 尾字节 `07` 为 CRC8)，最后「关闭(认证中):蓝牙连接已关闭」来自 App 主动 `disconnectKey`。修复两处解析 bug：① `VehicleBluetoothPlugin.swift` 认证成功正则 `^0;[^;\r\n]+;?$` 只接受 1~2 段，漏掉带版本号的 `0;2;2.0.0`；② `VehicleKeyFrameDecoder` 把 payload[0]（CRC8）当 eventType，导致区域帧被判「解码出 0 帧」。改为按官方首字段分派（`0`=认证并取锁状态、`1`=重连凭证），事件帧用 `bytes[5]` 判 messageType 并新增 `.areaEvent` 诊断；同步修 Android 对应实现。本版未单独出包，改动并入 v0.1.32/v0.1.33。
+- **v0.1.32 / build 55**（`73b08f4` / `v0.1.32-trip-and-control`）：配合魔搭 6.0.11，`modelsource.ts` 映射 `startRangeKm` / `endRangeKm` / `energyKwh` 并从轨迹点起止续航兜底，补齐行程详情「估算耗电 / 百公里电耗 / 起始表显续航 / 结束表显续航 / 续航达成率」。同时首次尝试把标准远控改走区域网关（后被 v0.1.37 证实与 `oppwd` 加密口径冲突并回退）。本版未单独出包，改动并入 v0.1.33。
+
+## 增补：每日签到官方复核与构建通道迁移（2026-12-24，v0.1.33）
+
+- **每日签到假成功修复**（`bd4046a` / `v0.1.33-daily-checkin`）：与源项目 `LeapMore-v0.2.0` 及 IPA 逐字节比对确认签到实现完全一致，根因是本项目本地 `done` 永久跳过复查、`submitted` 标记绕过官方提交。`useAutoCheckIn.ts` 改为每次回前台对缓存 `done` 向官方账号网关复核（60 秒节流），官方未签到则清缓存重办；取消 `submitted` 跳过分支，统一以官方 `signInState` 为准。iOS `DirectQuickRuntime.swift` 新增 `DirectQuickVault.appRead`，`LeapCheckInPlugin.swift` 改用与 `LeapVaultPlugin.read` 一致的 App Group 迁移读取路径。
+- **构建通道迁移**：GitHub Actions 的 `macos-15-intel` 长期排队超时、runner 分配失败（`macos-14` 标签已下线），Bitrise 注册遭免费邮箱域名拦截，最终切到 **Codemagic**（`codemagic.yaml`：`mac_mini_m2`、Node 24、Xcode latest、`cd "${CM_BUILD_DIR:-$PWD}/app"`、artifacts `app/ios/build/*.ipa`）。期间修复 Swift 编译错误 `VehicleLockAction` 无 `.none` 成员（改为 `active: true`，commit `fc5d8ca`）。
+- **出包与交付**：`leapcontrol/零控-v0.1.33-ios.ipa`（7,051,167 字节，SHA256 `b5b094bb8d032a55651e6a26c80fcc117c5ae58eb06649a095bce9a04e73961b`），主 App 与 Widget 均 0.1.33/build 56；Codemagic 下载时文件名中的中文「零控」被剥离，以 Info.plist 版本号为准。
+
+## 增补：蓝牙钥匙配置回执、code17 重试与 AA EE 快速重连（2026-12-24，v0.1.34 / v0.1.35）
+
+- **v0.1.34 / build 57**（`12f97b1`）：依据实车日志定位配置回执 `2;00;3` 的字段顺序是 `2;<结果码>;<命令号>`（`00` 成功、`3` 配置命令），而 `acceptsConfiguration` 写成期待 `2;3;0`/`2;3;00`，把车端「配置成功」误判为拒绝并 `clearPassive()`。修复 iOS/Android 两端判定并新增 `isConfigurationReply`。交付 `零控-v0.1.34-ios.ipa`（7,051,311 字节，SHA256 `6c82e0e2bf4442eeea0339738e3384e6c15d9a396dee0edde0e8af4901093bdd`）。
+- **v0.1.35 / build 58**（`eb30a17` → `e336cb3` → `1c0c02e`）：
+  - 用户实测认证帧 `AAAE3301 len=311` 后车端回 `resultCode=17 加密芯片无应答`（与壹跑实车测试向量同构，属车端 SE 侧问题）。新增恢复策略：等待 1.2 秒按原 minor 重发，二次失败翻转 minor `9 ↔ 8` 再试 0.8 秒。
+  - 对照小零助手「数字钥匙」界面，确认协议口径（v2.0→minor=9→v1.9、AA AE 尾 `[1,9]`、SM2/SM4）已一致；补齐两项关键差距：① 车端下发 `1;<hex>` 快速重连凭证后保存到 Keychain，下次优先发 `AA EE` + 16 字节 SM3/SHA256 摘要，被拒或构造失败自动回退完整 `AA AE`；② 配置失败不再 `clearPassive()`，降级为手动蓝牙控锁并保留钥匙。诊断日志扩充算法 profile、距离标定串、云端版本、重连凭证与重试 minor。
+  - 修复 Codemagic 编译错误 `VehicleKeyProtocol.swift:306 cannot convert Void to Bool`（`lm_sm_digest` 为 Void 返回，移除误用的 `guard`）。
+  - 交付 `零控-v0.1.35-ios.ipa`（7,056,058 字节，SHA256 `b215c2e61272a502b57fb624cef54bfa705a66a0af80dcfd4ffc715c859452d1`）；用户实测**蓝牙钥匙已可用**。
+
+## 增补：电池温度明细页、驻车实时观察与明细折叠展开（2026-12-24，v0.1.36）
+
+- **记录页新增第 4 个 tab「电池温度」**：与行程/充电/驻车并列，URL `?tab=health`，可与驻车、统计左右滑动串接。新增 `HealthSnapshots.tsx` 呈现魔搭 `/api/health-snapshots` 每日四轮胎压（kPa→bar 两位小数、未上报 `--`）与动力电池最低温明细，按 `recordPeriod` 过滤；数据层 `modelsource.ts` 新增 `fetchModelScopeHealthSnapshots`，`context.tsx` 并行拉取并暴露 `healthSnapshots`。
+- **驻车汇总行可展开实时观察**：`RecordSummary.tsx` 的 `ParkedSummary` 由静态三列改为可点击展开/收起，展开显示魔搭 `/api/parked-drains/live` 实时掉电观察卡片（驻车起点、已驻车时长、SOC 变化、剩余续航变化、驻车最低电池温、哨兵占比及「仅展示 · 不计入归档」说明）。
+- **驻车记录明细默认简洁 + 点击展开**（按用户两张截图）：默认态显示起止时间、`休眠静置 / 哨兵开启` 标签、静置时长·哨兵占比·最低电池温与淡展开箭头；展开态显示 SOC 变化、剩余续航变化、驻车最低电池温明细与掉电幅度·待机耗电·折算日掉电三项指标（展开态最低电池温从副行移入明细，避免重复）。折叠状态由 `data-page-fold` 与 `useSavedPageView` 记忆。
+- 验证：`pnpm typecheck` / `pnpm build` 通过；版本 `0.1.36` / build 59，提交 `4d91ecd`（10 文件，+347/-59），含 v0.1.30～v0.1.35 全部改动。
+
+## 增补：远控操作密码错误修复（2026-12-24，v0.1.37）
+
+- **现象**：v0.1.36 蓝牙钥匙已可用，但远程控车弹「零跑操作密码错误，请核对后再试」（云端业务码 4）。
+- **根因**：v0.1.32 的提交 `73b08f4` 新增 `postRegionalControl`，把标准远控改走区域网关 `/app/app-control-service/v3/api/appremotectl` + 老链路短 MD5 表单签名（`account.token`），而表单里的 `oppwd` 仍按源项目 v2.0 口径、用 `car.accessToken` 派生 AES-CBC 加密。PIN 校验接口（走 `CAR_BASE` v2.0 签名）能通过，区域网关下发时却把 `oppwd` 判为操作密码错误。
+- **修复**：`LiveClient.ts` 移除 `regionalControlOrigin` / `postRegionalControl`，恢复源项目 `post('v3/api/appremotectl', payload)`（v2.0 HMAC `signedHeaders`），保留源项目既有的 `queryRoutedCommand` 区域回执 GET 查询；`sendCommand` 与源项目逐行一致。蓝牙钥匙相关代码未动。
+- **验证与交付**：`pnpm typecheck` / `pnpm build` 通过；版本 `0.1.37` / build 60，提交 `0bc6d46`；`leapcontrol/零控-v0.1.37-ios.ipa`（7,058,564 字节，SHA256 `2ac232d91051f5bb7859c16041003ad691b65d5fde5b88f7a2a935bf06a64ed1`），主 App 与 Widget 均 0.1.37/build 60、Bundle ID `com.leapcontrol.app(.widget)`、iOS 15.0、CodeResources 齐全。前端确认含电池温度 tab、驻车折叠展开、实时观察与 `verifyoperatepwdnew`，区域网关仅保留 GET 回执查询，无 POST 下发。
+
+## 版本与交付清单（v0.1.28～v0.1.37）
+
+| 版本 | build | 关键改动 | 交付 IPA / SHA256 |
+| --- | --- | --- | --- |
+| 0.1.28 | 51 | 首页车窗修复、短服务 UUID 兼容 | `零控-v0.1.28-ios.ipa` / `4314bf68…b66b76` |
+| 0.1.29 | 52 | 驻车 SOC/续航/最低温明细（魔搭 6.0.10） | `零控-v0.1.29-ios.ipa` / `76031ab9…fe006f8` |
+| 0.1.30 | 53 | 驻车汇总三列对齐、Actions matrix 精简 | 未单独出包（runner 拥堵，并入后续） |
+| 0.1.31 | 54 | 蓝牙认证首字段分派、CRC8 区域帧诊断 | 未单独出包（并入 v0.1.32/v0.1.33） |
+| 0.1.32 | 55 | 行程续航/耗电字段、首次远控网关调整 | 未单独出包（并入 v0.1.33） |
+| 0.1.33 | 56 | 每日签到官方复核、Codemagic 构建通道 | `零控-v0.1.33-ios.ipa` / `b5b094bb…397961b` |
+| 0.1.34 | 57 | 蓝牙配置回执 `2;00;3` 修复 | `零控-v0.1.34-ios.ipa` / `6c82e0e2…1093bdd` |
+| 0.1.35 | 58 | code17 重试、AA EE 快速重连、手动控锁降级 | `零控-v0.1.35-ios.ipa` / `b215c2e6…859452d1` |
+| 0.1.36 | 59 | 电池温度 tab、驻车实时观察、驻车明细折叠 | 未单独归档（用户实测蓝牙钥匙已可用） |
+| **0.1.37** | **60** | **恢复源项目 v2.0 签名远控，修复操作密码错误** | **`零控-v0.1.37-ios.ipa` / `2ac232d9…06a64ed1`** |
+
+> 所有 IPA 均为未签名包，用 AltStore / Sideloadly / 爱思助手选自己的 Apple ID 重签侧载；SideStore 勾选「Keep App Extensions」保留桌面小组件。当前 `master` 分支为 Codemagic 构建分支，`main` 分支为较早的整仓库快照。
