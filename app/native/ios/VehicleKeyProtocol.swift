@@ -303,7 +303,7 @@ final class VehicleKeyProtocol {
         var digest = [UInt8](repeating: 0, count: 32)
         let header = [UInt8](frame)
         if keyType == .sm {
-            guard lm_sm_digest(header, header.count, &digest) else { throw VehicleKeyError.encryption }
+            lm_sm_digest(header, header.count, &digest)
         } else {
             digest = Array(SHA256.hash(data: frame))
         }
