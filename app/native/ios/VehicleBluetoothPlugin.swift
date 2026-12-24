@@ -257,6 +257,7 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
         var calibration: String?
         var minorFromCloud: Bool
         var authenticationRetried = false
+        var chipRetryCount = 0
         var configurationConfirmed = false
         var phase = Phase.starting
         var connecting: CAPPluginCall?
@@ -897,6 +898,30 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
                 link.pending = nil
                 close("车辆拒绝了蓝牙指令\(detail)。")
             } else if link.phase == .authenticating {
+                // code17=加密芯片无应答：车端 SE 刚建立连接时可能尚未就绪，或 minor 不符导致芯片侧不回。
+                // 先等待 1.2 秒按原 minor 重发一次；仍失败则翻转 minor 9↔8 再试一次，再失败才报错。
+                if code == 17, link.chipRetryCount < 2 {
+                    link.chipRetryCount += 1
+                    if link.chipRetryCount == 2 {
+                        link.minor = link.minor >= 9 ? 8 : 9
+                        link.minorFromCloud = false
+                        if let saved = enrollment, saved.minor != link.minor {
+                            let upgraded = VehicleKeyEnrollment(identity: saved.identity, material: saved.material,
+                                modernCar: saved.modernCar, peripheral: saved.peripheral, minor: link.minor,
+                                calibration: saved.calibration, minorFromCloud: false, mode: saved.mode,
+                                pending: saved.pending, zone: saved.zone, appliedZone: saved.appliedZone)
+                            try? upgraded.save()
+                            enrollment = upgraded
+                        }
+                    }
+                    let delay: TimeInterval = link.chipRetryCount == 1 ? 1.2 : 0.8
+                    record("加密芯片无应答，\(delay) 秒后以 minor=\(link.minor) 重发认证")
+                    after(delay, "", action: { [weak self] in
+                        guard let self, self.link === link, link.phase == .authenticating else { return }
+                        self.sendAuthentication(link)
+                    })
+                    return
+                }
                 // code9=参数解析错误，多数是协议版本判定不符（1.8 发 2 字段 / 1.9 发 4 字段）。
                 // 首次默认 1.9；被拒后双向翻转到 1.8 重发一次，覆盖「车机实为 1.8」的情况。
                 if code == 9 && !link.authenticationRetried {
