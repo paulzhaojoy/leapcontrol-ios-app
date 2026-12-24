@@ -9,6 +9,8 @@
  *   GET /api/tracks?trip_id=&vin=       -> { points: MS point[], count, coord_system }
  *   GET /api/charge-ledger?vin=&limit=  -> { vin, anchor, cycles: MS cycle[], pricing }
  *   GET /api/parked-drains?vin=&limit=   -> { vin, items: MS parked drain[], count }
+ *   GET /api/parked-drains/live?vin=     -> { vin, active, watch, live_vehicle, error? }
+ *   GET /api/health-snapshots?vin=&limit= -> { vin, items: MS daily health snapshot[], count }
  *   POST /api/trips/stop                -> { ok, stopped, trip_id, end_time_ms, message }
  *
  * 配置存 localStorage：modelscope-config-v1 = { baseUrl, secret }
@@ -318,6 +320,111 @@ export async function fetchModelScopeParkedDrains(vin: string): Promise<ParkedDr
     const { status, data } = await request('GET', `${config.baseUrl}/api/parked-drains${query}`, config);
     if (status < 200 || status >= 300) return [];
     return arr((data as Record<string, unknown>)?.items).map(mapParkedDrain).filter(Boolean) as ParkedDrain[];
+  } catch {
+    return [];
+  }
+}
+
+/* ---------------- 驻车实时掉电观察 & 每日胎压/最低电池温 ---------------- */
+
+/** 魔搭 /api/parked-drains/live 的 watch 字段，仅展示不写库、不计入归档。 */
+export type LiveParkedWatch = {
+  startTsMs: number | null;
+  lastTsMs: number | null;
+  startSoc: number | null;
+  currentSoc: number | null;
+  socDropPct: number | null;
+  startRangeKm: number | null;
+  currentRangeKm: number | null;
+  rangeDropKm: number | null;
+  rangeBaselineIncomplete: boolean;
+  durationHours: number | null;
+  sentryActiveRatio: number;
+  minBatteryTempC: number | null;
+  odometerKm: number | null;
+};
+
+export type LiveParkedDrain = {
+  active: boolean;
+  watch: LiveParkedWatch | null;
+  error: string | null;
+};
+
+export const emptyLiveParkedDrain: LiveParkedDrain = { active: false, watch: null, error: null };
+
+function mapLiveParkedWatch(raw: unknown): LiveParkedWatch | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const w = raw as Record<string, unknown>;
+  return {
+    startTsMs: num(w.start_ts_ms),
+    lastTsMs: num(w.last_ts_ms),
+    startSoc: num(w.start_soc),
+    currentSoc: num(w.current_soc),
+    socDropPct: num(w.soc_drop_pct),
+    startRangeKm: num(w.start_range_km),
+    currentRangeKm: num(w.current_range_km),
+    rangeDropKm: num(w.range_drop_km),
+    rangeBaselineIncomplete: w.range_baseline_incomplete === true,
+    durationHours: num(w.duration_hours),
+    sentryActiveRatio: num(w.sentry_active_ratio) ?? 0,
+    minBatteryTempC: num(w.min_battery_temp_c),
+    odometerKm: num(w.odometer_km),
+  };
+}
+
+export async function fetchModelScopeLiveParkedDrain(vin: string): Promise<LiveParkedDrain> {
+  const config = modelScopeConfig();
+  if (!config.baseUrl || !config.secret) return emptyLiveParkedDrain;
+  const query = vin ? `?vin=${encodeURIComponent(vin)}` : '';
+  try {
+    const { status, data } = await request('GET', `${config.baseUrl}/api/parked-drains/live${query}`, config);
+    if (status < 200 || status >= 300) return { ...emptyLiveParkedDrain, error: `云端返回 ${status}` };
+    const payload = (data as Record<string, unknown>) ?? {};
+    return {
+      active: payload.active === true,
+      watch: mapLiveParkedWatch(payload.watch),
+      error: typeof payload.error === 'string' && payload.error.trim() ? payload.error : null,
+    };
+  } catch {
+    return emptyLiveParkedDrain;
+  }
+}
+
+/** 魔搭 vehicle_health_snapshots：按自然日汇总四轮胎压(kPa)与动力电池最低温(°C)。 */
+export type HealthSnapshot = {
+  dayKey: string;
+  tsMs: number | null;
+  lfKpa: number | null;
+  rfKpa: number | null;
+  lrKpa: number | null;
+  rrKpa: number | null;
+  minBatteryTempC: number | null;
+  odometerKm: number | null;
+};
+
+export function mapHealthSnapshot(raw: Record<string, unknown>): HealthSnapshot | null {
+  const dayKey = typeof raw.day_key === 'string' ? raw.day_key : '';
+  if (!dayKey) return null;
+  return {
+    dayKey,
+    tsMs: num(raw.ts_ms),
+    lfKpa: num(raw.lf_kpa),
+    rfKpa: num(raw.rf_kpa),
+    lrKpa: num(raw.lr_kpa),
+    rrKpa: num(raw.rr_kpa),
+    minBatteryTempC: num(raw.min_battery_temp_c),
+    odometerKm: num(raw.odometer_km),
+  };
+}
+
+export async function fetchModelScopeHealthSnapshots(vin: string): Promise<HealthSnapshot[]> {
+  const config = modelScopeConfig();
+  if (!config.baseUrl || !config.secret) return [];
+  const query = vin ? `?vin=${encodeURIComponent(vin)}&limit=90` : '?limit=90';
+  try {
+    const { status, data } = await request('GET', `${config.baseUrl}/api/health-snapshots${query}`, config);
+    if (status < 200 || status >= 300) return [];
+    return arr((data as Record<string, unknown>)?.items).map(mapHealthSnapshot).filter(Boolean) as HealthSnapshot[];
   } catch {
     return [];
   }

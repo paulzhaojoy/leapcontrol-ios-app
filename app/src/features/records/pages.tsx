@@ -38,6 +38,7 @@ import { VirtualRecordRows } from './VirtualRecordRows';
 import { RecordRow, recordViews, type RecordView, demoPlace } from './RecordRow';
 import { ExportRecords } from './ExportRecords';
 import { ParkedDrainsContent } from './ParkedDrains';
+import { HealthSnapshotsContent } from './HealthSnapshots';
 
 const types = { ac: '交流 · 慢充', dc: '直流 · 快充', mixed: '多种类型', unknown: '类型未知' };
 const socText = (soc: number | null | undefined) => soc == null ? '—' : value(soc, 1) + '%';
@@ -129,7 +130,7 @@ function tripTrackKey(m: ReturnType<typeof useModelContext>, id: string, active:
 
 export function RecordsPage({ tab, active, view, changeView, readings }: {
   readings: Map<number, string>;
-  tab: 0 | 1 | 2; active: boolean; view: RecordView; changeView: (view: RecordView) => void;
+  tab: 0 | 1 | 2 | 3; active: boolean; view: RecordView; changeView: (view: RecordView) => void;
 }) {
   const m = useModelContext();
   const sourceRecords = m.modelscope.records;
@@ -175,7 +176,7 @@ export function RecordsPage({ tab, active, view, changeView, readings }: {
     flushSync(() => changeView(view));
     if (viewport && anchor?.isConnected) viewport.scrollTop += anchor.getBoundingClientRect().top - previous;
   }
-  const selectTab = (i: number) => update({ tab: i === 2 ? 'parked' : i === 1 ? 'charges' : 'trips' }, { replace: true });
+  const selectTab = (i: number) => update({ tab: i === 3 ? 'health' : i === 2 ? 'parked' : i === 1 ? 'charges' : 'trips' }, { replace: true });
   const demoCharging = m.simulated && m.current.charging === 'charging';
   const { soc, power } = m.current;
   const { demoTrip } = m;
@@ -237,9 +238,9 @@ export function RecordsPage({ tab, active, view, changeView, readings }: {
     setRefreshing(true);
     setMotionRefresh(n => n + 1);
     try {
-      if (tab === 2) {
+      if (tab === 2 || tab === 3) {
         await m.modelscope.syncNow();
-        m.setToast('已刷新驻车记录');
+        m.setToast(tab === 3 ? '已刷新胎压与电池温度' : '已刷新驻车记录');
         return;
       }
       const ha = m.usesHA && m.ha.connected;
@@ -256,13 +257,13 @@ export function RecordsPage({ tab, active, view, changeView, readings }: {
     finally { setRefreshing(false); }
   }
   return <><AppBar title={permitted ?
-    <SlidingSelector label="记录类型" options={['行程', '充电', '驻车']} selected={tab} change={selectTab} /> : '记录'}
+    <SlidingSelector label="记录类型" options={['行程', '充电', '驻车', '电池温度']} selected={tab} change={selectTab} /> : '记录'}
     className="records-appbar"
     action={<div className="records-actions" role="group" aria-label="记录视图与设置">
       {permitted && <>
         <button type="button" className="appbar-action icon-action" aria-label="刷新记录" disabled={refreshing} aria-busy={refreshing}
           onClick={() => void refresh()}><Icon name="refresh" size={21} /></button>
-        <RecordRange kind={tab === 2 ? '驻车' : label} period={period} select={m.setRecordPeriod} />
+        <RecordRange kind={tab === 3 ? '电池温度' : tab === 2 ? '驻车' : label} period={period} select={m.setRecordPeriod} />
       </>}
       <ChildPageLink className="appbar-action icon-action" to="/records-source" aria-label="记录设置" title="记录设置"><Icon name="gear" size={21} /></ChildPageLink>
     </div>} />
@@ -277,7 +278,7 @@ export function RecordsPage({ tab, active, view, changeView, readings }: {
         label={deleting ? '正在删除…' : '确认删除'} disabled={deleting} danger />
     </Sheet>}
     <div className="page records-page" data-platform={Capacitor.getPlatform()}>
-    {!permitted ? <MileageNotice /> : tab === 2 ? <ParkedDrainsContent /> : <>
+    {!permitted ? <MileageNotice /> : tab === 3 ? <HealthSnapshotsContent /> : tab === 2 ? <ParkedDrainsContent /> : <>
       {m.source === 'ha' && m.ha.error && <Hint kind="warn">{m.ha.error} <Link to="/ha" className="link">查看连接</Link></Hint>}
       {m.source === 'ha' && !m.ha.vin && <Hint>{m.ha.identifying ? '正在识别 HA 车辆…' : '需要连接 HA 并识别到车辆。'} <Link className="link" to="/ha">设置 HA</Link></Hint>}
       {cloudRecords && m.background.supported && !m.background.active && !m.background.busy &&

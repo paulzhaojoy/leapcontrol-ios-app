@@ -1,8 +1,9 @@
-import { useMemo } from 'react';
+import { useId, useMemo, useState } from 'react';
 import type { ParkedDrain } from '../../data/modelsource';
 import { periodStart, type RecordPeriod } from '../../data/recordPeriod';
 import { AppBar, Hint, value } from '../../ui/components';
 import { Icon } from '../../ui/Icon';
+import { useSavedPageView } from '../../ui/pageNavigation';
 import { useModelContext } from '../context';
 import { MotionValue } from './MotionValue';
 import { ParkedSummary } from './RecordSummary';
@@ -25,28 +26,37 @@ export function visibleParkedDrains(drains: ParkedDrain[], period: RecordPeriod)
   return period === 'recent' ? sorted.slice(0, 1) : sorted;
 }
 
-function DrainCard({ row, price }: { row: ParkedDrain; price: number | null }) {
+function DrainCard({ row, price, initiallyOpen }: { row: ParkedDrain; price: number | null; initiallyOpen: boolean }) {
+  const [expanded, setExpanded] = useState(initiallyOpen);
+  const details = useId();
   const rate = dailyRate(row);
   const label = row.sentryRatio >= 0.5 ? '哨兵开启' : '休眠静置';
   const cost = price != null && row.energyKwh > 0 ? row.energyKwh * price : null;
   return <section className="parked-card" aria-label={`驻车 ${monthDay(row.startedAt)} 至 ${monthDay(row.endedAt)}`}>
-    <div className="parked-card-head">
-      <b>{monthDay(row.startedAt)} <Icon name="chevron" size={12} /> {monthDay(row.endedAt)}</b>
-      <span className="parked-tag">{label}</span>
+    <button type="button" className="parked-card-toggle" data-page-fold={'parked-card-' + row.id}
+      aria-expanded={expanded} aria-controls={details} onClick={() => setExpanded(!expanded)}>
+      <div className="parked-card-head">
+        <b>{monthDay(row.startedAt)} <Icon name="chevron" size={12} /> {monthDay(row.endedAt)}</b>
+        <span className="parked-tag">{label}</span>
+      </div>
+      <div className="parked-card-line">
+        静置 {value(row.durationHours, 1)}h · 哨兵占比 {Math.round(row.sentryRatio * 100)}%
+        {!expanded && row.minBatteryTempC != null && ` · ${value(row.minBatteryTempC, 1)} ℃`}
+        <span className="parked-card-fold" aria-hidden="true"><Icon name="chevrond" size={14} /></span>
+      </div>
+    </button>
+    <div id={details} className="parked-card-body" hidden={!expanded}>
+      <div className="parked-card-detail">
+        <div><span>SOC 变化</span><b>{socText(row.socStart)} → {socText(row.socEnd)} <em className="drop">{(row.socDropPct > 0 ? '-' : '') + value(row.socDropPct, 1)}%</em> <small>({value(row.energyKwh, 2)} kWh)</small></b></div>
+        <div><span>剩余续航变化</span><b>{rangeText(row.startRangeKm, row.endRangeKm)}</b></div>
+        <div><span>驻车最低电池温</span><b>{row.minBatteryTempC != null ? `${value(row.minBatteryTempC, 1)} °C` : '—'}</b></div>
+      </div>
+      <dl className="parked-card-metrics">
+        <div><dt>掉电幅度</dt><dd className="num drop"><b><MotionValue text={(row.socDropPct > 0 ? '-' : '') + value(row.socDropPct, 1)} /></b> <small>%</small></dd></div>
+        <div><dt>待机耗电</dt><dd className="num kwh"><b><MotionValue text={value(row.energyKwh, 2)} /></b> <small>kWh{cost != null ? ` · ≈¥${value(cost, 2)}` : ''}</small></dd></div>
+        <div><dt>折算日掉电</dt><dd className="num rate"><b><MotionValue text={value(rate, 1)} /></b> <small>%/天</small></dd></div>
+      </dl>
     </div>
-    <div className="parked-card-line">
-      静置 {value(row.durationHours, 1)}h · 哨兵占比 {Math.round(row.sentryRatio * 100)}%
-    </div>
-    <div className="parked-card-detail">
-      <div><span>SOC 变化</span><b>{socText(row.socStart)} → {socText(row.socEnd)} <em className="drop">{(row.socDropPct > 0 ? '-' : '') + value(row.socDropPct, 1)}%</em> <small>({value(row.energyKwh, 2)} kWh)</small></b></div>
-      <div><span>剩余续航变化</span><b>{rangeText(row.startRangeKm, row.endRangeKm)}</b></div>
-      <div><span>驻车最低电池温</span><b>{row.minBatteryTempC != null ? `${value(row.minBatteryTempC, 1)} °C` : '—'}</b></div>
-    </div>
-    <dl className="parked-card-metrics">
-      <div><dt>掉电幅度</dt><dd className="num drop"><b><MotionValue text={(row.socDropPct > 0 ? '-' : '') + value(row.socDropPct, 1)} /></b> <small>%</small></dd></div>
-      <div><dt>待机耗电</dt><dd className="num kwh"><b><MotionValue text={value(row.energyKwh, 2)} /></b> <small>kWh{cost != null ? ` · ≈¥${value(cost, 2)}` : ''}</small></dd></div>
-      <div><dt>折算日掉电</dt><dd className="num rate"><b><MotionValue text={value(rate, 1)} /></b> <small>%/天</small></dd></div>
-    </dl>
   </section>;
 }
 
@@ -73,13 +83,15 @@ export function ParkedDrainsContent() {
     const ac = m.tariff?.ac;
     return ac ? (Number(ac.peak) + Number(ac.valley)) / 2 : null;
   }, [m.tariff]);
+  const savedView = useSavedPageView();
+  const folds = savedView?.folds;
   return <>
     <ParkedSummary rows={rows} period={period} />
     {!m.modelscope.status.configured && <Hint>先在「记录设置 → 魔搭云端采集」里填服务地址和密码，即可查看驻车掉电记录。</Hint>}
     {m.modelscope.status.configured && !drains.length && <Hint>云端暂无驻车掉电记录。车辆长时间锁车静置、且电量下降后会自动归档。</Hint>}
     {m.modelscope.status.configured && drains.length > 0 && !rows.length && <Hint>该时段暂无驻车记录。</Hint>}
     {rows.length > 0 && <h2 className="parked-list-title">驻车记录</h2>}
-    {rows.map(row => <DrainCard key={row.id} row={row} price={price} />)}
+    {rows.map(row => <DrainCard key={row.id} row={row} price={price} initiallyOpen={!!folds?.['parked-card-' + row.id]} />)}
   </>;
 }
 

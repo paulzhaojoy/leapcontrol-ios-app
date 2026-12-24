@@ -6,7 +6,7 @@
   background: var(--bg);
 }
 .records-appbar .record-tabs button { min-height: var(--tap-size); min-width: var(--tap-size); }
-.records-actions :is(.icon-action,.record-range-toggle), .record-summary-top, .record-list-heading button, .record-delete {
+.records-actions :is(.icon-action,.record-range-toggle), .record-summary-top, .record-list-heading button, .record-delete, .parked-card-toggle {
   padding: 0; border: 0; background: transparent; box-shadow: none;
 }
 .records-actions .icon-action svg { color: inherit; }
@@ -184,11 +184,22 @@ html[data-theme=dark] .charge-thumbnail [data-series=thermometer] { color: #ffac
 .records-actions .parked-entry:active { background: var(--card-2); }
 
 .parked-page { padding-inline: var(--page-side); }
-/* 驻车汇总行：三列等宽居中，数字统一字号同一水平线，纯展示不可点击展开 */
+/* 四个记录 tab 时收紧标签宽度，给刷新/时间范围按钮留出空间 */
+.records-appbar .record-tabs button { min-width: 34px; font-size: 13px; }
+.records-appbar .record-tabs .record-tab-divider { font-size: 12px; }
+
+/* 驻车汇总行：三列等宽居中，数字统一字号同一水平线，点击可展开实时观察 */
 .record-summary-top[data-parked] {
+  position: relative;
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center;
   gap: 0; text-align: center;
 }
+.parked-fold-hint {
+  position: absolute; right: -4px; top: 2px; color: var(--text2); opacity: .6;
+  display: inline-flex; transition: transform 180ms var(--ease-out);
+}
+.record-summary-top[data-parked][aria-expanded=true] .parked-fold-hint { transform: rotate(180deg); }
+.parked-live-wrap:not([hidden]) { animation: reading-rise 210ms var(--ease-out); }
 .record-summary-top[data-parked] > span {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
 }
@@ -204,11 +215,16 @@ html[data-theme=dark] .charge-thumbnail [data-series=thermometer] { color: #ffac
   margin-bottom: 12px; padding: 15px 16px; border-radius: var(--r);
   background: var(--card); box-shadow: var(--shadow-card);
 }
+.parked-card-toggle { display: block; width: 100%; text-align: left; color: inherit; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.parked-card-toggle:focus-visible { outline-offset: 3px; }
 .parked-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .parked-card-head > b { display: inline-flex; align-items: center; gap: 2px; font-size: 14px; font-weight: 650; }
 .parked-card-head > b svg { color: var(--text2); }
 .parked-tag { flex: none; font-size: 11px; color: var(--text2); background: var(--card-2); padding: 3px 8px; border-radius: 8px; }
-.parked-card-line { font-size: 12px; color: var(--text2); line-height: 1.5; }
+.parked-card-line { position: relative; padding-right: 20px; font-size: 12px; color: var(--text2); line-height: 1.5; }
+.parked-card-fold { position: absolute; right: 0; top: 50%; translate: 0 -50%; display: inline-flex; color: var(--text2); opacity: .55; transition: transform 180ms var(--ease-out); }
+.parked-card-toggle[aria-expanded=true] .parked-card-fold { transform: rotate(180deg); }
+.parked-card-body:not([hidden]) { animation: reading-rise 200ms var(--ease-out); }
 .parked-card-detail { margin-top: 10px; padding: 9px 11px; border-radius: 10px; background: var(--card-2); display: grid; gap: 6px; font-size: 12px; }
 .parked-card-detail > div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .parked-card-detail > div > span { color: var(--text2); flex: none; }
@@ -223,3 +239,41 @@ html[data-theme=dark] .charge-thumbnail [data-series=thermometer] { color: #ffac
 .parked-card-metrics .drop b { color: var(--error); }
 .parked-card-metrics .kwh b { color: var(--success); }
 .parked-card-metrics .rate b { color: var(--warning); }
+
+/* 驻车实时掉电观察（展开后显示，仅展示不计入归档） */
+.parked-live-card {
+  margin-top: 12px; padding: 13px 14px; border-radius: var(--r);
+  background: var(--card-2); border: 1px solid var(--line);
+}
+.parked-live-title {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  font-size: 13px; font-weight: 650; margin-bottom: 10px;
+}
+.parked-live-title small { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--text2); }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 18%, transparent); flex: none; }
+.live-dot.idle { background: var(--text2); box-shadow: none; }
+.parked-live-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 10px; font-size: 12px; }
+.parked-live-grid > div { display: grid; gap: 3px; min-width: 0; }
+.parked-live-grid > div:nth-child(3), .parked-live-grid > div:nth-child(4) { grid-column: 1 / -1; }
+.parked-live-grid > div > span { color: var(--text2); font-size: 11px; }
+.parked-live-grid > div > b { font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.parked-live-grid em { font-style: normal; }
+.parked-live-grid em.drop { color: var(--error); }
+.parked-live-grid em.gain { color: var(--success); }
+.parked-live-note { margin: 10px 0 0; color: var(--text2); font-size: 11px; line-height: 1.5; }
+.parked-live-empty { margin: 0; color: var(--text2); font-size: 12px; line-height: 1.6; }
+
+/* 每日四轮胎压与动力电池最低温明细 */
+.health-list-title { font-size: 16px; font-weight: 650; margin: 4px 2px 8px; }
+.health-note { margin: 0 2px 14px; color: var(--text2); font-size: 12px; line-height: 1.6; }
+.health-table-card {
+  padding: 4px 14px; border-radius: var(--r);
+  background: var(--card); box-shadow: var(--shadow-card); overflow-x: auto;
+}
+.health-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.health-table th, .health-table td { padding: 11px 4px; text-align: left; white-space: nowrap; }
+.health-table th { color: var(--text2); font-weight: 500; font-size: 11px; }
+.health-table tbody tr + tr { border-top: 1px solid var(--line); }
+.health-table td { font-weight: 550; }
+.health-table td:first-child { font-weight: 600; }
+

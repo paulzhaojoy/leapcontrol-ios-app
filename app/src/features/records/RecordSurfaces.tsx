@@ -6,7 +6,7 @@ import { ModelSnapshot, useModelContext } from '../context';
 import type { RecordView } from './RecordRow';
 import { RecordsPage } from './pages';
 
-type Tab = 0 | 1 | 2;
+type Tab = 0 | 1 | 2 | 3;
 type Views = { trips: RecordView; charges: RecordView };
 
 // Keep at most one visited page per tab, scoped by the account, car and grants
@@ -61,7 +61,7 @@ export function RecordSurfaces({ active, preview }: {
     if (active === undefined) tabFocus.current = false;
     if (active !== undefined && !visited.has(active)) setVisited(new Set(visited).add(active));
   }, [active, visited]);
-  return ([0, 1, 2] as const).map(tab => active === tab || preview?.tab === tab || visited.has(tab) ?
+  return ([0, 1, 2, 3] as const).map(tab => active === tab || preview?.tab === tab || visited.has(tab) ?
     <RecordSurface key={tab} tab={tab} active={active === tab} model={model} views={views} readings={readings} tabFocus={tabFocus}
       preview={preview?.tab === tab ? preview.container : undefined}
       changeView={view => setViews(old => ({ ...old, [tab === 1 ? 'charges' : 'trips']: view }))} /> : null);

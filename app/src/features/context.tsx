@@ -12,8 +12,10 @@ import { dailyEnergy, drivingOf, numberOf } from '../data/ha/measurements';
 import type { Charge, Trip } from '../data/ha/measurements';
 import { normalizeRecordPeriod, type RecordPeriod } from '../data/recordPeriod';
 import { combineCharges, combineTrips } from '../data/combinedRecords';
-import { fetchModelScopeRecords, fetchModelScopeParkedDrains, modelScopeConfig, readModelScopeStatus, writeModelScopeStatus,
-  stopModelScopeCurrentTrip, type ModelScopeStatus, type ModelScopeStopResult, type ParkedDrain } from '../data/modelsource';
+import { fetchModelScopeRecords, fetchModelScopeParkedDrains, fetchModelScopeLiveParkedDrain, fetchModelScopeHealthSnapshots,
+  emptyLiveParkedDrain, modelScopeConfig, readModelScopeStatus, writeModelScopeStatus,
+  stopModelScopeCurrentTrip, type HealthSnapshot, type LiveParkedDrain, type ModelScopeStatus, type ModelScopeStopResult,
+  type ParkedDrain } from '../data/modelsource';
 import { useChargeFees } from './records/useChargeFees';
 import { allGrants, defaultRecordSource, defaultTariff, sourceUsesHA, sourceUsesPhone, themeAccents, themeModes, useSetting } from '../data/preferences';
 import type { Favorite, Grant, Source, ThemeAccent, ThemeMode } from '../data/preferences';
@@ -635,6 +637,8 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
   // 魔搭云端采集：作为唯一的行程/充电记录来源，只读拉取，不与本地记录合并。
   const [modelscopeRecords, setModelscopeRecords] = useState<{ trips: Trip[]; charges: Charge[] }>({ trips: [], charges: [] });
   const [modelscopeParkedDrains, setModelscopeParkedDrains] = useState<ParkedDrain[]>([]);
+  const [modelscopeLiveParked, setModelscopeLiveParked] = useState<LiveParkedDrain>(emptyLiveParkedDrain);
+  const [modelscopeHealthSnapshots, setModelscopeHealthSnapshots] = useState<HealthSnapshot[]>([]);
   const [modelscopeStatus, setModelscopeStatus] = useState<ModelScopeStatus>(readModelScopeStatus);
   const updateModelscopeStatus = useCallback((patch: Partial<ModelScopeStatus>) => {
     setModelscopeStatus(prev => writeModelScopeStatus({ ...prev, ...patch }));
@@ -645,16 +649,22 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
     if (!configured) {
       setModelscopeRecords({ trips: [], charges: [] });
       setModelscopeParkedDrains([]);
+      setModelscopeLiveParked(emptyLiveParkedDrain);
+      setModelscopeHealthSnapshots([]);
       updateModelscopeStatus({ configured: false, lastError: '未配置魔搭服务' });
       return { trips: 0, charges: 0 };
     }
     try {
-      const [rows, drains] = await Promise.all([
+      const [rows, drains, liveParked, healthSnapshots] = await Promise.all([
         fetchModelScopeRecords(modelscopeVin),
         fetchModelScopeParkedDrains(modelscopeVin),
+        fetchModelScopeLiveParkedDrain(modelscopeVin),
+        fetchModelScopeHealthSnapshots(modelscopeVin),
       ]);
       setModelscopeRecords(rows);
       setModelscopeParkedDrains(drains);
+      setModelscopeLiveParked(liveParked);
+      setModelscopeHealthSnapshots(healthSnapshots);
       updateModelscopeStatus({ configured: true, lastSyncAt: Date.now(), tripCount: rows.trips.length, chargeCount: rows.charges.length, lastError: null });
       return { trips: rows.trips.length, charges: rows.charges.length };
     } catch {
@@ -800,7 +810,9 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
     },
     demo: mode === 'demo', simulated, debug, setDebug, expired, canSee, grants, scenario, current, canResolveVehicleAddress, records, tripsLoading, chargesLoading, tripScope, canDeleteTrip, deleteTrip, canDeleteCharge, deleteCharge, ha, background, client, cloudKey, cloudRecords, manualTrip: demoRecorder.available ? demoRecorder : { ...manualTrip, issue: manualTrip.issue || historyIssue }, operationScope,
     chargeFees, visibleCharges,
-    modelscope: { status: modelscopeStatus, records: modelscopeRecords, parkedDrains: modelscopeParkedDrains, syncNow: refreshModelscope, stopCurrentTrip: stopModelscopeTrip },
+    modelscope: { status: modelscopeStatus, records: modelscopeRecords, parkedDrains: modelscopeParkedDrains,
+      liveParked: modelscopeLiveParked, healthSnapshots: modelscopeHealthSnapshots,
+      syncNow: refreshModelscope, stopCurrentTrip: stopModelscopeTrip },
     demoTrip, endDemoTrip,
     findTrip: (id?: string) => records.trips.find(row => row.id === id || !!id && (row.formerIds?.includes(id) || combinedTrips?.aliases.get(row.id)?.includes(id)))
       ?? modelscopeRecords.trips.find(row => row.id === id),

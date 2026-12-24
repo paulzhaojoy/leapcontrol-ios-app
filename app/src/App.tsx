@@ -42,7 +42,7 @@ const tabs = [
   ['/home', '车辆', 'carFill'], ['/records', '记录', 'routeFill'],
   ['/energy', '统计', 'statsFill'], ['/mine', '我的', 'userFill'],
 ] as const;
-const recordTabRoute = ['/records?tab=trips', '/records?tab=charges', '/records?tab=parked'] as const;
+const recordTabRoute = ['/records?tab=trips', '/records?tab=charges', '/records?tab=parked', '/records?tab=health'] as const;
 const tabLabels = tabs.map(([, label]) => label);
 const tabIcons = tabs.map(([, , icon]) => <Icon key={icon} name={icon} size={23} />);
 const mineRoutes = ['/mine', '/mine/appearance', '/mine/experiments', '/mine/profile', '/mine/privacy', '/mine/cache', '/mine/about', '/mine/reward', '/amap'];
@@ -199,10 +199,10 @@ function Screen() {
   const snapshotScope = JSON.stringify([homeKey, m.profileScope, m.theme, m.themeAccent,
     m.canSee('control'), m.canSee('location'), hasRecordTabs, m.tripScope]);
   const recordTab = new URLSearchParams(location.search).get('tab');
-  const recordTabIndex = recordTab === 'charges' ? 1 : recordTab === 'parked' ? 2 : 0;
+  const recordTabIndex = recordTab === 'health' ? 3 : recordTab === 'parked' ? 2 : recordTab === 'charges' ? 1 : 0;
   const atRecords = path === '/records' && recordTab !== 'cost';
   const recordKey = JSON.stringify([homeKey, m.profileScope, m.tripScope, m.source, hasRecordTabs, m.canSee('location')]);
-  // 记录页三 tab 顺序：行程(0) → 充电(1) → 驻车(2)；两端接主导航（车辆/统计）。
+  // 记录页四 tab 顺序：行程(0) → 充电(1) → 驻车(2) → 电池温度(3)；两端接主导航（车辆/统计）。
   const neighbor = (direction: -1 | 1) => {
     if (!main) return;
     if (path === '/records' && hasRecordTabs) {
@@ -211,16 +211,16 @@ function Screen() {
     }
     const mainNeighbor = tabs[tab + direction]?.[0];
     if (path === '/records' && hasRecordTabs) return mainNeighbor;
-    return mainNeighbor === '/records' && direction === -1 && hasRecordTabs ? recordTabRoute[2] : mainNeighbor;
+    return mainNeighbor === '/records' && direction === -1 && hasRecordTabs ? recordTabRoute[recordTabRoute.length - 1] : mainNeighbor;
   };
   const tabRoute = tabSwipeRouteKey(path + location.search);
   const previousPage = neighbor(-1), nextPage = neighbor(1);
   const navIndex = (route: string | undefined) => tabs.findIndex(([path]) => path === route?.split('?')[0]);
-  const [recordPreview, setRecordPreview] = useState<{ container: HTMLElement; tab: 0 | 1 | 2 }>();
+  const [recordPreview, setRecordPreview] = useState<{ container: HTMLElement; tab: 0 | 1 | 2 | 3 }>();
   const mountRecordPreview = useCallback((route: string, container: HTMLElement) => {
     const index = (recordTabRoute as readonly string[]).indexOf(route);
     if (index < 0) return;
-    setRecordPreview({ container, tab: index as 0 | 1 | 2 });
+    setRecordPreview({ container, tab: index as 0 | 1 | 2 | 3 });
     return () => setRecordPreview(current => current?.container === container ? undefined : current);
   }, []);
   const tabSwipe = useTabSwipe(body, tabRoute, snapshotScope,
