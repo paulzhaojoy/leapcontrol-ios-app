@@ -1,0 +1,29 @@
+workflows:
+  ios-ipa:
+    name: LeapControl unsigned iOS IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      node: 24
+      xcode: latest
+      vars:
+        LEAPMORE_SHOW_BUILD_COMMIT: '0'
+    scripts:
+      - name: Install pnpm and xcodeproj
+        script: |
+          set -euxo pipefail
+          node -v
+          ruby -v
+          xcodebuild -version
+          npm install --global pnpm@11.29.0
+          export PATH="$(ruby -e 'print Gem.user_dir')/bin:$PATH"
+          gem install --user-install xcodeproj --no-document
+      - name: Build unsigned IPA
+        script: |
+          set -euxo pipefail
+          cd "$CM_CLONE_DIR/app"
+          export PATH="$(ruby -e 'print Gem.user_dir')/bin:$PATH"
+          pnpm install --frozen-lockfile
+          pnpm package:ios
+    artifacts:
+      - app/ios/build/*.ipa
