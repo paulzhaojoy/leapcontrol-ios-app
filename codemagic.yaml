@@ -21,7 +21,7 @@ workflows:
       - name: Build unsigned IPA
         script: |
           set -euxo pipefail
-          cd "$CM_CLONE_DIR/app"
+          cd "${CM_BUILD_DIR:-$PWD}/app"
           export PATH="$(ruby -e 'print Gem.user_dir')/bin:$PATH"
           pnpm install --frozen-lockfile
           pnpm package:ios
