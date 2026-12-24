@@ -8,12 +8,17 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ios-ipa
+  cancel-in-progress: false
+
 jobs:
   build:
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
-        os: [macos-15-intel, macos-13, macos-14, macos-15]
+        os: [macos-15-intel, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
