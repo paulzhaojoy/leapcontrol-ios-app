@@ -267,8 +267,20 @@ final class VehicleKeyProtocol {
         return body
     }
 
+    /// 实车配置回执为 `2;<结果码>;<命令号>`，配置命令号是 3，成功结果码是 `0`/`00`（如 `2;00;3`）。
+    /// 早期文档口径 `2;3;0` / `2;3;00` 一并兼容，避免旧车固件误判。
     static func acceptsConfiguration(_ response: String) -> Bool {
-        response == "2;3;0" || response == "2;3;00"
+        let fields = response.split(separator: ";", omittingEmptySubsequences: false)
+        guard fields.count >= 3, fields[0] == "2" else { return false }
+        if fields[2] == "3" { return fields[1] == "0" || fields[1] == "00" }
+        return fields[1] == "3" && (fields[2] == "0" || fields[2] == "00")
+    }
+
+    /// 是否属于配置命令（3）的回执；非成功结果码按「车辆拒绝配置」处理。
+    static func isConfigurationReply(_ response: String) -> Bool {
+        let fields = response.split(separator: ";", omittingEmptySubsequences: false)
+        guard fields.count >= 3, fields[0] == "2" else { return false }
+        return fields[2] == "3" || fields[1] == "3"
     }
 
     private func businessFrame(_ body: Data) throws -> Data {

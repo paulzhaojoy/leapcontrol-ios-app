@@ -251,8 +251,19 @@ final class VehicleKeyProtocol implements AutoCloseable {
 
     private static byte flag(boolean value) { return (byte) (value ? 1 : 0); }
 
+    // 实车配置回执为 `2;<结果码>;<命令号>`，配置命令号是 3，成功结果码是 `0`/`00`（如 `2;00;3`）。
+    // 兼容早期文档口径 `2;3;0` / `2;3;00`。
     static boolean acceptsConfiguration(String response) {
-        return "2;3;0".equals(response) || "2;3;00".equals(response);
+        String[] fields = response.split(";", -1);
+        if (fields.length < 3 || !fields[0].equals("2")) return false;
+        if (fields[2].equals("3")) return fields[1].equals("0") || fields[1].equals("00");
+        return fields[1].equals("3") && (fields[2].equals("0") || fields[2].equals("00"));
+    }
+
+    static boolean isConfigurationReply(String response) {
+        String[] fields = response.split(";", -1);
+        return fields.length >= 3 && fields[0].equals("2") &&
+            (fields[2].equals("3") || fields[1].equals("3"));
     }
 
     private byte[] businessFrame(byte[] body) throws GeneralSecurityException {

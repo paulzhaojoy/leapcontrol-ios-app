@@ -877,7 +877,7 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
             } else if link.phase == .configuring, VehicleKeyProtocol.acceptsConfiguration(reply) {
                 link.configurationConfirmed = true
                 completeIfReady(link)
-            } else if link.phase == .configuring, reply.hasPrefix("2;3;") {
+            } else if link.phase == .configuring, VehicleKeyProtocol.isConfigurationReply(reply) {
                 rejectConfiguration()
             }
         case .lockEvent(let action, let active):

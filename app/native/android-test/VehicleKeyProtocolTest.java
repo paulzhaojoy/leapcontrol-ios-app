@@ -152,6 +152,12 @@ public class VehicleKeyProtocolTest {
             VehicleKeyProtocol.configurationBody(false, true, false, 8, 0));
         assertArrayEquals(new byte[]{0, 0, 0, 0, 0, 0, 0, 0, 3, 69, 100, 0, 4, 21, 0, 0, 0, 0},
             VehicleKeyProtocol.configurationBody(false, false, true, 9, 0));
+        assertTrue(VehicleKeyProtocol.acceptsConfiguration("2;00;3"));
+        assertTrue(VehicleKeyProtocol.acceptsConfiguration("2;0;3"));
+        assertFalse(VehicleKeyProtocol.acceptsConfiguration("2;01;3"));
+        assertFalse(VehicleKeyProtocol.acceptsConfiguration("2;00;1"));
+        assertTrue(VehicleKeyProtocol.isConfigurationReply("2;01;3"));
+        assertFalse(VehicleKeyProtocol.isConfigurationReply("2;00;1"));
         assertTrue(VehicleKeyProtocol.acceptsConfiguration("2;3;0"));
         assertTrue(VehicleKeyProtocol.acceptsConfiguration("2;3;00"));
         assertFalse(VehicleKeyProtocol.acceptsConfiguration("2;3;1"));

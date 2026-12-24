@@ -567,7 +567,7 @@ final class VehicleKeyConnection {
                 } else if (configurationSent && !ready && VehicleKeyProtocol.acceptsConfiguration(reply)) {
                     configurationConfirmed = true;
                     finish();
-                } else if (configurationSent && !ready && reply.startsWith("2;3;")) {
+                } else if (configurationSent && !ready && VehicleKeyProtocol.isConfigurationReply(reply)) {
                     rejectKey();
                 }
             } else if (frame.event() == 1 && frame.payload().length != 0 && (!ready || sending != null)) {
