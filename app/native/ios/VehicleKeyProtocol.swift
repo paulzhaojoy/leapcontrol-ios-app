@@ -386,7 +386,7 @@ struct VehicleKeyFrameDecoder {
                 if eventType == 1 {
                     frames.append(.rejected(code: buffer[payload..<end].last, raw: raw))
                 } else if eventType == 2, size >= 3, let action = VehicleLockAction(rawValue: buffer[payload + 2]) {
-                    frames.append(.lockEvent(action, active: action != .none))
+                    frames.append(.lockEvent(action, active: true))
                 } else if eventType == 3, size >= 2 {
                     frames.append(.areaEvent(crc8: buffer[payload], area: buffer[payload + 1]))
                 }
