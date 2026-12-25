@@ -17,7 +17,7 @@
  * baseUrl 即魔搭 .ms.show 域名，secret 即创空间密文变量 API_SECRET。
  */
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
-import type { Charge, Trip, MetricSample, TrackSample } from './ha/measurements';
+import type { Charge, ChargeExt, Trip, MetricSample, TrackSample } from './ha/measurements';
 import type { Point } from './ha/measurements';
 import type { LiveVehicles } from './cloud/LiveClient';
 import { readSetting, saveSetting } from './localDatabase.ts';
@@ -212,6 +212,30 @@ export function mapModelscopeCharge(raw: Record<string, unknown>): Charge | null
     e: num(s.e) ?? num(s.end_time_ms) ?? 0,
     kwh: num(s.kwh) ?? num(s.energy_kwh) ?? 0,
   })).filter(s => s.s > 0 && s.e > s.s && s.kwh > 0);
+  const extRaw = raw.ext && typeof raw.ext === 'object' ? raw.ext as Record<string, unknown> : null;
+  const str = (v: unknown) => typeof v === 'string' && v.trim() ? v.trim() : null;
+  const ext: ChargeExt | undefined = extRaw ? {
+    cltcStartKm: num(extRaw.cltc_start_km),
+    cltcEndKm: num(extRaw.cltc_end_km),
+    cltcGainKm: num(extRaw.cltc_gain_km),
+    sohPct: num(extRaw.soh_pct),
+    sampleRatioPct: num(extRaw.sample_ratio_pct),
+    durationMin: num(extRaw.duration_min),
+    maxPowerKw: num(extRaw.max_power_kw),
+    minPowerKw: num(extRaw.min_power_kw),
+    avgPowerKw: num(extRaw.avg_power_kw),
+    longestPowerMin: num(extRaw.longest_power_min),
+    highPowerRatioPct: num(extRaw.high_power_ratio_pct),
+    derateNote: str(extRaw.derate_note),
+    anomalyNote: str(extRaw.anomaly_note),
+    replenishSpeedKmh: num(extRaw.replenish_speed_kmh),
+    costCny: num(extRaw.cost_cny),
+    pricePerKwh: num(extRaw.price_per_kwh),
+    locationText: str(extRaw.location_text),
+    prevOdometerKm: num(extRaw.prev_odometer_km),
+    currentOdometerKm: num(extRaw.current_odometer_km),
+    sourceNote: str(extRaw.source_note),
+  } : undefined;
   return {
     id: MS_CHARGE_PREFIX + id,
     source: 'live',
@@ -228,6 +252,7 @@ export function mapModelscopeCharge(raw: Record<string, unknown>): Charge | null
     anchorOdometerKm: num(raw.anchor_odometer_km),
     settledDrivenKm: num(raw.settled_driven_km),
     energySlices,
+    ext,
   } as Charge;
 }
 

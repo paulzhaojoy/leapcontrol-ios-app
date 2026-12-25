@@ -25,6 +25,30 @@ export type Trip = TripSummary & { route: Point[]; speeds: { at: number; value: 
   interiorTempSamples?: MetricSample[];
   /** 魔搭轨迹点完整遥测（电压/电流/功率/电池温度），用于回放曲线与状态板。 */
   telemetry?: TrackSample[] };
+/** 魔搭 charge_cycles.ext：从其他 App 补录或服务端扩展的充电详情字段。 */
+export type ChargeExt = {
+  cltcStartKm?: number | null;
+  cltcEndKm?: number | null;
+  cltcGainKm?: number | null;
+  sohPct?: number | null;
+  sampleRatioPct?: number | null;
+  durationMin?: number | null;
+  maxPowerKw?: number | null;
+  minPowerKw?: number | null;
+  avgPowerKw?: number | null;
+  longestPowerMin?: number | null;
+  highPowerRatioPct?: number | null;
+  derateNote?: string | null;
+  anomalyNote?: string | null;
+  replenishSpeedKmh?: number | null;
+  costCny?: number | null;
+  pricePerKwh?: number | null;
+  locationText?: string | null;
+  prevOdometerKm?: number | null;
+  currentOdometerKm?: number | null;
+  sourceNote?: string | null;
+};
+
 export type Charge = ChargeSession & { position?: Point; powers: { at: number; value: number }[]; powerTimeline?: MetricSample[]; socSamples?: MetricSample[]; batteryTemperatures?: MetricSample[]; group?: 'archive'; active?: boolean;
   energyBasis?: 'official' | 'soc'; sampledId?: string; minRecordedBatteryTempC?: number;
   /** 魔搭充电总里程锚点（km）：本次充电前表显总里程。 */
@@ -32,7 +56,9 @@ export type Charge = ChargeSession & { position?: Point; powers: { at: number; v
   /** 魔搭上次停充到本次充电之间已行驶里程（km）。 */
   settledDrivenKm?: number | null;
   /** 魔搭 5 分钟电量桶 {s,e,kwh}，可换算最低/最高/平均功率与高功率占比。 */
-  energySlices?: { s: number; e: number; kwh: number }[] };
+  energySlices?: { s: number; e: number; kwh: number }[];
+  /** 魔搭充电扩展字段（CLTC、SOH、功率统计、价格、地点等）。 */
+  ext?: ChargeExt };
 
 const haRangeBases = new Set(['live', 'CLTC:ev', 'WLTC:ev', 'CLTC:total', 'WLTC:total', 't03:expected']);
 function rangeKm(value: unknown) {

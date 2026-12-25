@@ -647,10 +647,15 @@ function ChargeDetailContent({ charge, loading = false }: { charge?: Charge; loa
   const sliceAvg = slicePower.length ? slicePower.reduce((a, b) => a + b, 0) / slicePower.length : null;
   const highPowerRatio = sliceMax != null && sliceMax > 0
     ? slicePower.filter(p => p >= sliceMax * 0.6).length / slicePower.length * 100 : null;
-  const chargeHours = charge ? chargeMinutes(charge) : null;
-  const replenishSpeed = charge?.settledDrivenKm != null && chargeHours != null && chargeHours > 0
-    ? charge.settledDrivenKm / (chargeHours / 60) : null;
-  const cloudSlides = !!charge && (charge.anchorOdometerKm != null || slicePower.length > 0 || replenishSpeed != null);
+  const ext = charge?.ext;
+  const chargeHours = ext?.durationMin != null ? ext.durationMin / 60 : charge ? chargeMinutes(charge) : null;
+  const replenishSpeed = ext?.replenishSpeedKmh ??
+    (charge?.settledDrivenKm != null && chargeHours != null && chargeHours > 0
+      ? charge.settledDrivenKm / (chargeHours / 60) : null);
+  const prevOdo = ext?.prevOdometerKm ?? charge?.anchorOdometerKm ?? null;
+  const currentOdo = ext?.currentOdometerKm ??
+    (prevOdo != null && charge?.settledDrivenKm != null ? prevOdo + charge.settledDrivenKm : null);
+  const cloudSlides = !!charge && (prevOdo != null || slicePower.length > 0 || replenishSpeed != null || !!ext);
   const breakdown = <div className="charge-breakdown">
     <div className="charge-cost-actions"><h3>费用明细</h3>
       {charge?.source === 'live' && <ChildPageLink className="link" to="/vehicle-manage/energy">修改充电效率<Icon name="chevron" size={14} /></ChildPageLink>}
@@ -673,9 +678,9 @@ function ChargeDetailContent({ charge, loading = false }: { charge?: Charge; loa
     </>}
     {cloudSlides && <><h3>云端充电统计</h3>
       <DetailMetrics items={[
-        ...(charge.anchorOdometerKm != null ? [
-          { icon: 'route' as const, label: '上次总里程', reading: value(charge.anchorOdometerKm, 1), unit: 'km' },
-          { icon: 'route' as const, label: '本次总里程', reading: value(charge.anchorOdometerKm + (charge.settledDrivenKm ?? 0), 1), unit: 'km' },
+        ...(prevOdo != null ? [
+          { icon: 'route' as const, label: '上次总里程', reading: value(prevOdo, 1), unit: 'km' },
+          { icon: 'route' as const, label: '本次总里程', reading: value(currentOdo, 1), unit: 'km' },
         ] : []),
         ...(replenishSpeed != null ? [{ icon: 'gauge' as const, label: '补能速度', reading: value(replenishSpeed, 1), unit: 'km/h' }] : []),
         ...(slicePower.length ? [
@@ -685,7 +690,35 @@ function ChargeDetailContent({ charge, loading = false }: { charge?: Charge; loa
           { icon: 'gauge' as const, label: '高功率占比', reading: value(highPowerRatio, 0), unit: '%' },
         ] : []),
       ]} />
-      <p className="tiny muted">功率由魔搭 5 分钟电量桶换算，高功率占比为桶功率 ≥ 峰值 60% 的时长比例，仅供参考。</p>
+      {slicePower.length > 0 && <p className="tiny muted">功率由魔搭 5 分钟电量桶换算，高功率占比为桶功率 ≥ 峰值 60% 的时长比例，仅供参考。</p>}
+    </>}
+    {ext && <><h3>充电概览</h3>
+      <DetailMetrics items={[
+        { icon: 'battery' as const, label: '补能续航', reading: value(ext.cltcGainKm ?? (ext.cltcStartKm != null && ext.cltcEndKm != null ? ext.cltcEndKm - ext.cltcStartKm : null), 0), unit: 'km' },
+        { icon: 'batterybar' as const, label: 'CLTC 续航', reading: ext.cltcStartKm != null && ext.cltcEndKm != null ? `${value(ext.cltcStartKm, 1)} → ${value(ext.cltcEndKm, 1)}` : '—', unit: 'km' },
+        { icon: 'wallet' as const, label: '充电价格', reading: value(ext.costCny, 2), unit: '元' },
+        ...(ext.pricePerKwh != null ? [{ icon: 'wallet' as const, label: '折合电价', reading: value(ext.pricePerKwh, 3), unit: '元/kWh' }] : []),
+        ...(ext.sampleRatioPct != null ? [{ icon: 'plug' as const, label: '采样比例', reading: value(ext.sampleRatioPct, 0), unit: '%' }] : []),
+        ...(ext.locationText ? [{ icon: 'locate' as const, label: '充电地点', reading: ext.locationText }] : []),
+      ]} />
+      {ext.sohPct != null && <><h3>电池健康度</h3>
+        <DetailMetrics items={[{ icon: 'batterybar', label: 'SOH 估算', reading: value(ext.sohPct, 1), unit: '%' }]} />
+        <p className="tiny muted">按有效充电数据估算的非官方值，受温度、SOC 精度与充电次数影响，仅供参考。</p>
+      </>}
+      {(ext.maxPowerKw != null || ext.minPowerKw != null || ext.avgPowerKw != null ||
+        ext.longestPowerMin != null || ext.highPowerRatioPct != null || ext.derateNote || ext.anomalyNote) && <>
+        <h3>功率统计</h3>
+        <DetailMetrics items={[
+          { icon: 'bolt' as const, label: '最高功率', reading: value(ext.maxPowerKw, 1), unit: 'kW' },
+          { icon: 'bolt' as const, label: '最低功率', reading: value(ext.minPowerKw, 1), unit: 'kW' },
+          { icon: 'bolt' as const, label: '平均功率', reading: value(ext.avgPowerKw, 1), unit: 'kW' },
+          { icon: 'clock' as const, label: '最长功率持续', reading: value(ext.longestPowerMin, 0), unit: '分钟' },
+          { icon: 'gauge' as const, label: '高功率占比', reading: value(ext.highPowerRatioPct, 0), unit: '%' },
+          ...(ext.derateNote ? [{ icon: 'bolt' as const, label: '降功率', reading: ext.derateNote }] : []),
+          ...(ext.anomalyNote ? [{ icon: 'bolt' as const, label: '充电异常', reading: ext.anomalyNote }] : []),
+        ]} />
+      </>}
+      {ext.sourceNote && <p className="tiny muted">{ext.sourceNote}</p>}
     </>}
     {charge && m.canSee('location') && <ChargePlace detail point={charge.position} />}
   </div>;
@@ -698,7 +731,7 @@ function ChargeDetailContent({ charge, loading = false }: { charge?: Charge; loa
       <div className="trip-info charge-info" aria-busy={loading}>
         <DetailMetrics items={[
           { icon: 'battery', label: charge?.energyBasis === 'soc' ? '估算充入电量' : charge?.energyBasis === 'official' ? '官方充入电量' : '充入电量', reading: value(charge?.kwh, 1), unit: 'kWh' },
-          { icon: 'clock', label: '充电时长', reading: value(charge && chargeMinutes(charge)), unit: '分钟' },
+          { icon: 'clock', label: '充电时长', reading: value(ext?.durationMin ?? (charge ? chargeMinutes(charge) : null)), unit: '分钟' },
           { icon: 'wallet', label: manual !== undefined ? '实付电费' : '预估电费', reading: value(fee?.amount, 2), unit: '元',
             action: editable && <EditChargeFee key={editorKey} charge={charge} /> },
           { icon: 'batterybar', label: '开始电量', reading: value(charge?.socStart, 1), unit: '%' },

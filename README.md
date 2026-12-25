@@ -2,8 +2,8 @@
 
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
-> 当前架构（2026-12-24 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；早期腾讯云 CloudBase 双向同步方案已整体移除，下文「腾讯云」章节仅作历史记录。
-> 变更日志按时间顺序追加在文末，最新为 **v0.1.38 / build 61**（魔搭服务端 **6.0.19**）。
+> 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经腾讯云 CloudBase `/api/relay` 透传（不存 token、不落库、不采集）。早期腾讯云 CloudBase 双向同步数据源方案已移除，下文「腾讯云」章节仅作历史记录。
+> 变更日志按时间顺序追加在文末，最新为 **v0.1.39 / build 62**（魔搭服务端 **6.0.20**）。
 
 ## 改了什么
 
@@ -376,7 +376,15 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - 记录页去掉行程/充电/驻车/电池温度各子页面中间的「刷新」按钮，右上角刷新统一调用 `m.modelscope.syncNow()` 并发刷新魔搭四类数据；独立驻车兼容页也同步移除自带刷新按钮。
 - **验证与交付**：`pnpm typecheck` / `pnpm build` 通过；`pnpm test` 178/181（3 项为 Windows 下既有 `harmony-release-paths` 用例失败，与本次改动无关）；Codemagic 真机编译通过，版本 `0.1.38` / build 61，提交 `fee342f`；`leapcontrol/零控-v0.1.38-ios.ipa`（7,065,685 字节，SHA256 `03fcb0fee0b9fc3394d39cbbbbc3cd1ceb2cde439b8df190a5ed2d26f0183d60`），主 App 与 Widget 均 0.1.38/build 61、Bundle ID `com.leapcontrol.app(.widget)`、iOS 15.0、CodeResources 齐全。已确认 Swift 二进制含 `VehicleReconnectToken`/`pendingDisable`/`reconnectAfterAuthenticationDrop`，JS bundle 含「已刷新魔搭行程、充电、驻车与电池温度」与新关闭提示，旧子页面刷新按钮文案已移除。
 
-## 版本与交付清单（v0.1.28～v0.1.38）
+## 增补：充电详情补录与展示（2026-12-25，v0.1.39 / 魔搭 6.0.20）
+
+- **背景**：魔搭 12/17 前后两次充电未采到（充电台账为 0 条），从另一个 App 的充电列表与详情截图转录两次充电的汇总字段补录；无原始逐点采样，曲线留空。
+- **魔搭 6.0.20**：`charge_cycles` 新增 `ext_json` 列（PostgreSQL/SQLite 均自动迁移），`POST /api/charge-ledger/sync` 支持 `cycles[].ext` 落库，`GET /api/charge-ledger` 原样返回 `cycles[].ext`；合并时新扩展优先，主表电量/SOC/起止时间/锚点里程仍由 poller 维护。
+- **App 0.1.39**：`Charge.ext` 与 `mapModelscopeCharge` 映射扩展字段；充电详情页新增「充电概览（补能续航/CLTC 起止/充电价格/采样比例/地点）」「电池健康度（SOH 估算，标注非官方）」「功率统计（最高/最低/平均功率、最长功率持续、高功率占比、降功率、异常）」；充电时长、补能速度、上次/本次总里程优先取 `ext` 精确值；无电量桶时不显示功率说明与曲线。
+- **补录数据**：2026-11-30 22:01～12-01 07:06（41.8 kWh、21%→100%、CLTC 103→505、¥15.88、SOH 98.6%）与 2026-12-10 22:01～12-11 07:06（45.0 kWh、13%→100%、CLTC 67→505、¥17.1、SOH 98.6%）。
+- **验证**：`pnpm typecheck` / `pnpm build` 通过；魔搭 `db.py` 编译与 SQLite 扩展字段往返测试通过。
+
+## 版本与交付清单（v0.1.28～v0.1.39）
 
 | 版本 | build | 关键改动 | 交付 IPA / SHA256 |
 | --- | --- | --- | --- |
@@ -390,6 +398,7 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | 0.1.35 | 58 | code17 重试、AA EE 快速重连、手动控锁降级 | `零控-v0.1.35-ios.ipa` / `b215c2e6…859452d1` |
 | 0.1.36 | 59 | 电池温度 tab、驻车实时观察、驻车明细折叠 | 未单独归档（用户实测蓝牙钥匙已可用） |
 | 0.1.37 | 60 | 恢复源项目 v2.0 签名远控，修复操作密码错误 | `零控-v0.1.37-ios.ipa` / `2ac232d9…06a64ed1` |
-| **0.1.38** | **61** | **蓝牙钥匙关闭同步/凭证解耦/断链重试，记录页统一刷新** | **`零控-v0.1.38-ios.ipa` / `03fcb0fe…183d60`** |
+| 0.1.38 | 61 | 蓝牙钥匙关闭同步/凭证解耦/断链重试，记录页统一刷新 | `零控-v0.1.38-ios.ipa` / `03fcb0fe…183d60` |
+| **0.1.39** | **62** | **充电详情扩展字段（CLTC/SOH/功率统计/价格/地点），配合魔搭 6.0.20** | **Codemagic 构建中** |
 
 > 所有 IPA 均为未签名包，用 AltStore / Sideloadly / 爱思助手选自己的 Apple ID 重签侧载；SideStore 勾选「Keep App Extensions」保留桌面小组件。当前 `master` 分支为 Codemagic 构建分支，`main` 分支为较早的整仓库快照。
