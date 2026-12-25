@@ -13,7 +13,8 @@ import type { Charge, Trip } from '../data/ha/measurements';
 import { normalizeRecordPeriod, type RecordPeriod } from '../data/recordPeriod';
 import { combineCharges, combineTrips } from '../data/combinedRecords';
 import { fetchModelScopeRecords, fetchModelScopeParkedDrains, fetchModelScopeLiveParkedDrain, fetchModelScopeHealthSnapshots,
-  emptyLiveParkedDrain, modelScopeConfig, readModelScopeStatus, writeModelScopeStatus,
+  emptyLiveParkedDrain, clearModelScopeCache, readModelScopeCache, writeModelScopeCache,
+  modelScopeConfig, readModelScopeStatus, writeModelScopeStatus,
   stopModelScopeCurrentTrip, type HealthSnapshot, type LiveParkedDrain, type ModelScopeStatus, type ModelScopeStopResult,
   type ParkedDrain } from '../data/modelsource';
 import { useChargeFees } from './records/useChargeFees';
@@ -651,7 +652,7 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
       setModelscopeParkedDrains([]);
       setModelscopeLiveParked(emptyLiveParkedDrain);
       setModelscopeHealthSnapshots([]);
-      updateModelscopeStatus({ configured: false, lastError: '未配置魔搭服务' });
+      updateModelscopeStatus({ configured: false, offline: false, lastError: '未配置魔搭服务' });
       return { trips: 0, charges: 0 };
     }
     try {
@@ -661,22 +662,52 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
         fetchModelScopeLiveParkedDrain(modelscopeVin),
         fetchModelScopeHealthSnapshots(modelscopeVin),
       ]);
+      const now = Date.now();
       setModelscopeRecords(rows);
       setModelscopeParkedDrains(drains);
       setModelscopeLiveParked(liveParked);
       setModelscopeHealthSnapshots(healthSnapshots);
-      updateModelscopeStatus({ configured: true, lastSyncAt: Date.now(), tripCount: rows.trips.length, chargeCount: rows.charges.length, lastError: null });
+      updateModelscopeStatus({ configured: true, lastSyncAt: now, cachedAt: now, offline: false,
+        tripCount: rows.trips.length, chargeCount: rows.charges.length, lastError: null });
+      void writeModelScopeCache(modelscopeVin, { records: rows, parkedDrains: drains, liveParked, healthSnapshots }).catch(() => {});
       return { trips: rows.trips.length, charges: rows.charges.length };
     } catch {
-      updateModelscopeStatus({ configured: true, lastError: '拉取魔搭记录失败' });
+      // 拉取失败不清空已同步记录，尽量从离线快照恢复
+      const cached = await readModelScopeCache(modelscopeVin).catch(() => undefined);
+      if (cached) {
+        setModelscopeRecords(cached.records);
+        setModelscopeParkedDrains(cached.parkedDrains);
+        setModelscopeLiveParked(cached.liveParked);
+        setModelscopeHealthSnapshots(cached.healthSnapshots);
+        updateModelscopeStatus({ configured: true, offline: true, cachedAt: cached.savedAt,
+          tripCount: cached.records.trips.length, chargeCount: cached.records.charges.length,
+          lastError: '魔搭暂不可用，当前显示离线缓存' });
+      } else {
+        updateModelscopeStatus({ configured: true, offline: true, lastError: '拉取魔搭记录失败' });
+      }
       throw new Error('拉取魔搭记录失败');
     }
   }, [modelscopeVin, updateModelscopeStatus]);
   useEffect(() => {
     if (!modelscopeVin) return;
-    void refreshModelscope().catch(() => {});
-    // 车辆变化时自动拉取一次魔搭记录
-  }, [modelscopeVin, refreshModelscope]);
+    let cancelled = false;
+    void (async () => {
+      // 先恢复离线快照，保证魔搭下线或手机断网时仍可查看已同步的行程与充电
+      const cached = await readModelScopeCache(modelscopeVin).catch(() => undefined);
+      if (cancelled) return;
+      if (cached) {
+        setModelscopeRecords(cached.records);
+        setModelscopeParkedDrains(cached.parkedDrains);
+        setModelscopeLiveParked(cached.liveParked);
+        setModelscopeHealthSnapshots(cached.healthSnapshots);
+        updateModelscopeStatus({ configured: true, cachedAt: cached.savedAt, offline: true,
+          tripCount: cached.records.trips.length, chargeCount: cached.records.charges.length });
+      }
+      await refreshModelscope().catch(() => {});
+    })();
+    return () => { cancelled = true; };
+    // 车辆变化时恢复缓存并自动拉取一次魔搭记录
+  }, [modelscopeVin, refreshModelscope, updateModelscopeStatus]);
   const stopModelscopeTrip = useCallback(async (): Promise<ModelScopeStopResult> => {
     const result = await stopModelScopeCurrentTrip();
     if (result.ok) await refreshModelscope().catch(() => {});
@@ -783,8 +814,12 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
     await qc.cancelQueries({ queryKey: ['cloud'], predicate: q => ['charges', 'cached-charges', 'energy'].includes(String(q.queryKey[1])) });
     if (hasBackgroundRecorder()) await recorder.stop({ reason: 'scope-change' });
     await manualTrip.clear();
-    await Promise.all([ha.clearHistory(), cloudRecords.clear(),
+    await Promise.all([ha.clearHistory(), cloudRecords.clear(), clearModelScopeCache(),
       ...(currentId ? [clearLegacyPhoneRecording(currentId), deleteDataset('phone:' + currentId)] : [])]);
+    setModelscopeRecords({ trips: [], charges: [] });
+    setModelscopeParkedDrains([]);
+    setModelscopeHealthSnapshots([]);
+    updateModelscopeStatus({ cachedAt: null, offline: false, tripCount: 0, chargeCount: 0 });
     qc.removeQueries({ queryKey: ['cloud'], predicate: q => ['charges', 'cached-charges', 'energy'].includes(String(q.queryKey[1])) });
     if (mode === 'cloud' && hasBackgroundRecorder()) noteRecording(cloudKey, ['historyCleared']);
     if (simulated) { setLocalRecords(false); setFinishedDemoTrips({}); }

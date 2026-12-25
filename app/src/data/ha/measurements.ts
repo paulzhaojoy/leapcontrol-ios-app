@@ -25,12 +25,24 @@ export type Trip = TripSummary & { route: Point[]; speeds: { at: number; value: 
   interiorTempSamples?: MetricSample[];
   /** 魔搭轨迹点完整遥测（电压/电流/功率/电池温度），用于回放曲线与状态板。 */
   telemetry?: TrackSample[] };
-/** 魔搭 charge_cycles.ext：从其他 App 补录或服务端扩展的充电详情字段。 */
+/** 魔搭逐点曲线采样 {t: 毫秒时间戳, v: 数值}。 */
+export type CurvePoint = { t: number; v: number };
+
+/** 魔搭 charge_cycles.ext：云端自动采集与派生的充电详情字段。 */
 export type ChargeExt = {
   cltcStartKm?: number | null;
   cltcEndKm?: number | null;
   cltcGainKm?: number | null;
+  dynamicRangeStartKm?: number | null;
+  dynamicRangeEndKm?: number | null;
+  dynamicRangeGainKm?: number | null;
+  tempSamples?: CurvePoint[];
+  rangeSamples?: CurvePoint[];
+  cltcSamples?: CurvePoint[];
   sohPct?: number | null;
+  sohSinglePct?: number | null;
+  sohSamples?: number | null;
+  sohNominalKwh?: number | null;
   sampleRatioPct?: number | null;
   durationMin?: number | null;
   maxPowerKw?: number | null;
@@ -43,7 +55,12 @@ export type ChargeExt = {
   replenishSpeedKmh?: number | null;
   costCny?: number | null;
   pricePerKwh?: number | null;
+  manualPriceCny?: number | null;
   locationText?: string | null;
+  startLat?: number | null;
+  startLon?: number | null;
+  startMileageKm?: number | null;
+  endMileageKm?: number | null;
   prevOdometerKm?: number | null;
   currentOdometerKm?: number | null;
   drivenAfterKm?: number | null;

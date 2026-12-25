@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { Trip, Charge } from '../../data/ha/measurements';
-import { displayedChargeFee } from '../../data/tariff';
+import { cloudChargeCost, displayedChargeFee } from '../../data/tariff';
 import { clock, value } from '../../ui/components';
 import { Icon } from '../../ui/Icon';
 import { useModelContext } from '../context';
@@ -39,7 +39,7 @@ export function RecordRow({ row, view, mapStyle, places, onDelete, onExport }: {
   const rate = !trip ? chargeFees.rate.get(row) : undefined;
   const fee = !trip && displayedChargeFee(row, tariff, manual, rate);
   const cost = fee && <span className="record-amount charge-estimate num">
-    <small>{manual !== undefined ? '实付' : '预估'}</small>{' '}{costText(fee.amount)}
+    <small>{manual !== undefined || cloudChargeCost(row) != null ? '实付' : '预估'}</small>{' '}{costText(fee.amount)}
     {rate !== undefined && <span role="img" aria-label="本次电价已手动调整"><Icon name="edit" size={12} /></span>}</span>;
   const duration = value(trip ? row.durationMin : chargeMinutes(row)) + ' 分钟';
   const status = trip ? row.reconstructed ? ' · 里程补记' : !row.complete ? ' · 片段' : '' : row.partial ? ' · 片段' : '';
@@ -50,7 +50,9 @@ export function RecordRow({ row, view, mapStyle, places, onDelete, onExport }: {
     <span title={places[0]}>{placeName(places[0])}</span>{' '}
     <span title={places[1]}><span aria-hidden="true">→ </span><span className="sr-only">至</span>{placeName(places[1])}</span>
   </> : !trip && !simple && location && simulated ? demoPlace(row) : undefined;
-  const station = !trip && !simulated && location ? <ChargePlace point={row.position} /> : undefined;
+  const placeFallback = !trip && 'ext' in row ? row.ext?.locationText : null;
+  const station = !trip && !simulated && (location || placeFallback) ?
+    <ChargePlace point={row.position} fallbackText={placeFallback} /> : undefined;
   const visual = simple ? <Icon name={trip ? 'route' : 'plug'} size={21} /> : trip ?
     <TripThumbnail trips={previewTrips} mapStyle={mapStyle} /> : <ChargeThumbnail charge={row} combined={card} />;
   const amount = <span className="record-amount num">{value(trip ? row.distanceKm : row.kwh, 1)} <small>{trip ? 'km' : 'kWh'}</small></span>;

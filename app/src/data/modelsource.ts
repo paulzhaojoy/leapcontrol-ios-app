@@ -17,10 +17,10 @@
  * baseUrl 即魔搭 .ms.show 域名，secret 即创空间密文变量 API_SECRET。
  */
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
-import type { Charge, ChargeExt, Trip, MetricSample, TrackSample } from './ha/measurements';
+import type { Charge, ChargeExt, CurvePoint, Trip, MetricSample, TrackSample } from './ha/measurements';
 import type { Point } from './ha/measurements';
 import type { LiveVehicles } from './cloud/LiveClient';
-import { readSetting, saveSetting } from './localDatabase.ts';
+import { deleteDatasetsWithPrefix, readDataset, readSetting, saveDataset, saveSetting } from './localDatabase.ts';
 import { secureGet } from '../platform/secure.ts';
 
 export const MODELSCOPE_CONFIG_KEY = 'modelscope-config-v1';
@@ -31,13 +31,15 @@ export type ModelScopeConfig = { baseUrl: string; secret: string };
 export type ModelScopeStatus = {
   configured: boolean;
   lastSyncAt: number | null;
+  cachedAt: number | null;
+  offline: boolean;
   tripCount: number;
   chargeCount: number;
   lastError: string | null;
 };
 
 export function defaultModelScopeStatus(): ModelScopeStatus {
-  return { configured: false, lastSyncAt: null, tripCount: 0, chargeCount: 0, lastError: null };
+  return { configured: false, lastSyncAt: null, cachedAt: null, offline: false, tripCount: 0, chargeCount: 0, lastError: null };
 }
 
 export function readModelScopeStatus(): ModelScopeStatus {
@@ -215,11 +217,26 @@ export function mapModelscopeCharge(raw: Record<string, unknown>): Charge | null
   })).filter(s => s.s > 0 && s.e > s.s && s.kwh > 0);
   const extRaw = raw.ext && typeof raw.ext === 'object' ? raw.ext as Record<string, unknown> : null;
   const str = (v: unknown) => typeof v === 'string' && v.trim() ? v.trim() : null;
+  const curve = (v: unknown): CurvePoint[] | undefined => {
+    const pts = arr(v).map(p => ({ t: num(p.t), v: num(p.v) }))
+      .filter((p): p is CurvePoint => p.t != null && p.v != null)
+      .sort((a, b) => a.t - b.t);
+    return pts.length ? pts : undefined;
+  };
   const ext: ChargeExt | undefined = extRaw ? {
     cltcStartKm: num(extRaw.cltc_start_km),
     cltcEndKm: num(extRaw.cltc_end_km),
     cltcGainKm: num(extRaw.cltc_gain_km),
+    dynamicRangeStartKm: num(extRaw.dynamic_range_start_km),
+    dynamicRangeEndKm: num(extRaw.dynamic_range_end_km),
+    dynamicRangeGainKm: num(extRaw.dynamic_range_gain_km),
+    tempSamples: curve(extRaw.temp_samples),
+    rangeSamples: curve(extRaw.range_samples),
+    cltcSamples: curve(extRaw.cltc_samples),
     sohPct: num(extRaw.soh_pct),
+    sohSinglePct: num(extRaw.soh_single_pct),
+    sohSamples: num(extRaw.soh_samples),
+    sohNominalKwh: num(extRaw.soh_nominal_kwh),
     sampleRatioPct: num(extRaw.sample_ratio_pct),
     durationMin: num(extRaw.duration_min),
     maxPowerKw: num(extRaw.max_power_kw),
@@ -232,13 +249,32 @@ export function mapModelscopeCharge(raw: Record<string, unknown>): Charge | null
     replenishSpeedKmh: num(extRaw.replenish_speed_kmh),
     costCny: num(extRaw.cost_cny),
     pricePerKwh: num(extRaw.price_per_kwh),
+    manualPriceCny: num(extRaw.manual_price_cny),
     locationText: str(extRaw.location_text),
+    startLat: num(extRaw.start_lat),
+    startLon: num(extRaw.start_lon),
+    startMileageKm: num(extRaw.start_mileage_km),
+    endMileageKm: num(extRaw.end_mileage_km),
     prevOdometerKm: num(extRaw.prev_odometer_km),
     currentOdometerKm: num(extRaw.current_odometer_km),
     drivenAfterKm: num(extRaw.driven_after_km),
     drivenAfterNote: str(extRaw.driven_after_note),
     sourceNote: str(extRaw.source_note),
   } : undefined;
+  // 魔搭未配置 AMAP_WEB_KEY 时透传「经度,纬度」，由手机端用本机高德 Key 反查地址
+  const coord = (() => {
+    const lat = num(extRaw?.start_lat), lon = num(extRaw?.start_lon);
+    if (lat != null && lon != null && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) return { lat, lon };
+    const text = str(extRaw?.location_text);
+    if (text) {
+      const parts = text.split(',').map(v => Number(v.trim()));
+      if (parts.length === 2 && parts.every(Number.isFinite) &&
+          Math.abs(parts[0]) <= 180 && Math.abs(parts[1]) <= 90) {
+        return { lon: parts[0], lat: parts[1] };
+      }
+    }
+    return null;
+  })();
   return {
     id: MS_CHARGE_PREFIX + id,
     source: 'live',
@@ -251,6 +287,7 @@ export function mapModelscopeCharge(raw: Record<string, unknown>): Charge | null
     socEnd: num(raw.end_soc),
     cost: null,
     partial: inProgress || raw.soc_estimated === 1,
+    position: coord ? { at: startedAt, lat: coord.lat, lon: coord.lon, coordinate: 'gcj02' } : undefined,
     // ⚠️ 服务端已存但此前 App 未映射的字段
     anchorOdometerKm: num(raw.anchor_odometer_km),
     settledDrivenKm: num(extRaw?.driven_after_km) ?? num(raw.settled_driven_km),
@@ -262,6 +299,22 @@ export function mapModelscopeCharge(raw: Record<string, unknown>): Charge | null
 /* ---------------- 网络操作 ---------------- */
 
 export type ModelScopeRecords = { trips: Trip[]; charges: Charge[] };
+
+/** 魔搭记录离线快照：按 VIN 存入 IndexedDB，魔搭休眠或断网时仍可查看已同步的行程/充电。 */
+export type ModelScopeCache = {
+  vin: string;
+  savedAt: number;
+  records: ModelScopeRecords;
+  parkedDrains: ParkedDrain[];
+  liveParked: LiveParkedDrain;
+  healthSnapshots: HealthSnapshot[];
+};
+const MS_CACHE_PREFIX = 'modelscope-cache-v1:';
+const msCacheKey = (vin: string) => MS_CACHE_PREFIX + (vin || '_default');
+export const readModelScopeCache = (vin: string) => readDataset<ModelScopeCache>(msCacheKey(vin));
+export const writeModelScopeCache = (vin: string, payload: Omit<ModelScopeCache, 'vin' | 'savedAt'>) =>
+  saveDataset(msCacheKey(vin), { vin, savedAt: Date.now(), ...payload } satisfies ModelScopeCache);
+export const clearModelScopeCache = () => deleteDatasetsWithPrefix(MS_CACHE_PREFIX);
 
 async function fetchTracks(config: ModelScopeConfig, tripId: number, vin: string): Promise<Record<string, unknown>[]> {
   const url = `${config.baseUrl}/api/tracks?trip_id=${tripId}${vin ? `&vin=${encodeURIComponent(vin)}` : ''}`;

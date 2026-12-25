@@ -1,0 +1,61 @@
+/* 魔搭口径充电账本 · 小屏简洁行与详情页 */
+.cc-detail {
+  --cc-power: #22c55e;
+  --cc-temp: #f59e0b;
+  --cc-range: #38bdf8;
+  display: flex; flex-direction: column; gap: 10px;
+}
+[data-theme=dark] .cc-detail { --cc-power: #34d399; --cc-temp: #fbbf24; --cc-range: #60a5fa; }
+.cc-detail .card { background: var(--card); border-radius: var(--r); box-shadow: var(--shadow-card); padding: 12px 13px; }
+.cc-detail h3 { margin: 0 0 9px; font-size: 13px; font-weight: 600; color: var(--text2); }
+.cc-head-time { font-size: 17px; font-weight: 600; letter-spacing: -.4px; line-height: 1.35; }
+.cc-head-sub { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 12px; color: var(--text2); }
+.cc-head-sub i { font-style: normal; opacity: .55; }
+.cc-head .charge-place { display: flex; align-items: center; gap: 4px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; color: var(--text2); }
+.cc-head .charge-place-value { overflow-wrap: anywhere; }
+.cc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 8px; }
+.cc-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cc-field > span { font-size: 11px; color: var(--text2); }
+.cc-field > b { font: 550 15px/1.35 var(--numeric); letter-spacing: -.3px; overflow-wrap: anywhere; }
+.cc-field > b small { font-size: 10.5px; font-weight: 400; color: var(--text2); }
+.cc-price-note { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-top: 11px; padding-top: 9px; border-top: 1px solid var(--line); font-size: 11px; color: var(--text2); }
+.cc-price-note > svg { flex: none; }
+.cc-note { margin: 9px 0 0; font-size: 11px; line-height: 1.55; color: var(--text2); }
+.cc-card-title { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+.cc-card-title svg { color: var(--text2); }
+.cc-legend { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.cc-legend button { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 2px 9px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text2); font-size: 11px; }
+.cc-legend button.on { color: var(--text); border-color: var(--accent); background: rgba(var(--accent-rgb), .08); }
+.cc-legend button:disabled { opacity: .38; }
+.cc-legend i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.cc-readout { display: flex; flex-direction: column; gap: 2px; margin-top: 9px; padding: 7px 9px; border-radius: 10px; background: var(--card-2); font-size: 11px; }
+.cc-readout time { color: var(--text2); font-size: 10.5px; }
+.cc-readout span { display: flex; flex-wrap: wrap; gap: 3px 10px; }
+.cc-readout em { font-style: normal; font-weight: 550; }
+.cc-chart-touch { touch-action: pan-y; margin-top: 4px; }
+.cc-lane { position: relative; height: 62px; }
+.cc-lane svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.cc-lane text { font: 9px var(--numeric); fill: var(--text2); }
+.cc-gridline { stroke-width: 1; stroke: var(--line); fill: none; }
+.cc-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.cc-cursor { stroke: var(--text2); stroke-width: 1; stroke-dasharray: 3 3; opacity: .6; }
+.cc-axis { display: flex; justify-content: space-between; align-items: center; margin-top: 2px; font-size: 10px; color: var(--text2); }
+.cc-empty { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 26px 8px; text-align: center; }
+.cc-empty b { font-size: 12.5px; font-weight: 550; }
+.cc-empty span { font-size: 11px; color: var(--text2); line-height: 1.5; }
+
+/* 充电列表简洁行 */
+.charge-brief-row.trip-row { display: flex; align-items: center; gap: 6px; padding: 10px 11px; }
+.charge-brief-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.charge-brief-top, .charge-brief-mid { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+.charge-brief-time { font-size: 13px; font-weight: 580; letter-spacing: -.2px; }
+.charge-brief-dur { margin-left: auto; font-size: 11.5px; color: var(--text2); white-space: nowrap; }
+.charge-brief-type { font-size: 10.5px; padding: 1px 6px; border-radius: 999px; background: var(--card-2); color: var(--text2); }
+.charge-brief-mid { font-size: 12px; color: var(--text2); }
+.charge-brief-mid b { color: var(--text); font-size: 14px; }
+.charge-brief-price { margin-left: auto; white-space: nowrap; font-size: 13px; color: var(--text); font-weight: 550; }
+.charge-brief-price small { font-size: 10px; font-weight: 400; color: var(--text2); }
+.charge-brief-chips { display: flex; flex-wrap: wrap; gap: 3px 9px; font-size: 10.5px; color: var(--text2); }
+.charge-brief-chips b { font-weight: 550; color: var(--text); }
+.charge-cross-month { font-size: 10px; padding: 1px 6px; border-radius: 999px; color: var(--accent); background: rgba(var(--accent-rgb), .1); border: 1px solid rgba(var(--accent-rgb), .28); white-space: nowrap; }
+.month-sum { margin-left: auto; font-size: 11px; color: var(--text2); font-variant-numeric: tabular-nums; }

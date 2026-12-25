@@ -1,4 +1,17 @@
 import type { ChargeSession, ChargeType, Tariff, TariffPeriod } from './types';
+import type { Charge } from './ha/measurements';
+
+/** 魔搭云端已按分时电价或手填单价算出的实际充电费用（元）。 */
+export function cloudChargeCost(charge: ChargeSession): number | null {
+  const ext = 'ext' in charge ? (charge as Charge).ext : undefined;
+  return ext?.costCny != null && Number.isFinite(ext.costCny) ? ext.costCny : null;
+}
+
+/** 魔搭云端折合电价（元/kWh），由云端按「费用 ÷ 充入电量」计算。 */
+export function cloudChargePrice(charge: ChargeSession): number | null {
+  const ext = 'ext' in charge ? (charge as Charge).ext : undefined;
+  return ext?.pricePerKwh != null && Number.isFinite(ext.pricePerKwh) ? ext.pricePerKwh : null;
+}
 
 export interface ChargeEstimateInput {
   type: ChargeType;
@@ -79,10 +92,15 @@ export function estimateChargeRecord(charge: ChargeSession, tariff: Tariff, rate
 }
 
 export function displayedChargeFee(charge: ChargeSession, tariff: Tariff, manual?: number, rate?: number) {
+  // 魔搭记录的费用由云端按分时电价或手填单价算出，不再用本机电价重复估算
+  const cloud = cloudChargeCost(charge);
+  if (cloud !== null) {
+    return { estimate: null, gridKwh: charge.gridKwh, unitPrice: cloudChargePrice(charge), amount: manual ?? cloud, cloud: true };
+  }
   const estimate = estimateChargeRecord(charge, tariff, rate);
   const gridKwh = estimate?.gridKwh ?? charge.gridKwh;
   const unitPrice = manual === undefined ? estimate?.averagePrice : gridKwh != null && gridKwh > 0 ? manual / gridKwh : null;
-  return { estimate, gridKwh, unitPrice, amount: manual ?? estimate?.cost ?? null };
+  return { estimate, gridKwh, unitPrice, amount: manual ?? estimate?.cost ?? null, cloud: false };
 }
 
 export function chargeCostTotals(charges: ChargeSession[], tariff: Tariff, getManualFee: (charge: ChargeSession) => number | undefined,
@@ -90,7 +108,7 @@ export function chargeCostTotals(charges: ChargeSession[], tariff: Tariff, getMa
   const result = { total: null as number | null, ac: null as number | null, dc: null as number | null, count: 0, manualCount: 0 };
   for (const charge of charges) {
     const manual = getManualFee(charge);
-    const amount = manual ?? estimateChargeRecord(charge, tariff, getRate?.(charge))?.cost;
+    const amount = manual ?? cloudChargeCost(charge) ?? estimateChargeRecord(charge, tariff, getRate?.(charge))?.cost;
     if (amount === undefined) continue;
     if (manual !== undefined) result.manualCount++;
     if (charge.type === 'ac' || charge.type === 'dc') result[charge.type] = (result[charge.type] ?? 0) + amount;
