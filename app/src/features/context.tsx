@@ -655,38 +655,33 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
       updateModelscopeStatus({ configured: false, offline: false, lastError: '未配置魔搭服务' });
       return { trips: 0, charges: 0 };
     }
-    try {
-      const [rows, drains, liveParked, healthSnapshots] = await Promise.all([
-        fetchModelScopeRecords(modelscopeVin),
-        fetchModelScopeParkedDrains(modelscopeVin),
-        fetchModelScopeLiveParkedDrain(modelscopeVin),
-        fetchModelScopeHealthSnapshots(modelscopeVin),
-      ]);
-      const now = Date.now();
-      setModelscopeRecords(rows);
-      setModelscopeParkedDrains(drains);
-      setModelscopeLiveParked(liveParked);
-      setModelscopeHealthSnapshots(healthSnapshots);
-      updateModelscopeStatus({ configured: true, lastSyncAt: now, cachedAt: now, offline: false,
-        tripCount: rows.trips.length, chargeCount: rows.charges.length, lastError: null });
-      void writeModelScopeCache(modelscopeVin, { records: rows, parkedDrains: drains, liveParked, healthSnapshots }).catch(() => {});
-      return { trips: rows.trips.length, charges: rows.charges.length };
-    } catch {
-      // 拉取失败不清空已同步记录，尽量从离线快照恢复
-      const cached = await readModelScopeCache(modelscopeVin).catch(() => undefined);
-      if (cached) {
-        setModelscopeRecords(cached.records);
-        setModelscopeParkedDrains(cached.parkedDrains);
-        setModelscopeLiveParked(cached.liveParked);
-        setModelscopeHealthSnapshots(cached.healthSnapshots);
-        updateModelscopeStatus({ configured: true, offline: true, cachedAt: cached.savedAt,
-          tripCount: cached.records.trips.length, chargeCount: cached.records.charges.length,
-          lastError: '魔搭暂不可用，当前显示离线缓存' });
-      } else {
-        updateModelscopeStatus({ configured: true, offline: true, lastError: '拉取魔搭记录失败' });
-      }
-      throw new Error('拉取魔搭记录失败');
-    }
+    // 四类记录逐项兜底：任一接口失败都保留该项离线快照，避免空响应覆盖历史缓存
+    const cached = await readModelScopeCache(modelscopeVin).catch(() => undefined);
+    const [tripRes, drainRes, liveRes, healthRes] = await Promise.allSettled([
+      fetchModelScopeRecords(modelscopeVin),
+      fetchModelScopeParkedDrains(modelscopeVin),
+      fetchModelScopeLiveParkedDrain(modelscopeVin),
+      fetchModelScopeHealthSnapshots(modelscopeVin),
+    ]);
+    const rows = tripRes.status === 'fulfilled' ? tripRes.value : cached?.records ?? { trips: [], charges: [] };
+    const drains = drainRes.status === 'fulfilled' ? drainRes.value : cached?.parkedDrains ?? [];
+    const liveParked = liveRes.status === 'fulfilled' ? liveRes.value : cached?.liveParked ?? emptyLiveParkedDrain;
+    const healthSnapshots = healthRes.status === 'fulfilled' ? healthRes.value : cached?.healthSnapshots ?? [];
+    const failed = [tripRes, drainRes, liveRes, healthRes].some(r => r.status === 'rejected');
+    setModelscopeRecords(rows);
+    setModelscopeParkedDrains(drains);
+    setModelscopeLiveParked(liveParked);
+    setModelscopeHealthSnapshots(healthSnapshots);
+    await writeModelScopeCache(modelscopeVin, { records: rows, parkedDrains: drains, liveParked, healthSnapshots }).catch(() => {});
+    const previous = readModelScopeStatus();
+    updateModelscopeStatus({ configured: true,
+      lastSyncAt: failed ? previous.lastSyncAt : Date.now(),
+      cachedAt: failed ? previous.cachedAt ?? cached?.savedAt ?? null : Date.now(),
+      offline: failed,
+      tripCount: rows.trips.length, chargeCount: rows.charges.length,
+      lastError: failed ? (cached ? '魔搭暂不可用，当前显示离线缓存' : '拉取魔搭记录失败') : null });
+    if (failed) throw new Error('拉取魔搭记录失败');
+    return { trips: rows.trips.length, charges: rows.charges.length };
   }, [modelscopeVin, updateModelscopeStatus]);
   useEffect(() => {
     if (!modelscopeVin) return;

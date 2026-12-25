@@ -300,7 +300,7 @@ export function mapModelscopeCharge(raw: Record<string, unknown>): Charge | null
 
 export type ModelScopeRecords = { trips: Trip[]; charges: Charge[] };
 
-/** 魔搭记录离线快照：按 VIN 存入 IndexedDB，魔搭休眠或断网时仍可查看已同步的行程/充电。 */
+/** 魔搭记录离线快照：按 VIN 存入 IndexedDB，魔搭休眠或断网时仍可查看已同步的行程/充电/驻车/电池温度。 */
 export type ModelScopeCache = {
   vin: string;
   savedAt: number;
@@ -393,17 +393,14 @@ export function mapParkedDrain(raw: Record<string, unknown>): ParkedDrain | null
   };
 }
 
+/** 失败时抛错，由调用方按离线缓存逐项兜底，避免空响应覆盖已同步数据。 */
 export async function fetchModelScopeParkedDrains(vin: string): Promise<ParkedDrain[]> {
   const config = modelScopeConfig();
   if (!config.baseUrl || !config.secret) return [];
   const query = vin ? `?vin=${encodeURIComponent(vin)}&limit=200` : '?limit=200';
-  try {
-    const { status, data } = await request('GET', `${config.baseUrl}/api/parked-drains${query}`, config);
-    if (status < 200 || status >= 300) return [];
-    return arr((data as Record<string, unknown>)?.items).map(mapParkedDrain).filter(Boolean) as ParkedDrain[];
-  } catch {
-    return [];
-  }
+  const { status, data } = await request('GET', `${config.baseUrl}/api/parked-drains${query}`, config);
+  if (status < 200 || status >= 300) throw new Error(`魔搭驻车记录返回 ${status}`);
+  return arr((data as Record<string, unknown>)?.items).map(mapParkedDrain).filter(Boolean) as ParkedDrain[];
 }
 
 /* ---------------- 驻车实时掉电观察 & 每日胎压/最低电池温 ---------------- */
@@ -457,18 +454,14 @@ export async function fetchModelScopeLiveParkedDrain(vin: string): Promise<LiveP
   const config = modelScopeConfig();
   if (!config.baseUrl || !config.secret) return emptyLiveParkedDrain;
   const query = vin ? `?vin=${encodeURIComponent(vin)}` : '';
-  try {
-    const { status, data } = await request('GET', `${config.baseUrl}/api/parked-drains/live${query}`, config);
-    if (status < 200 || status >= 300) return { ...emptyLiveParkedDrain, error: `云端返回 ${status}` };
-    const payload = (data as Record<string, unknown>) ?? {};
-    return {
-      active: payload.active === true,
-      watch: mapLiveParkedWatch(payload.watch),
-      error: typeof payload.error === 'string' && payload.error.trim() ? payload.error : null,
-    };
-  } catch {
-    return emptyLiveParkedDrain;
-  }
+  const { status, data } = await request('GET', `${config.baseUrl}/api/parked-drains/live${query}`, config);
+  if (status < 200 || status >= 300) throw new Error(`魔搭实时驻车返回 ${status}`);
+  const payload = (data as Record<string, unknown>) ?? {};
+  return {
+    active: payload.active === true,
+    watch: mapLiveParkedWatch(payload.watch),
+    error: typeof payload.error === 'string' && payload.error.trim() ? payload.error : null,
+  };
 }
 
 /** 魔搭 vehicle_health_snapshots：按自然日汇总四轮胎压(kPa)与动力电池最低温(°C)。 */
@@ -502,13 +495,9 @@ export async function fetchModelScopeHealthSnapshots(vin: string): Promise<Healt
   const config = modelScopeConfig();
   if (!config.baseUrl || !config.secret) return [];
   const query = vin ? `?vin=${encodeURIComponent(vin)}&limit=90` : '?limit=90';
-  try {
-    const { status, data } = await request('GET', `${config.baseUrl}/api/health-snapshots${query}`, config);
-    if (status < 200 || status >= 300) return [];
-    return arr((data as Record<string, unknown>)?.items).map(mapHealthSnapshot).filter(Boolean) as HealthSnapshot[];
-  } catch {
-    return [];
-  }
+  const { status, data } = await request('GET', `${config.baseUrl}/api/health-snapshots${query}`, config);
+  if (status < 200 || status >= 300) throw new Error(`魔搭健康快照返回 ${status}`);
+  return arr((data as Record<string, unknown>)?.items).map(mapHealthSnapshot).filter(Boolean) as HealthSnapshot[];
 }
 
 export async function modelScopeHealth(): Promise<{ ok: boolean; reason: string }> {
