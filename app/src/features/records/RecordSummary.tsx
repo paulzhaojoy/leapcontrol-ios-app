@@ -11,6 +11,8 @@ import { useModelContext } from '../context';
 import { expenseReadings } from './Expenses';
 
 export function chargeMinutes(row: Charge) {
+  // 补录的充电时长以详情口径为准（ext.durationMin），不按起止壁钟时间或列表时长推算
+  if (row.ext?.durationMin != null && row.ext.durationMin > 0) return row.ext.durationMin;
   const end = row.endedAt ?? row.powerTimeline?.at(-1)?.at;
   return end == null || end < row.startedAt ? null : (end - row.startedAt) / 60_000;
 }
