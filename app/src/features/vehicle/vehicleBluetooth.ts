@@ -23,7 +23,7 @@ type KeyCandidate = { id: string; name: string };
 export type KeyMode = { autoUnlock: boolean; autoLock: boolean };
 export type KeySettings = KeyMode & { zone: 'default' | 'near' | 'far' };
 type KeyZone = KeySettings['zone'];
-type KeyRuntime = { enabled: boolean; running?: boolean; pending?: boolean; firstDiscovery?: boolean; zonePending?: boolean } & Partial<KeySettings>;
+type KeyRuntime = { enabled: boolean; running?: boolean; pending?: boolean; firstDiscovery?: boolean; zonePending?: boolean; carConfirmed?: boolean; pendingDisable?: boolean } & Partial<KeySettings>;
 type KeyTicket = Awaited<ReturnType<LiveVehicleClient['getBluetoothKey']>>;
 
 // The native driver checks the stored account, device, vehicle and role independently.
@@ -251,7 +251,7 @@ export function useVehicleBluetooth() {
     }
   }
 
-  async function disableKey() {
+  async function disableKey(): Promise<KeyRuntime> {
     if (!current('key')) throw new Error('蓝牙钥匙不可用。');
     const status = await driver.disableKey({ vin, accountId });
     if (current('key')) {
@@ -259,6 +259,7 @@ export function useVehicleBluetooth() {
       setSession(null);
       setKey({ ...status, vin, accountId });
     }
+    return status;
   }
   async function selectKeyDevice(candidateId: string) {
     const operation = connecting.current;

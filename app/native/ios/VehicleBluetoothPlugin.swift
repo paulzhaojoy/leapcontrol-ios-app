@@ -164,7 +164,7 @@ private struct VehicleKeyEnrollment: Codable {
     // 官方按 VIN 下发的真实协议版本/距离标定；旧记录缺失时为 nil，认证时按写死值兜底。
     var calibration: String? = nil
     var minorFromCloud: Bool = false
-    // 车端认证通过后下发的 AA EE 快速重连凭证，避免每次都做完整 SM2/SM4 握手。
+    // 旧版本曾把 AA EE 凭证存在主记录内；新版本独立存到 VehicleReconnectToken，此字段仅用于迁移兼容。
     var reconnectToken: String? = nil
     var mode: VehicleKeyMode
     // Existing enrollments already received a vehicle acknowledgement.
@@ -205,6 +205,47 @@ private struct VehicleKeyEnrollment: Codable {
 
     static func remove() -> Bool {
         let status = SecItemDelete(query as CFDictionary)
+        return status == errSecSuccess || status == errSecItemNotFound
+    }
+}
+
+/// AA EE 快速重连凭证独立存放在 Keychain，按 account+vin 索引，不含私钥/证书。
+/// 关闭本机蓝牙钥匙开关只删 enrollment 主记录，不连带删除该凭证；重新开启时自动回填，
+/// 优先走 AA EE 快速重连，绕开车端 SE 不稳定的完整 SM2/SM4 握手。
+private struct VehicleReconnectToken {
+    let account: String
+    let vin: String
+    let token: String
+
+    private static func query(account: String, vin: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "com.leapmore.app.passive-bluetooth-key.reconnect",
+         kSecAttrAccount as String: "\(account):\(vin)"]
+    }
+
+    static func load(account: String, vin: String) -> String? {
+        var query = Self.query(account: account, vin: vin)
+        query[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data,
+              let token = String(data: data, encoding: .utf8), !token.isEmpty else { return nil }
+        return token
+    }
+
+    func save() throws {
+        guard let data = token.data(using: .utf8) else { throw VehicleKeyError.invalidFrame }
+        let query = Self.query(account: account, vin: vin)
+        let update: [String: Any] = [kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        let existing = SecItemUpdate(query as CFDictionary, update as CFDictionary)
+        let status = existing == errSecItemNotFound ?
+            SecItemAdd(query.merging(update) { _, new in new } as CFDictionary, nil) : existing
+        guard status == errSecSuccess else { throw VehicleKeyError.invalidCertificate }
+    }
+
+    @discardableResult static func remove(account: String, vin: String) -> Bool {
+        let status = SecItemDelete(query(account: account, vin: vin) as CFDictionary)
         return status == errSecSuccess || status == errSecItemNotFound
     }
 }
@@ -260,8 +301,11 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
         var minorFromCloud: Bool
         var authenticationRetried = false
         var chipRetryCount = 0
+        var disconnectRetryCount = 0
         var usedReconnect = false
         var reconnectToken: String?
+        var pendingDisable = false
+        var disableCall: CAPPluginCall?
         var configurationConfirmed = false
         var phase = Phase.starting
         var connecting: CAPPluginCall?
@@ -291,7 +335,9 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
             self.minor = previous.minor
             self.calibration = previous.calibration
             self.minorFromCloud = previous.minorFromCloud
-            self.reconnectToken = previous.reconnectToken
+            // 独立 Keychain 凭证优先；旧 enrollment 内残留的凭证作为一次性迁移兜底。
+            self.reconnectToken = VehicleReconnectToken.load(account: identity.account, vin: identity.vin)
+                ?? previous.reconnectToken
             let certificate = try material.certificate()
             self.certificate = certificate
             self.crypto = try VehicleKeyProtocol(vin: identity.vin, certificate: certificate)
@@ -365,8 +411,24 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
         }
     }
 
+    /// 把旧 enrollment 内嵌的 AA EE 凭证迁移到独立 Keychain 项，开关解耦后不再随主记录删除。
+    private func normalizedEnrollment() -> VehicleKeyEnrollment? {
+        guard var saved = VehicleKeyEnrollment.load() else { return nil }
+        if let legacy = saved.reconnectToken {
+            let account = saved.identity.account
+            let vin = saved.identity.vin
+            if VehicleReconnectToken.load(account: account, vin: vin) == nil {
+                try? VehicleReconnectToken(account: account, vin: vin, token: legacy).save()
+            }
+            saved.reconnectToken = nil
+            try? saved.save()
+        }
+        return saved
+    }
+
     private override init() {
         super.init()
+        enrollment = normalizedEnrollment()
         NotificationCenter.default.addObserver(self, selector: #selector(backgrounded), name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(resume), name: UIApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(resume), name: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil)
@@ -376,7 +438,7 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
     private func notify(_ event: String, _ data: [String: Any]) { observer?.publish(event, data) }
 
     @objc func resume() {
-        if enrollment == nil { enrollment = VehicleKeyEnrollment.load() }
+        if enrollment == nil { enrollment = normalizedEnrollment() }
         checkAuthorization()
         guard enrollment?.canReconnect == true else { return }
         startLocationWakeIfNeeded()
@@ -406,6 +468,7 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
 
     @objc func checkAuthorization(_ sender: Any? = nil) {
         if let enrollment, !authorized(enrollment.identity, restoring: true) {
+            clearReconnectToken(for: enrollment.identity)
             clearPassive()
             return
         }
@@ -454,11 +517,98 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
     }
 
     func disableKey(_ call: CAPPluginCall) {
-        if let enrollment, enrollment.identity.matches(call), !clearPassive() {
-            call.reject("无法从本机安全存储中移除蓝牙钥匙。")
+        guard let saved = enrollment, saved.identity.matches(call) else {
+            call.resolve(["enabled": false])
             return
         }
-        call.resolve(["enabled": false])
+        // 关闭开关不是本地删掉了事：车端仍留着这把钥匙，会顶住官方 App 的蓝牙连接。
+        // 先向车端同步 isEnabled=false 关闭配置，收到 2;00;3 后才清 enrollment + reconnectToken。
+        if let active = link, active.peripheral != nil, active.authenticated,
+           (active.phase == .ready || active.phase == .configuring || active.phase == .authenticating) {
+            active.pendingDisable = true
+            active.disableCall = call
+            active.connecting = nil
+            sendDisableConfiguration(active)
+            return
+        }
+        guard foreground, let central, central.state == .poweredOn else {
+            finishDisableWithoutCarAck(nil, call: call)
+            return
+        }
+        close("准备同步车端关闭配置。", retry: false)
+        guard let pending = restoredLink(saved) else {
+            finishDisableWithoutCarAck(nil, call: call)
+            return
+        }
+        pending.pendingDisable = true
+        pending.disableCall = call
+        link = pending
+        prepareCentral()
+        if let identifier = saved.peripheral,
+           let peripheral = central.retrievePeripherals(withIdentifiers: [identifier]).first {
+            adopt(peripheral, link: pending)
+        } else {
+            scan(pending, central: central)
+        }
+        after(10, "车端未确认关闭配置，请靠近车辆后重试。") { [weak self] in
+            guard let self, self.link === pending, pending.pendingDisable, let pendingCall = pending.disableCall else { return }
+            self.finishDisableWithoutCarAck(pending, call: pendingCall)
+        }
+    }
+
+    private func sendDisableConfiguration(_ link: Link) {
+        do {
+            let frame = try link.crypto.configuration(
+                VehicleKeyMode(autoUnlock: false, autoLock: false),
+                modernCar: link.modernCar, minor: link.minor,
+                zone: enrollment?.preferredZone ?? link.zone,
+                enabled: false, seconds: seconds)
+            link.phase = .configuring
+            record("发送关闭配置帧 minor=\(link.minor) enabled=false")
+            after(6, "车端未确认关闭配置，请靠近车辆后重试。") { [weak self] in
+                guard let self, self.link === link, link.pendingDisable, let call = link.disableCall else { return }
+                self.finishDisableWithoutCarAck(link, call: call)
+            }
+            beginWrite(frame, link: link)
+        } catch {
+            guard let call = link.disableCall else { return }
+            finishDisableWithoutCarAck(link, call: call)
+        }
+    }
+
+    private func finishDisableWithCarAck(_ link: Link) {
+        record("车端已确认关闭配置(2;00;3)，清除本机钥匙与快速重连凭证")
+        let identity = link.identity
+        _ = VehicleKeyEnrollment.remove()
+        VehicleReconnectToken.remove(account: identity.account, vin: identity.vin)
+        enrollment = nil
+        let call = link.disableCall
+        link.disableCall = nil
+        link.pendingDisable = false
+        close("本机蓝牙钥匙已停用，车端已同步关闭。", retry: false)
+        call?.resolve(["enabled": false, "carConfirmed": true])
+    }
+
+    private func finishDisableWithoutCarAck(_ link: Link?, call: CAPPluginCall) {
+        // 车端不可达时仅停用本机：保留独立 reconnectToken，重新开启时优先 AA EE 快速重连。
+        record("车端未确认关闭配置，仅停用本机并保留快速重连凭证；请靠近车辆后重试关闭")
+        _ = VehicleKeyEnrollment.remove()
+        enrollment = nil
+        if let link {
+            link.disableCall = nil
+            link.pendingDisable = false
+            close("车端未确认关闭配置，请靠近车辆后重试；本机蓝牙钥匙已停用。", retry: false)
+        }
+        call.resolve(["enabled": false, "pendingDisable": true])
+    }
+
+    private func clearReconnectToken(for identity: BluetoothKeyIdentity) {
+        VehicleReconnectToken.remove(account: identity.account, vin: identity.vin)
+        if var saved = enrollment, saved.reconnectToken != nil {
+            saved.reconnectToken = nil
+            try? saved.save()
+            enrollment = saved
+        }
     }
 
     @discardableResult func clearPassive() -> Bool {
@@ -760,9 +910,52 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
-        guard central === self.central, link?.peripheral === peripheral else { return }
+        guard central === self.central, let failed = link, failed.peripheral === peripheral else { return }
+        // 认证阶段车端直接断链（无拒绝帧、无回执）：1.2 秒后重连重试一次，仍失败再翻转 minor 9↔8 降级一次。
+        if failed.phase == .authenticating && !failed.pendingDisable && failed.disconnectRetryCount < 2 {
+            let attempt = failed.disconnectRetryCount + 1
+            let flipMinor = attempt == 2
+            record("认证阶段车端断开，\(flipMinor ? "翻转 minor 后重连重试" : "1.2 秒后重连重试")")
+            close("车辆蓝牙已断开，正在重试认证。", retry: false)
+            after(1.2, "") { [weak self] in
+                self?.reconnectAfterAuthenticationDrop(attempt: attempt, flipMinor: flipMinor)
+            }
+            return
+        }
         close("车辆蓝牙已断开。", retry: false)
         restoreConnection()
+    }
+
+    private func reconnectAfterAuthenticationDrop(attempt: Int, flipMinor: Bool) {
+        guard let saved = enrollment, let central, central.state == .poweredOn else {
+            close("车辆蓝牙已断开。", retry: false)
+            restoreConnection()
+            return
+        }
+        var next = saved
+        if flipMinor {
+            let minor = saved.minor >= 9 ? 8 : 9
+            next = VehicleKeyEnrollment(identity: saved.identity, material: saved.material,
+                modernCar: saved.modernCar, peripheral: saved.peripheral, minor: minor,
+                calibration: saved.calibration, minorFromCloud: false, mode: saved.mode,
+                pending: saved.pending, zone: saved.zone, appliedZone: saved.appliedZone)
+            VehicleReconnectToken.remove(account: saved.identity.account, vin: saved.identity.vin)
+            try? next.save()
+            enrollment = next
+        }
+        guard let pending = restoredLink(next) else {
+            close("车辆蓝牙已断开。", retry: false)
+            restoreConnection()
+            return
+        }
+        pending.disconnectRetryCount = attempt
+        link = pending
+        if let identifier = pending.savedPeripheral,
+           let peripheral = central.retrievePeripherals(withIdentifiers: [identifier]).first {
+            adopt(peripheral, link: pending)
+        } else {
+            scan(pending, central: central)
+        }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
@@ -825,6 +1018,7 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
                 record("快速重连帧构造失败，回退完整认证:\(error)")
                 link.usedReconnect = false
                 link.reconnectToken = nil
+                clearReconnectToken(for: link.identity)
                 sendAuthentication(link)
                 return
             }
@@ -903,15 +1097,19 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
                       fields.count >= 2, fields[0] == "1", !fields[1].isEmpty {
                 if VehicleKeyProtocol.decodeReconnectToken(fields[1]) != nil {
                     link.reconnectToken = fields[1]
-                    if var saved = enrollment {
-                        saved.reconnectToken = fields[1]
-                        try? saved.save()
-                        enrollment = saved
-                    }
+                    let item = VehicleReconnectToken(account: link.identity.account, vin: link.identity.vin, token: fields[1])
+                    try? item.save()
                     record("收到车端快速重连凭证 len=\(fields[1].count)")
                 } else {
                     record("收到无效快速重连凭证")
                 }
+            } else if link.phase == .configuring, link.pendingDisable,
+                      VehicleKeyProtocol.acceptsConfiguration(reply) {
+                finishDisableWithCarAck(link)
+            } else if link.phase == .configuring, link.pendingDisable,
+                      VehicleKeyProtocol.isConfigurationReply(reply) {
+                guard let call = link.disableCall else { return }
+                finishDisableWithoutCarAck(link, call: call)
             } else if link.phase == .configuring, VehicleKeyProtocol.acceptsConfiguration(reply) {
                 link.configurationConfirmed = true
                 completeIfReady(link)
@@ -934,11 +1132,7 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
                 record("快速重连未被车端确认，清凭证并回退完整认证")
                 link.usedReconnect = false
                 link.reconnectToken = nil
-                if var saved = enrollment, saved.reconnectToken != nil {
-                    saved.reconnectToken = nil
-                    try? saved.save()
-                    enrollment = saved
-                }
+                clearReconnectToken(for: link.identity)
                 sendAuthentication(link)
                 return
             }
@@ -956,6 +1150,7 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
                         link.minor = link.minor >= 9 ? 8 : 9
                         link.minorFromCloud = false
                         link.reconnectToken = nil
+                        clearReconnectToken(for: link.identity)
                         if let saved = enrollment, saved.minor != link.minor {
                             var upgraded = VehicleKeyEnrollment(identity: saved.identity, material: saved.material,
                                 modernCar: saved.modernCar, peripheral: saved.peripheral, minor: link.minor,
@@ -982,6 +1177,7 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
                     link.minor = next
                     link.minorFromCloud = false
                     link.reconnectToken = nil
+                    clearReconnectToken(for: link.identity)
                     if let saved = enrollment, saved.minor != next {
                         var upgraded = VehicleKeyEnrollment(identity: saved.identity, material: saved.material,
                             modernCar: saved.modernCar, peripheral: saved.peripheral, minor: next,
@@ -1034,6 +1230,10 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
     private func completeIfReady(_ link: Link) {
         guard link.outgoing == nil else { return }
         if link.phase == .authenticating, link.authenticated {
+            if link.pendingDisable {
+                sendDisableConfiguration(link)
+                return
+            }
             do {
                 link.zone = enrollment?.preferredZone ?? link.zone
                 let config = try link.crypto.configuration(link.mode, modernCar: link.modernCar, minor: link.minor,
@@ -1049,7 +1249,8 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
                     peripheral: peripheral.identifier, minor: link.minor, calibration: link.calibration,
                     minorFromCloud: link.minorFromCloud, mode: link.mode, pending: false,
                     zone: enrollment?.preferredZone ?? link.zone, appliedZone: link.zone)
-                confirmed.reconnectToken = link.reconnectToken
+                // AA EE 凭证独立存放，不再写回 enrollment 主记录。
+                confirmed.reconnectToken = nil
                 do { try confirmed.save(); enrollment = confirmed }
                 catch { close("无法安全保存后台蓝牙钥匙。"); return }
             }

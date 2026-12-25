@@ -95,13 +95,10 @@ export function ParkedDrainsContent() {
   </>;
 }
 
-/** 独立页（兼容旧链接）；主入口已改为记录页第三个 tab。 */
+/** 独立页（兼容旧链接）；主入口已改为记录页第三个 tab，统一使用记录页右上角刷新。 */
 export function ParkedDrains() {
-  const m = useModelContext();
   return <>
-    <AppBar title="驻车掉电" back="/records" returnToOrigin
-      action={<button type="button" className="appbar-action icon-action" aria-label="刷新驻车记录"
-        onClick={() => void m.modelscope.syncNow().catch(() => m.setToast('刷新失败'))}><Icon name="refresh" size={21} /></button>} />
+    <AppBar title="驻车掉电" back="/records" returnToOrigin />
     <div className="page parked-page"><ParkedDrainsContent /></div>
   </>;
 }

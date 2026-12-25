@@ -82,15 +82,14 @@ export function BluetoothKeyCard({ bluetooth, scope, compact }: { bluetooth: Veh
   async function disable() {
     if (busy) return;
     setBusy(true);
-    let carConfirmed = !automatic || !!pending;
     try {
       if (automatic && !pending && bluetooth.keySession) {
-        try { await bluetooth.connectKey({ autoUnlock: false, autoLock: false }); carConfirmed = true; }
-        catch { /* Remove this phone's key even when the vehicle cannot be reached. */ }
+        try { await bluetooth.connectKey({ autoUnlock: false, autoLock: false }); }
+        catch { /* 车端不可达时仍继续关闭本机，原生层会尝试同步关闭配置。 */ }
       }
-      await bluetooth.disableKey();
+      const status = await bluetooth.disableKey();
       show(undefined);
-      setNotice(carConfirmed ? '' : '已停用本机蓝牙钥匙。车辆未确认关闭设置。');
+      setNotice(status?.carConfirmed === true ? '' : '已停用本机蓝牙钥匙。车辆未确认关闭设置，请靠近车辆后重试。');
     } catch (error) { setNotice(error instanceof Error ? error.message : '无法停用本机蓝牙钥匙。'); }
     finally { setBusy(false); }
   }

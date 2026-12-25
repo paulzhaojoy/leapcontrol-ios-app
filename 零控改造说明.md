@@ -3,7 +3,7 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-24 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；早期腾讯云 CloudBase 双向同步方案已整体移除，下文「腾讯云」章节仅作历史记录。
-> 变更日志按时间顺序追加在文末，最新为 **v0.1.37 / build 60**（魔搭服务端 **6.0.15**）。
+> 变更日志按时间顺序追加在文末，最新为 **v0.1.38 / build 61**（魔搭服务端 **6.0.19**）。
 
 ## 改了什么
 
@@ -365,7 +365,18 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 - **修复**：`LiveClient.ts` 移除 `regionalControlOrigin` / `postRegionalControl`，恢复源项目 `post('v3/api/appremotectl', payload)`（v2.0 HMAC `signedHeaders`），保留源项目既有的 `queryRoutedCommand` 区域回执 GET 查询；`sendCommand` 与源项目逐行一致。蓝牙钥匙相关代码未动。
 - **验证与交付**：`pnpm typecheck` / `pnpm build` 通过；版本 `0.1.37` / build 60，提交 `0bc6d46`；`leapcontrol/零控-v0.1.37-ios.ipa`（7,058,564 字节，SHA256 `2ac232d91051f5bb7859c16041003ad691b65d5fde5b88f7a2a935bf06a64ed1`），主 App 与 Widget 均 0.1.37/build 60、Bundle ID `com.leapcontrol.app(.widget)`、iOS 15.0、CodeResources 齐全。前端确认含电池温度 tab、驻车折叠展开、实时观察与 `verifyoperatepwdnew`，区域网关仅保留 GET 回执查询，无 POST 下发。
 
-## 版本与交付清单（v0.1.28～v0.1.37）
+## 增补：蓝牙钥匙解绑/重连稳定性与记录页统一刷新（2026-12-25，v0.1.38）
+
+- **现象**：关闭蓝牙钥匙开关再打开，认证阶段车端直接断链；用零控开启后关闭、再切回官方 App 登录，官方 App 蓝牙钥匙长时间连不上（手机系统蓝牙已连接）。
+- **根因**：① `disableKey` 只删本机 Keychain enrollment，未向车端同步 `isEnabled=false` 关闭配置，车端仍保留零控 `deviceID` 的钥匙，顶住官方 App；② 车端下发的 `AA EE` 快速重连凭证存在 enrollment 主记录内，关闭开关时被一并删除，重开只能退回车端 SE 不稳定的完整 SM2/SM4 握手；③ 认证阶段车端直接断链走 `didDisconnectPeripheral` 一次判死，无重试。
+- **修复**：
+  - `VehicleKeyProtocol.swift` 的 `configuration` / `configurationBody` / `configurationWireBytes` 新增 `enabled` 参数（默认 `true`）；关闭时发 `isEnabled=false`、自动解闭锁全 0、`supportsButton=1` 的关闭配置帧，收到车端 `2;00;3` 回执后才清 enrollment 与快速重连凭证；车端同步不上则仅停用本机、保留凭证并提示「请靠近车辆后重试关闭」。
+  - 新增 `VehicleReconnectToken` 独立 Keychain 项（按 `account:vin` 索引，不含私钥/证书），凭证与开关解耦；旧记录自动迁移；重新开启时自动回填并优先发 `AA EE` 快速重连。
+  - `didDisconnectPeripheral` 若发生在 `.authenticating`，延迟 1.2 秒重连重试一次；仍失败再翻转 minor 9↔8 降级一次，而不是直接判死。
+  - 记录页去掉行程/充电/驻车/电池温度各子页面中间的「刷新」按钮，右上角刷新统一调用 `m.modelscope.syncNow()` 并发刷新魔搭四类数据；独立驻车兼容页也同步移除自带刷新按钮。
+- **验证**：`pnpm typecheck` / `pnpm build` 通过；`pnpm test` 178/181（3 项为 Windows 下既有 `harmony-release-paths` 用例失败，与本次改动无关）；版本 `0.1.38` / build 61。
+
+## 版本与交付清单（v0.1.28～v0.1.38）
 
 | 版本 | build | 关键改动 | 交付 IPA / SHA256 |
 | --- | --- | --- | --- |
@@ -378,6 +389,7 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | 0.1.34 | 57 | 蓝牙配置回执 `2;00;3` 修复 | `零控-v0.1.34-ios.ipa` / `6c82e0e2…1093bdd` |
 | 0.1.35 | 58 | code17 重试、AA EE 快速重连、手动控锁降级 | `零控-v0.1.35-ios.ipa` / `b215c2e6…859452d1` |
 | 0.1.36 | 59 | 电池温度 tab、驻车实时观察、驻车明细折叠 | 未单独归档（用户实测蓝牙钥匙已可用） |
-| **0.1.37** | **60** | **恢复源项目 v2.0 签名远控，修复操作密码错误** | **`零控-v0.1.37-ios.ipa` / `2ac232d9…06a64ed1`** |
+| 0.1.37 | 60 | 恢复源项目 v2.0 签名远控，修复操作密码错误 | `零控-v0.1.37-ios.ipa` / `2ac232d9…06a64ed1` |
+| **0.1.38** | **61** | **蓝牙钥匙关闭同步/凭证解耦/断链重试，记录页统一刷新** | **Codemagic 构建中** |
 
 > 所有 IPA 均为未签名包，用 AltStore / Sideloadly / 爱思助手选自己的 Apple ID 重签侧载；SideStore 勾选「Keep App Extensions」保留桌面小组件。当前 `master` 分支为 Codemagic 构建分支，`main` 分支为较早的整仓库快照。

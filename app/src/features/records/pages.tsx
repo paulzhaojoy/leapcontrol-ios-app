@@ -238,20 +238,23 @@ export function RecordsPage({ tab, active, view, changeView, readings }: {
     setRefreshing(true);
     setMotionRefresh(n => n + 1);
     try {
-      if (tab === 2 || tab === 3) {
-        await m.modelscope.syncNow();
-        m.setToast(tab === 3 ? '已刷新胎压与电池温度' : '已刷新驻车记录');
-        return;
-      }
       const ha = m.usesHA && m.ha.connected;
-      const [results, cloud] = await Promise.all([
-        ha ? m.ha.refresh() : undefined,
-        cloudRecords && tab === 1 ? m.cloudRecords.refreshCharges({ cancelRefetch: false }) : undefined,
-        cloudRecords && tab === 0 ? m.refresh(true) : undefined,
-      ]);
-      if (cloud?.isError || results?.some(r => r && 'isError' in r && r.isError)) m.setToast('部分记录暂时无法刷新');
+      const cloudConfigured = m.modelscope.status.configured;
+      const tasks: Promise<unknown>[] = [];
+      if (ha) tasks.push(m.ha.refresh());
+      if (cloudConfigured) {
+        // 魔搭一次并发拉取行程、充电、驻车与电池温度四类数据，右上角统一刷新。
+        tasks.push(m.modelscope.syncNow());
+      } else {
+        if (cloudRecords && tab === 1) tasks.push(m.cloudRecords.refreshCharges({ cancelRefetch: false }));
+        if (cloudRecords && tab === 0) tasks.push(m.refresh(true));
+      }
+      const results = await Promise.all(tasks);
+      const failed = results.some(r => !!r && typeof r === 'object' && 'isError' in r && Boolean((r as { isError?: unknown }).isError));
+      if (failed) m.setToast('部分记录暂时无法刷新');
+      else if (cloudConfigured) m.setToast('已刷新魔搭行程、充电、驻车与电池温度');
       else if (m.simulated) m.setToast('当前为本机演示记录');
-      else if (ha || cloud) m.setToast('已刷新' + label + '记录');
+      else if (ha) m.setToast('已刷新' + label + '记录');
       else if (!cloudRecords) m.setToast('当前仅显示本机记录');
     } catch { m.setToast('刷新失败，请稍后重试'); }
     finally { setRefreshing(false); }
@@ -303,8 +306,6 @@ export function RecordsPage({ tab, active, view, changeView, readings }: {
             <span className="tiny muted">魔搭云端记录</span>
             {m.modelscope.status.lastError && <span className="tiny" style={{ color: 'var(--status-danger)' }}>{m.modelscope.status.lastError}</span>}
             {!m.modelscope.status.configured && <span className="tiny muted">先在「记录设置 → 魔搭云端采集」里填服务地址和密码</span>}
-            <button type="button" className="btn secondary sm" disabled={!m.modelscope.status.configured}
-              onClick={() => void m.modelscope.syncNow().then(() => m.setToast('已刷新魔搭记录')).catch(() => m.setToast('刷新失败'))}>刷新</button>
             {msActiveTrip && <StopModelScopeTripButton className="btn danger sm" />}
           </div>
         </>}

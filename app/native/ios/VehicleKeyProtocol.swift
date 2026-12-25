@@ -256,7 +256,8 @@ final class VehicleKeyProtocol {
 
     /// 官方 1.22.66 的 9 字节蓝牙钥匙配置（v1.9 为 9 字节，1.8 为 7 字节）。
     static func configurationWireBytes(_ mode: VehicleKeyMode, modernCar: Bool, minor: Int,
-                                       zone: VehicleKeyZone = .standard, calibration: String? = nil) -> Data {
+                                       zone: VehicleKeyZone = .standard, calibration: String? = nil,
+                                       enabled: Bool = true) -> Data {
         let parts = calibrationText(calibration, zone: zone)?.split(separator: ";").map(String.init)
         let distance: UInt8 = parts?.first.flatMap { UInt8($0) } ?? (modernCar ? 69 : 56)
         let coefficient: UInt16 = parts?.dropFirst().first
@@ -266,13 +267,13 @@ final class VehicleKeyProtocol {
         var result = Data([distance])
         result.append(Self.littleEndian(coefficient))
         result.append(contentsOf: [unlock, lock])
-        let autoLock: UInt8 = mode.autoLock ? 1 : 0
-        let autoUnlock: UInt8 = mode.autoUnlock ? 1 : 0
+        let autoLock: UInt8 = enabled && mode.autoLock ? 1 : 0
+        let autoUnlock: UInt8 = enabled && mode.autoUnlock ? 1 : 0
         if minor < 9 {
             result.append(contentsOf: [autoUnlock, autoLock])
         } else {
-            // 官方 v1.9：总开关固定 1，末位 supportsButton 固定 1。
-            result.append(contentsOf: [1, autoLock, autoUnlock, 1])
+            // 官方 v1.9：总开关关闭时写 0，自动解闭锁一并归零，末位 supportsButton 固定 1。
+            result.append(contentsOf: [enabled ? 1 : 0, autoLock, autoUnlock, 1])
         }
         return result
     }
@@ -317,22 +318,24 @@ final class VehicleKeyProtocol {
         return try businessFrame(body)
     }
 
-    func configuration(_ mode: VehicleKeyMode, modernCar: Bool, minor: Int, zone: VehicleKeyZone = .standard, seconds: UInt64) throws -> Data {
-        try businessFrame(Self.configurationBody(mode, modernCar: modernCar, minor: minor, zone: zone, seconds: seconds))
+    func configuration(_ mode: VehicleKeyMode, modernCar: Bool, minor: Int, zone: VehicleKeyZone = .standard,
+                       enabled: Bool = true, seconds: UInt64) throws -> Data {
+        try businessFrame(Self.configurationBody(mode, modernCar: modernCar, minor: minor, zone: zone,
+                                                 enabled: enabled, seconds: seconds))
     }
 
     static func configurationBody(_ mode: VehicleKeyMode, modernCar: Bool, minor: Int,
-                                  zone: VehicleKeyZone = .standard, seconds: UInt64) -> Data {
+                                  zone: VehicleKeyZone = .standard, enabled: Bool = true, seconds: UInt64) -> Data {
         var body = littleEndian(seconds)
         let distance = zone.distance(modernCar: modernCar)
         body.append(contentsOf: modernCar ? [3, 69, 100, 0, distance, 21] : [3, 56, 200, 0, distance, 16])
-        let unlock: UInt8 = mode.autoUnlock ? 1 : 0
-        let lock: UInt8 = mode.autoLock ? 1 : 0
+        let unlock: UInt8 = enabled && mode.autoUnlock ? 1 : 0
+        let lock: UInt8 = enabled && mode.autoLock ? 1 : 0
         if minor < 9 {
             body.append(contentsOf: [unlock, lock])
         } else {
-            // 官方 1.9 配置：总开关固定为 1，最后一位 supportsButton 固定为 1。
-            body.append(contentsOf: [1, lock, unlock, 1])
+            // 官方 1.9 配置：总开关关闭时写 0，自动解闭锁一并归零，最后一位 supportsButton 固定为 1。
+            body.append(contentsOf: [enabled ? 1 : 0, lock, unlock, 1])
         }
         return body
     }
