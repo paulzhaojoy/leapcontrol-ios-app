@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import type { Charge } from '../../data/ha/measurements';
 import { cloudChargeCost, displayedChargeFee } from '../../data/tariff';
 import { Icon } from '../../ui/Icon';
@@ -48,7 +48,7 @@ function ChargeTripleChart({ charge }: { charge: Charge }) {
       const hours = (s.e - s.s) / 3_600_000;
       return hours > 0 ? { at: (s.s + s.e) / 2, v: s.kwh / hours } : null;
     }).filter((p): p is CurvePoint => !!p && Number.isFinite(p.v) && p.v > 0).sort((a, b) => a.at - b.at);
-    const power = slicePower.length ? slicePower : (charge.powerTimeline?.length ? charge.powerTimeline : charge.powers)
+    const power = slicePower.length ? slicePower : (charge.powerTimeline?.length ? charge.powerTimeline : charge.powers ?? [])
       .filter(p => p.value != null && Number.isFinite(p.value)).map(p => ({ at: p.at, v: p.value as number }))
       .sort((a, b) => a.at - b.at);
     const temp = (ext?.tempSamples?.length ? ext.tempSamples : (charge.batteryTemperatures ?? []).map(s => ({ t: s.at, v: s.value })))
@@ -115,10 +115,10 @@ function ChargeTripleChart({ charge }: { charge: Charge }) {
     </div>
     <div className="cc-readout num" data-at={at}>
       <time>{selectedAt == null ? '滑动查看过程' : hms.format(at)}</time>
-      <span>{activeTracks.map(t => {
+      <span>{activeTracks.map((t, i) => {
         const v = closestPoint(t.points, at);
-        return <em key={t.key} style={{ color: t.color }}>{t.label} {v == null ? '—' : num(v, 1) + ' ' + t.unit}</em>;
-      }).join(' · ')}</span>
+        return <Fragment key={t.key}>{i ? ' · ' : ''}<em style={{ color: t.color }}>{t.label} {v == null ? '—' : num(v, 1) + ' ' + t.unit}</em></Fragment>;
+      })}</span>
     </div>
     <div className="cc-chart-touch" {...scrub} role="slider" tabIndex={0} aria-label="充电曲线时间轴"
       aria-valuemin={start} aria-valuemax={end} aria-valuenow={Math.round(at)}

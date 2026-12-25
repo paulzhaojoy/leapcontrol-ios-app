@@ -59,7 +59,7 @@ export function ChargeBriefRow({ row, onDelete, onExport }: {
         <span className="charge-brief-type">{typeLabel}</span>
         <span className="num"><b>{num(row.kwh, 1)}</b> kWh</span>
         <span className="num">{soc}</span>
-        <span className="charge-brief-price num"><small>{manual !== undefined || cloudChargeCost(row) != null ? '实付' : '预估'}</small> ¥{cost}</span>
+        <span className="charge-brief-price num"><small>{manual !== undefined || cloudChargeCost(row) != null ? '实付' : '预估'}</small> {cost}</span>
       </span>
       {chips.length > 0 && <span className="charge-brief-chips">
         {chips.map(([label, val]) => <span key={label}>{label} <b className="num">{val}</b></span>)}
