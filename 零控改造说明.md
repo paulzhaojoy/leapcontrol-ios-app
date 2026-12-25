@@ -3,7 +3,7 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经腾讯云 CloudBase `/api/relay` 透传（不存 token、不落库、不采集）。早期腾讯云 CloudBase 双向同步数据源方案已移除，下文「腾讯云」章节仅作历史记录。
-> 变更日志按时间顺序追加在文末，最新为 **v0.1.39 / build 62**（魔搭服务端 **6.0.20**）。
+> 变更日志按时间顺序追加在文末，最新为 **v0.1.39 / build 62**（魔搭服务端 **6.0.21**，含充电记录同步修复补丁）。
 
 ## 改了什么
 
@@ -399,6 +399,13 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | 0.1.36 | 59 | 电池温度 tab、驻车实时观察、驻车明细折叠 | 未单独归档（用户实测蓝牙钥匙已可用） |
 | 0.1.37 | 60 | 恢复源项目 v2.0 签名远控，修复操作密码错误 | `零控-v0.1.37-ios.ipa` / `2ac232d9…06a64ed1` |
 | 0.1.38 | 61 | 蓝牙钥匙关闭同步/凭证解耦/断链重试，记录页统一刷新 | `零控-v0.1.38-ios.ipa` / `03fcb0fe…183d60` |
-| **0.1.39** | **62** | **充电详情扩展字段（CLTC/SOH/功率统计/价格/地点），配合魔搭 6.0.20** | **Codemagic 构建中** |
+| **0.1.39** | **62** | **充电详情扩展字段（CLTC/SOH/功率统计/价格/地点），配合魔搭 6.0.20/6.0.21** | `零控-v0.1.39-ios.ipa` / `708e46cf…c88` |
 
 > 所有 IPA 均为未签名包，用 AltStore / Sideloadly / 爱思助手选自己的 Apple ID 重签侧载；SideStore 勾选「Keep App Extensions」保留桌面小组件。当前 `master` 分支为 Codemagic 构建分支，`main` 分支为较早的整仓库快照。
+
+## 增补：充电记录同步修复与 PC 弹窗字段补全（2026-12-25，魔搭 6.0.21）
+
+- **App 端无充电记录根因**：`/api/charge-ledger` 的 `cycles[]` 未返回主键 `id`，而 `mapModelscopeCharge()` 以 `id == null` 直接过滤，导致补录的两条充电在 App 全部丢失。
+- **魔搭 6.0.21**：`_row_to_cycle_dict()` 返回 `id`；PC 端充电记录弹窗扩为 9 列（开始时间/时长/类型/充入电量/SOC 变化/充后行驶/充电价格/CLTC 增量/SOH 估算），每行下方展示结束时间、CLTC 起止、补能速度、采样比例、功率统计、上次/本次总里程、充电地点与备注；「充后行驶」优先取 `ext.driven_after_km` / `ext.driven_after_note`（避免被 poller 按锚点里程重算覆盖），时长优先取 `ext.duration_min`。
+- **App 端补丁**：`mapModelscopeCharge()` 用 `startedAt` 兜底 `id`，`Charge.ext` 增加 `drivenAfterKm` / `drivenAfterNote`，`settledDrivenKm` 优先取 `ext.driven_after_km`；现有 0.1.39 IPA 在魔搭 6.0.21 上线后即可显示充电记录，补丁待下次构建生效。`pnpm typecheck` / `build` 通过。
+- **补录数据**：11/30 写入 `driven_after_km=367`（充后行驶按列表 367 km），12/10 写入 `driven_after_note=本周内`；时长仍按详情 415 / 330 分钟，曲线留空。

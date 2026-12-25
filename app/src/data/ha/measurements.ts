@@ -46,6 +46,8 @@ export type ChargeExt = {
   locationText?: string | null;
   prevOdometerKm?: number | null;
   currentOdometerKm?: number | null;
+  drivenAfterKm?: number | null;
+  drivenAfterNote?: string | null;
   sourceNote?: string | null;
 };
 

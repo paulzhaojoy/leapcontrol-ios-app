@@ -201,8 +201,9 @@ export function mapModelscopeTrip(raw: Record<string, unknown>, points: Record<s
 
 /** 魔搭 charge_cycle -> 零控 Charge */
 export function mapModelscopeCharge(raw: Record<string, unknown>): Charge | null {
-  const id = num(raw.id);
   const startedAt = num(raw.start_time_ms ?? raw.startedAt);
+  // 旧版服务端 cycles[] 未返回主键 id，用开始时间戳兜底，避免整条充电被过滤
+  const id = num(raw.id) ?? startedAt;
   if (id == null || startedAt == null) return null;
   const endedAt = num(raw.end_time_ms ?? raw.endedAt);
   const inProgress = raw.is_in_progress === 1 || raw.is_in_progress === true;
@@ -234,6 +235,8 @@ export function mapModelscopeCharge(raw: Record<string, unknown>): Charge | null
     locationText: str(extRaw.location_text),
     prevOdometerKm: num(extRaw.prev_odometer_km),
     currentOdometerKm: num(extRaw.current_odometer_km),
+    drivenAfterKm: num(extRaw.driven_after_km),
+    drivenAfterNote: str(extRaw.driven_after_note),
     sourceNote: str(extRaw.source_note),
   } : undefined;
   return {
@@ -250,7 +253,7 @@ export function mapModelscopeCharge(raw: Record<string, unknown>): Charge | null
     partial: inProgress || raw.soc_estimated === 1,
     // ⚠️ 服务端已存但此前 App 未映射的字段
     anchorOdometerKm: num(raw.anchor_odometer_km),
-    settledDrivenKm: num(raw.settled_driven_km),
+    settledDrivenKm: num(extRaw?.driven_after_km) ?? num(raw.settled_driven_km),
     energySlices,
     ext,
   } as Charge;
