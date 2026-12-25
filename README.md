@@ -374,7 +374,7 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - 新增 `VehicleReconnectToken` 独立 Keychain 项（按 `account:vin` 索引，不含私钥/证书），凭证与开关解耦；旧记录自动迁移；重新开启时自动回填并优先发 `AA EE` 快速重连。
   - `didDisconnectPeripheral` 若发生在 `.authenticating`，延迟 1.2 秒重连重试一次；仍失败再翻转 minor 9↔8 降级一次，而不是直接判死。
   - 记录页去掉行程/充电/驻车/电池温度各子页面中间的「刷新」按钮，右上角刷新统一调用 `m.modelscope.syncNow()` 并发刷新魔搭四类数据；独立驻车兼容页也同步移除自带刷新按钮。
-- **验证**：`pnpm typecheck` / `pnpm build` 通过；`pnpm test` 178/181（3 项为 Windows 下既有 `harmony-release-paths` 用例失败，与本次改动无关）；版本 `0.1.38` / build 61。
+- **验证与交付**：`pnpm typecheck` / `pnpm build` 通过；`pnpm test` 178/181（3 项为 Windows 下既有 `harmony-release-paths` 用例失败，与本次改动无关）；Codemagic 真机编译通过，版本 `0.1.38` / build 61，提交 `fee342f`；`leapcontrol/零控-v0.1.38-ios.ipa`（7,065,685 字节，SHA256 `03fcb0fee0b9fc3394d39cbbbbc3cd1ceb2cde439b8df190a5ed2d26f0183d60`），主 App 与 Widget 均 0.1.38/build 61、Bundle ID `com.leapcontrol.app(.widget)`、iOS 15.0、CodeResources 齐全。已确认 Swift 二进制含 `VehicleReconnectToken`/`pendingDisable`/`reconnectAfterAuthenticationDrop`，JS bundle 含「已刷新魔搭行程、充电、驻车与电池温度」与新关闭提示，旧子页面刷新按钮文案已移除。
 
 ## 版本与交付清单（v0.1.28～v0.1.38）
 
@@ -390,6 +390,6 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | 0.1.35 | 58 | code17 重试、AA EE 快速重连、手动控锁降级 | `零控-v0.1.35-ios.ipa` / `b215c2e6…859452d1` |
 | 0.1.36 | 59 | 电池温度 tab、驻车实时观察、驻车明细折叠 | 未单独归档（用户实测蓝牙钥匙已可用） |
 | 0.1.37 | 60 | 恢复源项目 v2.0 签名远控，修复操作密码错误 | `零控-v0.1.37-ios.ipa` / `2ac232d9…06a64ed1` |
-| **0.1.38** | **61** | **蓝牙钥匙关闭同步/凭证解耦/断链重试，记录页统一刷新** | **Codemagic 构建中** |
+| **0.1.38** | **61** | **蓝牙钥匙关闭同步/凭证解耦/断链重试，记录页统一刷新** | **`零控-v0.1.38-ios.ipa` / `03fcb0fe…183d60`** |
 
 > 所有 IPA 均为未签名包，用 AltStore / Sideloadly / 爱思助手选自己的 Apple ID 重签侧载；SideStore 勾选「Keep App Extensions」保留桌面小组件。当前 `master` 分支为 Codemagic 构建分支，`main` 分支为较早的整仓库快照。
