@@ -6,9 +6,9 @@ import { flushSync } from 'react-dom';
 import type { MouseEvent, ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { ChildPageLink, useOpenChildPage, useSavedPageView } from '../../ui/pageNavigation';
+import { ChildPageLink, useSavedPageView } from '../../ui/pageNavigation';
 import { useModelContext } from '../context';
-import { AppBar, Hint, Row, Section, Seg, Sheet, SheetButtons, clock, stamp, value } from '../../ui/components';
+import { AppBar, Hint, Row, Section, Sheet, SheetButtons, clock, stamp, value } from '../../ui/components';
 import { SlidingSelector } from '../../ui/SlidingSelector';
 import { Icon } from '../../ui/Icon';
 import { MileageNotice } from './Energy';
@@ -636,11 +636,9 @@ export function ChargeDetail({ restoringSession = false }: { restoringSession?: 
 
 export function RecordsSource() {
   const m = useModelContext();
-  const openChild = useOpenChildPage();
   const [cleanup, setCleanup] = useState(false);
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
-  const [selection, setSelection] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [modelscopeOpen, setModelscopeOpen] = useState(false);
   const [msForm, setMsForm] = useState(() => modelScopeConfig());
@@ -670,18 +668,14 @@ export function RecordsSource() {
     <Section title="数据管理">
       <Row icon="server" title="魔搭云端采集" right={m.modelscope.status.configured ? (m.modelscope.status.lastError ? '连接异常' : '已配置') : '未配置'}
         onClick={() => { setMsForm(modelScopeConfig()); setMsTestResult(''); setMsSyncResult(''); setModelscopeOpen(true); }} />
-      <Row icon="clock" title="同步范围" right={(m.ha.config?.days ?? 30) + ' 天'}
-        onClick={() => m.ha.config ? setSelection(true) : openChild('/ha')} />
       <Row icon="file" title="导出记录" label="导出记录" onClick={() => setExportOpen(true)} disabled={!m.canSee('mileage')} />
       <Row icon="trash" title="清理本地记录" onClick={() => { setConfirm(''); setCleanup(true); }} />
     </Section>
-      {exportOpen && m.canSee('mileage') && <ExportRecords {...m.records} key={m.tripScope}
+      {exportOpen && m.canSee('mileage') && <ExportRecords {...m.modelscope.records}
+        key={JSON.stringify([m.tripScope, m.modelscope.status.lastSyncAt])}
         close={() => setExportOpen(false)} saved={() => { setExportOpen(false); m.setToast('已导出记录'); }} />}
-      {selection && m.ha.config && <Sheet title="Recorder 同步范围" close={() => setSelection(false)} className="ha-range">
-        <Seg options={[[7, '7 天'], [30, '30 天'], [90, '90 天']]} current={m.ha.config.days} label="同步范围"
-          choose={days => { m.ha.setConfig({ ...m.ha.config!, days }); setSelection(false); }} /></Sheet>}
       {cleanup && <Sheet title="清理本地记录？" close={busy ? undefined : () => setCleanup(false)}>
-        <p className="confirm-desc">本车的本地记录将永久删除。HA 服务器中的原始数据保留。输入「清除本地记录」确认。</p>
+        <p className="confirm-desc">本车的本地记录与魔搭离线缓存将永久删除；魔搭云端与 HA 服务器中的原始数据不受影响，下次同步会重新拉取。输入「清除本地记录」确认。</p>
         <div className="field"><input aria-label="输入清除本地记录" value={confirm} onChange={e => setConfirm(e.target.value)} /></div>
         <SheetButtons cancel={() => { if (!busy) setCleanup(false); }} label="清除记录" danger disabled={confirm.trim() !== '清除本地记录' || busy} action={() => {
           setBusy(true);

@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { demoEnergyComposition } from '../../data/demo';
-import { energyWindow, sumEnergyComposition } from '../../data/energyComposition';
+import { energyWindow } from '../../data/energyComposition';
 import type { EnergyPeriod } from '../../data/energyComposition';
-import type { EnergyDay } from '../../data/types';
 import { StatIcon } from './PeriodMetric';
 import { Seg, value } from '../../ui/components';
 import { useModelContext } from '../context';
@@ -43,27 +42,22 @@ export function useCloudComposition(from: string, through: string, active: boole
   });
 }
 
-export function EnergyCompositionCard({ active, today, haDays, haLoading, haError }: {
-  active: boolean; today: string; haDays?: EnergyDay[]; haLoading: boolean; haError: boolean;
-}) {
+export function EnergyCompositionCard({ active, today }: { active: boolean; today: string }) {
   const m = useModelContext();
   const [period, setPeriod] = useState<EnergyPeriod>('day');
   const range = energyWindow(period, today);
-  const haOnly = m.mode === 'ha';
   const cloud = useCloudComposition(range.from, range.through, active);
-  const ha = haOnly ? sumEnergyComposition(haDays ?? [], range.from, range.through) : null;
-  const parts = m.simulated ? demoEnergyComposition(range.from, range.through) : haOnly ? ha?.parts : cloud.data;
+  const parts = m.simulated ? demoEnergyComposition(range.from, range.through) : cloud.data;
   const total = parts ? parts.drive + parts.climate + parts.other : null;
-  const loading = haOnly ? haLoading : cloud.isFetching;
-  const failed = haOnly ? haError : cloud.isError;
-  const partial = !!ha && ha.count > 0 && ha.count < range.days;
+  const loading = cloud.isFetching;
+  const failed = cloud.isError;
   return <section className="card chart-card composition-card">
     <div className="chart-head"><div className="composition-heading"><h3><StatIcon icon="layers" />行驶能耗构成</h3>
-      <b className="num composition-total" aria-live="polite">{partial && <small>小计 </small>}<MotionValue text={value(total, 1)} /> <small>kWh</small></b></div>
+      <b className="num composition-total" aria-live="polite"><MotionValue text={value(total, 1)} /> <small>kWh</small></b></div>
       <Seg options={periods} current={period} choose={setPeriod} label="能耗构成周期" /></div>
     <CompositionReadings parts={parts} total={total} percentages />
-    {(!parts || ha && ha.count < range.days) && <p className={loading && !parts ? 'sr-only' : 'composition-note'} role="status">{parts && ha ? '已有 ' + ha.count + ' / ' + range.days + ' 天的完整分项'
-      : loading ? '正在读取能耗构成…' : failed ? '暂时无法读取该时段的能耗构成。' : '该时段暂无能耗分项数据。'}</p>}
+    {!parts && <p className={loading ? 'sr-only' : 'composition-note'} role="status">{loading ? '正在读取能耗构成…'
+      : failed ? '暂时无法读取该时段的能耗构成。' : '该时段暂无能耗分项数据。'}</p>}
   </section>;
 }
 

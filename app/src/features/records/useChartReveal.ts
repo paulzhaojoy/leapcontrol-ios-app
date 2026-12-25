@@ -6,23 +6,29 @@ let observer: IntersectionObserver | undefined;
 
 export function whenVisible(node: Element, play: () => Animation[]) {
   let animations: Animation[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   function start() {
+    if (timer !== undefined) { clearTimeout(timer); timer = undefined; }
     pending.delete(node);
     observer?.unobserve(node);
     node.removeAttribute('data-motion-wait');
     if (!reduced.matches) animations = play();
   }
-  if (reduced.matches || !window.IntersectionObserver) start();
+  // SVG <g>/<path> 在部分 iOS WebView 中 IntersectionObserver 不触发，直接绘制避免图表永久隐藏
+  if (reduced.matches || node instanceof SVGElement || !window.IntersectionObserver) start();
   else {
     observer ??= new IntersectionObserver(entries => {
       for (const entry of entries) if (entry.isIntersecting) pending.get(entry.target)?.();
-    }, { threshold: .16 });
+    }, { threshold: 0 });
     node.setAttribute('data-motion-wait', '');
     pending.set(node, start);
     observer.observe(node);
+    // 视口边缘或滚动中未收到回调时兜底，防止 data-motion-wait 残留导致整组柱/线透明
+    timer = setTimeout(start, 500);
   }
   return () => {
+    if (timer !== undefined) clearTimeout(timer);
     pending.delete(node);
     observer?.unobserve(node);
     node.removeAttribute('data-motion-wait');
