@@ -59,7 +59,8 @@ export function MoreTripMetrics({ trip, samples, footer }: { trip: Trip; samples
     ],
     [
       { label: '最高速度', icon: 'gauge', reading: value(cloudSpeed ?? highestSpeed), unit: 'km/h' },
-      { label: '静止等待', icon: 'pause', reading: value(stoppedMs == null ? null : stoppedMs / 60_000, 1), unit: '分钟' },
+      { label: '静止等待', icon: 'pause', reading: value(
+        trip.idleWaitSec != null ? trip.idleWaitSec / 60 : (stoppedMs == null ? null : stoppedMs / 60_000), 1), unit: '分钟' },
       { label: '结束电量', icon: 'battery', reading: value(trip.socEnd, 1), unit: '%' },
     ],
   ];

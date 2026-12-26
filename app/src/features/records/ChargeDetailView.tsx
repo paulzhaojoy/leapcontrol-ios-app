@@ -14,8 +14,8 @@ const hm = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit'
 const hms = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
 const num = (v: number | null | undefined, digits = 0) =>
   v == null || !Number.isFinite(v) ? '—' : Number(v).toFixed(digits).replace(/\.0+$/, '');
-const plot = { left: 36, right: 332, top: 8, bottom: 54 };
-const chartWidth = 340, laneHeight = 62;
+const plot = { left: 36, right: 332, top: 8, bottom: 124 };
+const chartWidth = 340, chartHeight = 132;
 
 type CurvePoint = { at: number; v: number };
 type TrackKey = 'power' | 'temp' | 'range';
@@ -40,7 +40,7 @@ function closestPoint(points: CurvePoint[], at: number, tolerance = 20 * 60_000)
   return best && dist <= tolerance ? best.v : null;
 }
 
-/** 三轨联动充电曲线：功率 / 电池温度 / 动态续航，支持手指左右滑动查看过程读数。 */
+/** 三轨合并单图充电曲线：功率 / 电池温度 / 动态续航共享绘图区，各自归一化，支持图例开关与滑动联动读数。 */
 function ChargeTripleChart({ charge }: { charge: Charge }) {
   const ext = charge.ext;
   const tracks = useMemo<Track[]>(() => {
@@ -93,7 +93,7 @@ function ChargeTripleChart({ charge }: { charge: Charge }) {
 
   if (!hasCurve) return <div className="cc-chart card">
     <div className="cc-card-title"><Icon name="lineChart" size={16} />充电过程曲线</div>
-    <div className="cc-empty"><b>该次充电无逐点采样曲线，三条曲线均留空</b>
+    <div className="cc-empty"><b>该次充电无逐点采样曲线，合并图留空</b>
       <span>云端采集到功率、电池温度与动态续航逐点数据后将在此展示。</span></div>
   </div>;
 
@@ -131,21 +131,26 @@ function ChargeTripleChart({ charge }: { charge: Charge }) {
           Math.max(0, Math.min(timeline.length - 1, (index < 0 ? timeline.length - 1 : index) + (event.key === 'ArrowLeft' ? -1 : 1)));
         setSelectedAt(timeline[next]);
       }}>
-      {tracks.map(t => shown[t.key] && <div className="cc-lane" key={t.key}>
-        <svg viewBox={`0 0 ${chartWidth} ${laneHeight}`} preserveAspectRatio="none" aria-label={t.label + '曲线'}>
-          {[t.min, (t.min + t.max) / 2, t.max].map((tick, i) => <g key={i}>
-            <path className="cc-gridline" d={`M${plot.left} ${y(t)(tick)}H${plot.right}`} />
-            <text x={plot.left - 4} y={y(t)(tick) + 3} textAnchor="end">{Number(tick.toFixed(1))}</text>
-          </g>)}
-          {t.points.length > 0 && <path className="cc-line" d={pathFor(t)} stroke={t.color} />}
-          <line className="cc-cursor" x1={x(at)} x2={x(at)} y1={plot.top} y2={plot.bottom} />
-          {(() => {
-            const v = closestPoint(t.points, at, 60 * 60_000);
-            return v != null ? <circle cx={x(at)} cy={y(t)(v)} r="3.4" fill={t.color} /> : null;
-          })()}
-        </svg>
-      </div>)}
-      <div className="cc-axis num"><span>{hm.format(start)}</span><span>左右滑动查看</span><span>{hm.format(end)}</span></div>
+      <svg className="cc-merged-svg" viewBox={`0 0 ${chartWidth} ${chartHeight}`} preserveAspectRatio="none"
+        aria-label="充电功率、电池温度、动态续航合并曲线">
+        <rect className="cc-plot-bg" x={plot.left} y={plot.top} width={plot.right - plot.left} height={plot.bottom - plot.top} />
+        {[0, 0.25, 0.5, 0.75, 1].map((f, i) => {
+          const main = tracks[0];
+          const tick = main.min + f * (main.max - main.min);
+          return <g key={i}>
+            <line className="cc-gridline" x1={plot.left} y1={y(main)(tick)} x2={plot.right} y2={y(main)(tick)} />
+            <text x={plot.left - 4} y={y(main)(tick) + 3} textAnchor="end">{Number(tick.toFixed(1))}</text>
+          </g>;
+        })}
+        {tracks.map(t => shown[t.key] && t.points.length > 1 &&
+          <path key={t.key} className="cc-line" d={pathFor(t)} stroke={t.color} />)}
+        <line className="cc-cursor" x1={x(at)} x2={x(at)} y1={plot.top} y2={plot.bottom} />
+        {activeTracks.map(t => {
+          const v = closestPoint(t.points, at, 60 * 60_000);
+          return v != null ? <circle key={t.key} cx={x(at)} cy={y(t)(v)} r="3.4" fill={t.color} /> : null;
+        })}
+      </svg>
+      <div className="cc-axis num"><span>{hm.format(start)}</span><span>左右滑动查看 · 点击图例开关</span><span>{hm.format(end)}</span></div>
     </div>
   </div>;
 }
@@ -219,6 +224,9 @@ export function ChargeDetailContent({ charge, loading = false }: { charge?: Char
         <Field label="最高 / 最低 / 平均功率" val={powerTriple} unit="kW" />
         <Field label="最长功率持续" val={ext?.longestPowerMin != null ? chargeDurationText(ext.longestPowerMin) : '—'} />
         <Field label="高功率占比" val={num(ext?.highPowerRatioPct, 1)} unit="%" />
+        {ext?.sampleRatioPct != null && <Field label="采样比例" val={num(ext.sampleRatioPct, 1) + '%'
+          + (ext.sampleCount != null && ext.expectedSampleCount != null
+            ? ' (' + ext.sampleCount + '/' + ext.expectedSampleCount + ')' : '')} />}
         <Field label="上次 / 本次总里程" val={odo} unit="km" />
         <Field label="SOH 单次 / 样本" val={ext?.sohSinglePct != null ? `${num(ext.sohSinglePct, 1)}% / ${num(ext.sohSamples)} 次` : '—'} />
       </div>

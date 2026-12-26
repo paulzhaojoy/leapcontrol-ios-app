@@ -611,7 +611,10 @@ function TripDetailContent({ trip, loading = false, restoringSession = false, ac
         { icon: 'battery', label: liveTrip ? '估算耗电' : '耗电', reading: value(trip?.energyKwh, 1), unit: 'kWh' },
         { icon: 'bolt', label: '百公里电耗', reading: value(trip?.efficiency, 1), unit: 'kWh/100km' },
         { icon: 'gauge', label: active ? '实时车速' : '平均速度', reading: value(active ? speed : trip?.avgSpeedKmh), unit: 'km/h' },
-        { icon: 'locate', label: '轨迹点', reading: value(showRoute ? trip?.pointCount : null), unit: '个' },
+        { icon: 'wallet', label: '预估费用', reading: trip?.estimatedCostCny != null ? '¥' + value(trip.estimatedCostCny, 2) : value(null) },
+        { icon: 'chart', label: '采样比例', reading: trip?.sampleRatioPct != null
+          ? value(trip.sampleRatioPct, 1) + (trip.sampleCount != null && trip.expectedSampleCount != null
+            ? '% (' + trip.sampleCount + '/' + trip.expectedSampleCount + ')' : '%') : value(null) },
       ]} />
       {trip && <MoreTripMetrics trip={trip} samples={samples}
         footer={trip.gap && <div className="detail-source">采样存在缺口</div>} />}

@@ -1,8 +1,21 @@
-import { useMemo, type PointerEvent } from 'react';
+import { Fragment, useMemo, useState, type PointerEvent } from 'react';
 import type { TrackSample } from '../../data/ha/measurements';
 import { value } from '../../ui/components';
 
 type NumericField = 'value' | 'power' | 'batteryTemp' | 'voltage' | 'current' | 'interiorTemp' | 'soc' | 'distanceKm';
+type TrackKey = 'value' | 'power' | 'soc' | 'batteryTemp';
+type TrackDef = { key: TrackKey; label: string; unit: string; color: string; digits: number };
+type BuiltTrack = TrackDef & { points: { at: number; v: number }[]; min: number; max: number };
+
+const TRACKS: TrackDef[] = [
+  { key: 'value', label: '速度', unit: 'km/h', color: 'var(--accent)', digits: 0 },
+  { key: 'power', label: '功率', unit: 'kW', color: 'var(--success)', digits: 1 },
+  { key: 'soc', label: '电量', unit: '%', color: '#8b5cf6', digits: 1 },
+  { key: 'batteryTemp', label: '电池温', unit: '°C', color: 'var(--warning)', digits: 1 },
+];
+const plot = { left: 36, right: 332, top: 8, bottom: 124 };
+const chartWidth = 340, chartHeight = 132;
+const hm = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
 function readingAt(samples: TrackSample[], at: number, field: NumericField): number | null {
   if (!samples.length) return null;
@@ -23,63 +36,73 @@ function readingAt(samples: TrackSample[], at: number, field: NumericField): num
   return av + (bv - av) * t;
 }
 
-function Sparkline({ samples, field, at, color, label, unit, onSeek, digits = 1 }: {
-  samples: TrackSample[]; field: NumericField; at: number; color: string;
-  label: string; unit: string; onSeek: (at: number) => void; digits?: number;
-}) {
+/** 行程回放合并曲线：速度/功率/电量/电池温共享绘图区，各自归一化，点击图例开关并拖动联动车标。 */
+export function PlaybackTelemetry({ samples, at, onSeek }: { samples: TrackSample[]; at: number; onSeek: (at: number) => void }) {
+  const [shown, setShown] = useState<Record<TrackKey, boolean>>({ value: true, power: true, soc: true, batteryTemp: true });
   const start = samples[0]?.at ?? 0;
   const end = samples[samples.length - 1]?.at ?? start;
   const span = Math.max(1, end - start);
-  const chart = useMemo(() => {
+  const x = (ts: number) => plot.left + (ts - start) / span * (plot.right - plot.left);
+  const tracks = useMemo<BuiltTrack[]>(() => TRACKS.map(def => {
     const points = samples.flatMap(sample => {
-      const v = sample[field];
+      const v = sample[def.key];
       return typeof v === 'number' && Number.isFinite(v) ? [{ at: sample.at, v }] : [];
     });
-    if (!points.length) return null;
-    const values = points.map(p => p.v);
-    const min = Math.min(...values), max = Math.max(...values);
+    const vals = points.map(p => p.v);
+    const min = vals.length ? Math.min(...vals) : 0;
+    const max = vals.length ? Math.max(...vals) : 1;
     const pad = (max - min) * 0.18 || Math.max(1, Math.abs(max) * 0.1);
-    const low = min - pad, high = max + pad;
-    const x = (at: number) => 2 + (at - start) / span * 316;
-    const y = (v: number) => 4 + (1 - (v - low) / (high - low)) * 33;
-    const path = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.at).toFixed(1)} ${y(p.v).toFixed(1)}`).join(' ');
-    return { path, x, min, max };
-  }, [samples, field, start, span]);
-  const current = readingAt(samples, at, field);
-  // 在任意曲线上按下/拖动，按横向位置换算时间并同步地图车标与实时读数。
+    return { ...def, points, min: def.key === 'value' ? Math.min(0, min) : min - pad, max: max + pad };
+  }), [samples]);
+  const active = tracks.filter(t => shown[t.key] && t.points.length > 0);
+  const y = (t: BuiltTrack) => (v: number) =>
+    plot.bottom - (v - t.min) / Math.max(0.0001, t.max - t.min) * (plot.bottom - plot.top);
+  const pathFor = (t: BuiltTrack) =>
+    t.points.map((p, i) => `${i ? 'L' : 'M'}${x(p.at).toFixed(1)} ${y(t)(p.v).toFixed(1)}`).join(' ');
   const seekFrom = (event: PointerEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     if (!rect.width) return;
-    const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-    onSeek(start + ratio * (end - start));
+    const px = (event.clientX - rect.left) / rect.width * chartWidth;
+    const ratio = Math.max(0, Math.min(1, (px - plot.left) / (plot.right - plot.left)));
+    onSeek(start + ratio * span);
   };
-  return <div className="trip-chart-row">
-    <div className="trip-chart-head">
-      <span className="trip-chart-label"><i style={{ background: color }} aria-hidden="true" />{label}</span>
-      <b className="num" style={{ color }}>{value(current, digits)}<small> {unit}</small></b>
-      <span className="trip-chart-range">{chart ? `${value(chart.min, digits)}–${value(chart.max, digits)}` : '—'}</span>
+  const main = tracks[0];
+  return <section className="trip-telemetry" aria-label="行程回放数据">
+    <div className="trip-telemetry-head"><b>轨迹曲线</b><span>速度 · 功率 · 电量 · 电池温</span></div>
+    <div className="trip-legend" role="group" aria-label="曲线开关">
+      {tracks.map(t => <button type="button" key={t.key} className={shown[t.key] && t.points.length ? 'on' : ''}
+        disabled={!t.points.length} aria-pressed={shown[t.key] && t.points.length > 0}
+        onClick={() => setShown(prev => ({ ...prev, [t.key]: !prev[t.key] }))}>
+        <i style={{ background: t.color }} />{t.label}
+      </button>)}
     </div>
-    <svg className="trip-chart-svg" viewBox="0 0 320 41" preserveAspectRatio="none" role="img" aria-label={`${label}曲线，可拖动选点`}
+    <div className="trip-readout num">
+      {active.map((t, i) => <Fragment key={t.key}>{i ? ' · ' : ''}
+        <em style={{ color: t.color }}>{t.label} {value(readingAt(samples, at, t.key), t.digits)} {t.unit}</em>
+      </Fragment>)}
+    </div>
+    <svg className="trip-merged-svg" viewBox={`0 0 ${chartWidth} ${chartHeight}`} preserveAspectRatio="none"
+      role="img" aria-label="速度、功率、电量、电池温度合并曲线，可拖动选点"
       onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); seekFrom(event); }}
       onPointerMove={event => { if (event.buttons) seekFrom(event); }}
       onPointerUp={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}
       onPointerCancel={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}>
-      <line className="trip-chart-baseline" x1="0" y1="37" x2="320" y2="37" />
-      {chart && <>
-        <path d={chart.path} fill="none" stroke={color} strokeWidth="1.8" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
-        <line className="trip-chart-cursor" x1={chart.x(at)} y1="2" x2={chart.x(at)} y2="39" />
-      </>}
+      <rect className="trip-plot-bg" x={plot.left} y={plot.top} width={plot.right - plot.left} height={plot.bottom - plot.top} />
+      {[0, 0.25, 0.5, 0.75, 1].map((f, i) => {
+        const tick = main.min + f * (main.max - main.min);
+        return <g key={i}>
+          <line className="trip-gridline" x1={plot.left} y1={y(main)(tick)} x2={plot.right} y2={y(main)(tick)} />
+          <text x={plot.left - 4} y={y(main)(tick) + 3} textAnchor="end">{Number(tick.toFixed(0))}</text>
+        </g>;
+      })}
+      {active.map(t => <path key={t.key} d={pathFor(t)} fill="none" stroke={t.color}
+        strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />)}
+      <line className="trip-cursor" x1={x(at)} x2={x(at)} y1={plot.top} y2={plot.bottom} />
+      {active.map(t => {
+        const v = readingAt(samples, at, t.key);
+        return v != null ? <circle key={t.key} cx={x(at)} cy={y(t)(v)} r="3.4" fill={t.color} /> : null;
+      })}
     </svg>
-  </div>;
-}
-
-/** 行程回放的曲线区：速度/功率/电量/电池温度走曲线，所有读数统一在进度条下方。 */
-export function PlaybackTelemetry({ samples, at, onSeek }: { samples: TrackSample[]; at: number; onSeek: (at: number) => void }) {
-  return <section className="trip-telemetry" aria-label="行程回放数据">
-    <div className="trip-telemetry-head"><b>轨迹曲线</b><span>速度 · 功率 · 电量 · 电池温度</span></div>
-    <Sparkline samples={samples} at={at} field="value" color="var(--accent)" label="速度" unit="km/h" onSeek={onSeek} digits={0} />
-    <Sparkline samples={samples} at={at} field="power" color="var(--success)" label="功率" unit="kW" onSeek={onSeek} digits={1} />
-    <Sparkline samples={samples} at={at} field="soc" color="#8b5cf6" label="电量" unit="%" onSeek={onSeek} digits={1} />
-    <Sparkline samples={samples} at={at} field="batteryTemp" color="var(--warning)" label="电池温度" unit="°C" onSeek={onSeek} digits={1} />
+    <div className="trip-axis num"><span>{hm.format(start)}</span><span>左右拖动查看 · 点击图例开关</span><span>{hm.format(end)}</span></div>
   </section>;
 }

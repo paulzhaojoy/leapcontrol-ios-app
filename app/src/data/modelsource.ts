@@ -198,6 +198,11 @@ export function mapModelscopeTrip(raw: Record<string, unknown>, points: Record<s
     maxSpeedKmh: num(raw.max_speed_kmh),
     interiorTempSamples,
     telemetry,
+    sampleRatioPct: num(raw.sample_ratio_pct),
+    sampleCount: num(raw.sample_count),
+    expectedSampleCount: num(raw.expected_sample_count),
+    estimatedCostCny: num(raw.est_cost_cny),
+    idleWaitSec: num(raw.idle_wait_sec),
   } as Trip;
 }
 
@@ -238,6 +243,8 @@ export function mapModelscopeCharge(raw: Record<string, unknown>): Charge | null
     sohSamples: num(extRaw.soh_samples),
     sohNominalKwh: num(extRaw.soh_nominal_kwh),
     sampleRatioPct: num(extRaw.sample_ratio_pct),
+    sampleCount: num(extRaw.sample_count),
+    expectedSampleCount: num(extRaw.expected_sample_count),
     durationMin: num(extRaw.duration_min),
     maxPowerKw: num(extRaw.max_power_kw),
     minPowerKw: num(extRaw.min_power_kw),

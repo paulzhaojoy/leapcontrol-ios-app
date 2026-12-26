@@ -24,7 +24,15 @@ export type Trip = TripSummary & { route: Point[]; speeds: { at: number; value: 
   /** 魔搭轨迹点车内温度采样（°C），用于行程详情温度展示。 */
   interiorTempSamples?: MetricSample[];
   /** 魔搭轨迹点完整遥测（电压/电流/功率/电池温度），用于回放曲线与状态板。 */
-  telemetry?: TrackSample[] };
+  telemetry?: TrackSample[];
+  /** 魔搭云端采样比率（实际成功采样次数 / 按采样间隔应采次数）。 */
+  sampleRatioPct?: number | null;
+  sampleCount?: number | null;
+  expectedSampleCount?: number | null;
+  /** 魔搭云端预估费用（估算耗电 × 行程开始前最近一次充电电价，元）。 */
+  estimatedCostCny?: number | null;
+  /** 魔搭云端静止等待时间（秒），与 App 口径一致，直接同步不重复计算。 */
+  idleWaitSec?: number | null };
 /** 魔搭逐点曲线采样 {t: 毫秒时间戳, v: 数值}。 */
 export type CurvePoint = { t: number; v: number };
 
@@ -44,6 +52,8 @@ export type ChargeExt = {
   sohSamples?: number | null;
   sohNominalKwh?: number | null;
   sampleRatioPct?: number | null;
+  sampleCount?: number | null;
+  expectedSampleCount?: number | null;
   durationMin?: number | null;
   maxPowerKw?: number | null;
   minPowerKw?: number | null;
