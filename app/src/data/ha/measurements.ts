@@ -55,6 +55,7 @@ export type ChargeExt = {
   replenishSpeedKmh?: number | null;
   costCny?: number | null;
   pricePerKwh?: number | null;
+  costPerKmCny?: number | null;
   manualPriceCny?: number | null;
   locationText?: string | null;
   startLat?: number | null;

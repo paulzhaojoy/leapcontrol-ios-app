@@ -249,6 +249,7 @@ export function mapModelscopeCharge(raw: Record<string, unknown>): Charge | null
     replenishSpeedKmh: num(extRaw.replenish_speed_kmh),
     costCny: num(extRaw.cost_cny),
     pricePerKwh: num(extRaw.price_per_kwh),
+    costPerKmCny: num(extRaw.cost_per_km_cny),
     manualPriceCny: num(extRaw.manual_price_cny),
     locationText: str(extRaw.location_text),
     startLat: num(extRaw.start_lat),

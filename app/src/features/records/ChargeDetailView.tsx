@@ -198,6 +198,7 @@ export function ChargeDetailContent({ charge, loading = false }: { charge?: Char
         <Field label="动态续航增程" val={ext?.dynamicRangeGainKm != null ? '+' + num(ext.dynamicRangeGainKm) : '—'} unit="km" />
         <Field label="SOH 估算" val={num(ext?.sohPct, 1)} unit="%" />
         <Field label="折合电价" val={num(fee?.unitPrice, 3)} unit="元/kWh" />
+        <Field label="每公里成本" val={num(ext?.costPerKmCny, 3)} unit="元/km" />
       </div>
       {(ext?.pricePerKwh != null || fee?.amount != null) && <div className="cc-price-note">
         <Icon name="wallet" size={14} />
