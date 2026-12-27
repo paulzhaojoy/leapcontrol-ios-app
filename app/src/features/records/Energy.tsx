@@ -14,7 +14,7 @@ import { cloudDay } from '../../data/cloud/records';
 import { fetchOfficialStats, type OfficialDailyRow } from '../../data/modelsource';
 import { AppBar, Seg, Sheet, value } from '../../ui/components';
 import { Icon } from '../../ui/Icon';
-import { cardGroupOptions, catalogOrder, energyCards, statTone, type EnergyCard as Card } from './energyCards';
+import { cardGroupOptions, catalogOrder, energyCards, initialCards, restoreCards, statTone, type EnergyCard as Card, type SavedCards } from './energyCards';
 import { MetricCard, MiniPlot, PeriodMetric, StatIcon, statNumber, type Readings } from './PeriodMetric';
 import { ExpenseCard } from './Expenses';
 import { OfficialChargesCard } from './OfficialCharges';
@@ -23,26 +23,8 @@ import { CompositionRing, CompositionReadings, EnergyCompositionCard, sumOfficia
 import { Trend } from './Trend';
 import { useCardReorder } from './useCardReorder';
 
-const initialCards: Card[] = ['monthKm', 'weekKm', 'efficiency', 'rank', 'trend', 'totalDays', 'totalKm', 'totalKwh', 'breakdown', 'cost', 'officialCharges'];
-type SavedCards = string[] | { version?: number; cards: string[] };
 const cloudEnergyQueries = new Set(['energy', 'mileage-summary', 'mileage-days']);
 const todayCards = new Set<Card>(['dayKm', 'dayKwh', 'dayKmWide', 'dayKwhWide']);
-function restoreCards(saved?: SavedCards): Card[] {
-  if (!saved) return initialCards;
-  // 早期数组布局始终在末尾展示费用卡；新布局只显示用户保留的卡片。
-  const list = Array.isArray(saved) ? [...saved, 'cost'] : saved.cards;
-  const migrated = list.flatMap(key => key === 'stats' ? ['weekKm', 'efficiency'] : [key])
-    .filter((key): key is Card => Object.hasOwn(energyCards, key));
-  if (Array.isArray(saved) || saved.version !== 2) {
-    const last = Math.max(migrated.indexOf('weekKm'), migrated.indexOf('efficiency'), migrated.indexOf('rank'));
-    migrated.splice(last + 1, 0, 'totalDays', 'totalKm', 'totalKwh', 'monthKm');
-  }
-  if ((Array.isArray(saved) || saved.version !== 3) && !migrated.includes('officialCharges')) {
-    const cost = migrated.indexOf('cost');
-    migrated.splice(cost >= 0 ? cost + 1 : migrated.length, 0, 'officialCharges');
-  }
-  return [...new Set(migrated)];
-}
 export function EnergyPage({ active }: { active: boolean }) {
   const m = useModelContext();
   const qc = useQueryClient();
@@ -164,7 +146,7 @@ export function EnergyPage({ active }: { active: boolean }) {
   const queryDays = Math.max(7, cards.includes('monthKwhWide') ? Number(today.slice(-2)) : 0,
     showTrend && !previousMonth ? 7 + thisWeek.days : 0);
   const cloud = useQuery({ queryKey: ['cloud', 'energy', m.cloudKey, queryDays, today],
-    queryFn: ({ signal }) => m.readCloudVehicle(signal, live => live.getEnergy(m.vehicleId, queryDays, signal)),
+    queryFn: ({ signal }) => m.readCloudVehicle(signal, live => live.getEnergy(m.vehicleId, queryDays, signal, undefined, true)),
     enabled: active && useCloud && keepTodayCards, retry: false, staleTime: 5 * 60_000 });
   const percentile = m.simulated ? '1%' : officialSummary?.rank_percentile ?? null;
   const rankedEfficiency = m.simulated ? null : officialSummary?.rank_efficiency ?? null;
@@ -199,12 +181,10 @@ export function EnergyPage({ active }: { active: boolean }) {
     }
     return { byDay, energy, hours };
   }, [m.modelscope.records.trips, today, timeZone]);
-  const cloudDays = new Map(useCloud ? (cloud.data ?? [])
-    .filter(row => row.day < today).map(row => [row.day, row]) : []);
-  const end = Date.parse(latestDay);
-  const dayAt = (i: number) => new Date(end - (dayCount - 1 - i) * 86_400_000).toISOString().slice(0, 10);
-  const makeRows = (preferOfficial: boolean): EnergyDay[] => Array.from({ length: dayCount }, (_, i) => {
-    const day = dayAt(i);
+  // 今日卡可读当天实时云值；其余卡片仍严格止于昨天，仅呈现官方完整日。
+  const cloudDays = new Map(useCloud ? (cloud.data ?? []).map(row => [row.day, row]) : []);
+  const makeRows = (preferOfficial: boolean, endDay: string = latestDay): EnergyDay[] => Array.from({ length: dayCount }, (_, i) => {
+    const day = new Date(Date.parse(endDay) - (dayCount - 1 - i) * 86_400_000).toISOString().slice(0, 10);
     const official = preferOfficial && day < today ? officialByDay.get(day) : undefined;
     const cloudRow = cloudDays.get(day), local = fallback.get(day), trip = tripTotals.byDay.get(day);
     // 其余卡片以魔搭官方完整日为准；今日里程/能耗仍走原零跑云 + 行程兜底口径
@@ -213,7 +193,7 @@ export function EnergyPage({ active }: { active: boolean }) {
     return { day, km, kwh, efficiency: km !== null && km > 0 && kwh !== null ? 100 * kwh / km : null };
   });
   const rows = makeRows(true);
-  const todayRows = makeRows(false);
+  const todayRows = makeRows(false, today);
   const periodRows = {
     day: todayRows.slice(-1),
     week: rows.filter(row => row.day >= thisWeek.from && row.day <= latestDay),
@@ -257,7 +237,7 @@ export function EnergyPage({ active }: { active: boolean }) {
   function move(from: Card, to: Card) {
     if (from === to) return;
     const next = cards.filter(key => key !== from);
-    next.splice(cards.indexOf(to), 0, from);
+    next.splice(next.indexOf(to), 0, from);
     setCards(next);
   }
   const page = useCardReorder(active && editing && !adding, move);
@@ -277,12 +257,16 @@ export function EnergyPage({ active }: { active: boolean }) {
   function content(key: Card) {
     const info = energyCards[key];
     if ('period' in info) {
-      const days = periodRows[info.period];
+      const isToday = info.period === 'day';
+      // 今日无行程且云端暂无实时值时显示 0，而不是沿用昨天的完整日值或显示空白。
+      const days = isToday
+        ? periodRows.day.map(row => ({ ...row, km: row.km ?? 0, kwh: row.kwh ?? 0 }))
+        : periodRows[info.period];
       const km = info.metric === 'km', month = info.period === 'month';
       const monthOfficial = month ? officialDaily.filter(r => r.day >= monthStart && r.day <= latestDay)
         .map(r => km ? r.mileage_km : r.energy_kwh).filter((v): v is number => v != null) : [];
       const officialTotal = month && monthOfficial.length ? monthOfficial.reduce((a, b) => a + b, 0) : null;
-      const loading = officialTotal == null && (km ? mileageLoading(days) : dailyLoading);
+      const loading = isToday ? useCloud && cloud.isLoading : officialTotal == null && (km ? mileageLoading(days) : dailyLoading);
       return <PeriodMetric label={info.label} icon={info.icon} metric={info.metric} period={info.period}
         wide={info.size === 'wide'} loading={loading} rows={days} hours={tripTotals.hours} officialTotal={officialTotal} />;
     }

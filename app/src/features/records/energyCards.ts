@@ -38,6 +38,28 @@ export type EnergyCard = keyof typeof energyCards;
 export const cardGroupOptions = [['small', '小号 1×1'], ['wide', '横向 1×3'], ['chart', '图表与明细']] as const;
 export const catalogOrder = Object.keys(energyCards) as EnergyCard[];
 
+export const initialCards: EnergyCard[] = ['monthKm', 'weekKm', 'efficiency', 'rank', 'trend', 'totalDays', 'totalKm', 'totalKwh', 'breakdown', 'cost', 'officialCharges'];
+export type SavedCards = string[] | { version?: number; cards: string[] };
+
+export function restoreCards(saved?: SavedCards): EnergyCard[] {
+  if (!saved) return initialCards;
+  // 早期数组布局始终在末尾展示费用卡；新布局只显示用户保留的卡片。
+  const version = Array.isArray(saved) ? 1 : saved.version ?? 1;
+  const list = Array.isArray(saved) ? [...saved, 'cost'] : saved.cards;
+  const migrated = list.flatMap(key => key === 'stats' ? ['weekKm', 'efficiency'] : [key])
+    .filter((key): key is EnergyCard => Object.hasOwn(energyCards, key));
+  // 只在跨版本迁移时补卡；version 3 及以后完全尊重用户删除与排序，不再把卡片插回去。
+  if (version < 2) {
+    const last = Math.max(migrated.indexOf('weekKm'), migrated.indexOf('efficiency'), migrated.indexOf('rank'));
+    migrated.splice(last + 1, 0, 'totalDays', 'totalKm', 'totalKwh', 'monthKm');
+  }
+  if (version < 3 && !migrated.includes('officialCharges')) {
+    const cost = migrated.indexOf('cost');
+    migrated.splice(cost >= 0 ? cost + 1 : migrated.length, 0, 'officialCharges');
+  }
+  return [...new Set(migrated)];
+}
+
 export function statTone(card: EnergyCard) {
   if (['rank', 'totalDays', 'breakdown', 'breakdownRing'].includes(card)) return 'purple';
   if (['totalKm', 'weekRangeAchievement', 'sinceChargeKm', 'trend', 'officialCharges'].includes(card)) return 'blue';

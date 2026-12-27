@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { normalizeRecordPeriod, periodStart, periodTitles, recordPeriods } from '../src/data/recordPeriod.ts';
 import { drivingCalendar, previousEnergyMonth } from '../src/data/energyComposition.ts';
-import { catalogOrder, energyCards } from '../src/features/records/energyCards.ts';
+import { catalogOrder, energyCards, restoreCards } from '../src/features/records/energyCards.ts';
 
 test('时间范围仅保留自然周，旧版近七天和无效偏好迁移到本周', () => {
   assert.deepEqual(recordPeriods.map(period => periodTitles[period]), ['最近一次', '本周', '本月', '全部']);
@@ -41,8 +41,17 @@ test('统计上月与近三月行驶图按自然月计算，保留闰日和月�
 test('统计卡片库覆盖三种尺寸，图表单独安装', () => {
   assert.equal(new Set(catalogOrder).size, 25);
   assert.deepEqual(catalogOrder.filter(key => energyCards[key].size === 'chart'),
-    ['trend', 'composition', 'breakdown', 'breakdownRing', 'monthDriveMap', 'cost']);
+    ['trend', 'composition', 'breakdown', 'breakdownRing', 'monthDriveMap', 'cost', 'officialCharges']);
   for (const size of ['small', 'wide']) assert.ok(catalogOrder.some(key => energyCards[key].size === size));
+});
+
+test('统计卡片删除后不会再被版本迁移插回', () => {
+  const custom = ['weekKm', 'efficiency', 'rank', 'trend', 'breakdown', 'cost', 'officialCharges'];
+  assert.deepEqual(restoreCards({ version: 3, cards: custom }), custom);
+  assert.deepEqual(restoreCards({ version: 3, cards: [] }), []);
+  // 旧数组布局仍只迁移一次。
+  const legacy = restoreCards(['weekKm', 'efficiency', 'rank', 'trend', 'breakdown', 'cost']);
+  assert.ok(['totalDays', 'totalKm', 'totalKwh', 'monthKm', 'officialCharges'].every(key => legacy.includes(key)));
 });
 
 test('自然周从周一开始，跨年周与本年分别取各自的起点', () => {

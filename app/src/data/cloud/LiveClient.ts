@@ -1338,11 +1338,11 @@ export class LiveVehicleClient implements VehicleClient {
     return (Object.keys(intended) as Array<keyof typeof intended>).some(key => previous[key] !== intended[key])
       && (Object.keys(intended) as Array<keyof typeof intended>).every(key => intended[key] === updated[key]);
   }
-  async getEnergy(vehicleId: string, days = 7, signal?: AbortSignal, through?: number): Promise<EnergyDay[]> {
+  async getEnergy(vehicleId: string, days = 7, signal?: AbortSignal, through?: number, includeToday = false): Promise<EnergyDay[]> {
     const vin = await this.resolveVin(vehicleId);
     const now = Date.now();
-    // 日级统计只呈现官方已完整采集的日期，今天不呈现，也不做当日刷新。
-    const end = Math.min(dayStart(now) - 1, through ?? now);
+    // 默认只呈现官方已完整采集的日期（不含今天）；仅「今日里程/今日能耗」卡显式开启当日实时值。
+    const end = Math.min(includeToday ? now : dayStart(now) - 1, through ?? now);
     const today = dayStart(now), lastDay = dayStart(end);
     const begin = lastDay - (Math.min(31, Math.max(1, days)) - 1) * 86400_000;
     const statusKey = `cloud-energy:${this.account.userId}:${vehicleId}`;
@@ -1368,9 +1368,9 @@ export class LiveVehicleClient implements VehicleClient {
       const cached = cache[day];
       const km = mileage.get(day) ?? null;
       // A value fetched before the next midnight covers only part of that day.
-      const usable = cached && cached.fetched >= at + 86_400_000;
+      const usable = cached && (includeToday && at === today || cached.fetched >= at + 86_400_000);
       let kwh = usable ? cached.kwh : null;
-      if (failures < failureLimit && !usable) {
+      if (failures < failureLimit && (!usable || includeToday && at === today && end - cached.fetched >= 30 * 60_000)) {
         try {
           const { total } = await this.readEnergyParts(vin, at, Math.min(end, at + 86_400_000 - 1));
           failures = 0;
