@@ -324,6 +324,20 @@ export const writeModelScopeCache = (vin: string, payload: Omit<ModelScopeCache,
   saveDataset(msCacheKey(vin), { vin, savedAt: Date.now(), ...payload } satisfies ModelScopeCache);
 export const clearModelScopeCache = () => deleteDatasetsWithPrefix(MS_CACHE_PREFIX);
 
+const officialStatsCacheKey = (vin: string) => MS_CACHE_PREFIX + 'official-stats:' + (vin || '_default');
+const officialChargesCacheKey = (vin: string) => MS_CACHE_PREFIX + 'official-charges:' + (vin || '_default');
+
+/** 官方统计/充电请求失败或离线时，回退到最近一次成功同步的 IndexedDB 快照。 */
+export async function offlineCacheFallback<T>(
+  key: string,
+  error: unknown,
+  read: (key: string) => Promise<T | undefined> = readDataset<T>,
+): Promise<T> {
+  const cached = await read(key).catch(() => undefined);
+  if (cached) return cached;
+  throw error;
+}
+
 async function fetchTracks(config: ModelScopeConfig, tripId: number, vin: string): Promise<Record<string, unknown>[]> {
   const url = `${config.baseUrl}/api/tracks?trip_id=${tripId}${vin ? `&vin=${encodeURIComponent(vin)}` : ''}`;
   try {
@@ -391,29 +405,36 @@ export async function fetchOfficialCharges(vin: string): Promise<OfficialCharges
   }
   const query = new URLSearchParams({ limit: '200' });
   if (vin) query.set('vin', vin);
-  const { status, data } = await request('GET', `${config.baseUrl}/api/official-charges?${query}`, config, 15000);
-  if (status < 200 || status >= 300) throw new Error(`魔搭服务返回 ${status}`);
-  const body = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
-  const items = arr(body.items).map((row): OfficialChargeItem => ({
-    charge_id: (row.charge_id ?? row.start_time_ms ?? '') as string | number,
-    start_time_ms: num(row.start_time_ms) ?? 0,
-    end_time_ms: num(row.end_time_ms),
-    charge_type: String(row.charge_type ?? ''),
-    energy_kwh: num(row.energy_kwh),
-    matched_ledger_energy_kwh: num(row.matched_ledger_energy_kwh),
-    delta_kwh: num(row.delta_kwh),
-    matched: row.matched === true,
-    soc_start: num(row.soc_start),
-    soc_end: num(row.soc_end),
-    source: row.source === 'local_ledger' ? 'local_ledger' : 'official',
-  })).filter(row => row.start_time_ms > 0);
-  return {
-    vin: String(body.vin ?? vin),
-    items,
-    count: items.length,
-    source: String(body.source ?? (items.length ? 'official' : 'ledger_fallback')),
-    note: String(body.note ?? ''),
-  };
+  const cacheKey = officialChargesCacheKey(vin);
+  try {
+    const { status, data } = await request('GET', `${config.baseUrl}/api/official-charges?${query}`, config, 15000);
+    if (status < 200 || status >= 300) throw new Error(`魔搭服务返回 ${status}`);
+    const body = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+    const items = arr(body.items).map((row): OfficialChargeItem => ({
+      charge_id: (row.charge_id ?? row.start_time_ms ?? '') as string | number,
+      start_time_ms: num(row.start_time_ms) ?? 0,
+      end_time_ms: num(row.end_time_ms),
+      charge_type: String(row.charge_type ?? ''),
+      energy_kwh: num(row.energy_kwh),
+      matched_ledger_energy_kwh: num(row.matched_ledger_energy_kwh),
+      delta_kwh: num(row.delta_kwh),
+      matched: row.matched === true,
+      soc_start: num(row.soc_start),
+      soc_end: num(row.soc_end),
+      source: row.source === 'local_ledger' ? 'local_ledger' : 'official',
+    })).filter(row => row.start_time_ms > 0);
+    const result: OfficialChargesResult = {
+      vin: String(body.vin ?? vin),
+      items,
+      count: items.length,
+      source: String(body.source ?? (items.length ? 'official' : 'ledger_fallback')),
+      note: String(body.note ?? ''),
+    };
+    await saveDataset(cacheKey, result).catch(() => {});
+    return result;
+  } catch (error) {
+    return offlineCacheFallback<OfficialChargesResult>(cacheKey, error);
+  }
 }
 
 /* ---------------- 官方统计库（魔搭 /api/official-stats） ---------------- */
@@ -455,30 +476,37 @@ export async function fetchOfficialStats(vin: string): Promise<OfficialStatsResu
   const query = new URLSearchParams();
   if (vin) query.set('vin', vin);
   const url = `${config.baseUrl}/api/official-stats${query.toString() ? '?' + query : ''}`;
-  const { status, data } = await request('GET', url, config, 15000);
-  if (status < 200 || status >= 300) throw new Error(`魔搭服务返回 ${status}`);
-  const body = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
-  const daily = arr(body.daily).map((row): OfficialDailyRow => ({
-    day: String(row.day ?? ''),
-    mileage_km: num(row.mileage_km),
-    energy_kwh: num(row.energy_kwh),
-    drive_ec: num(row.drive_ec),
-    ac_ec: num(row.ac_ec),
-    other_ec: num(row.other_ec),
-    status: String(row.status ?? ''),
-  })).filter(row => /^\d{4}-\d{2}-\d{2}$/.test(row.day));
-  const raw = body.summary && typeof body.summary === 'object' ? body.summary as Record<string, unknown> : null;
-  const summary: OfficialLifetimeSummary | null = raw ? {
-    total_km: num(raw.total_km),
-    total_kwh: num(raw.total_kwh),
-    delivery_days: num(raw.delivery_days),
-    rank_percentile: raw.rank_percentile ? String(raw.rank_percentile) : null,
-    rank_efficiency: num(raw.rank_efficiency),
-    fuel_average: num(raw.fuel_average),
-    day_key: raw.day_key ? String(raw.day_key) : null,
-    updated_at_ms: num(raw.updated_at_ms),
-  } : null;
-  return { vin: String(body.vin ?? vin), today: String(body.today ?? ''), daily, summary };
+  const cacheKey = officialStatsCacheKey(vin);
+  try {
+    const { status, data } = await request('GET', url, config, 15000);
+    if (status < 200 || status >= 300) throw new Error(`魔搭服务返回 ${status}`);
+    const body = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+    const daily = arr(body.daily).map((row): OfficialDailyRow => ({
+      day: String(row.day ?? ''),
+      mileage_km: num(row.mileage_km),
+      energy_kwh: num(row.energy_kwh),
+      drive_ec: num(row.drive_ec),
+      ac_ec: num(row.ac_ec),
+      other_ec: num(row.other_ec),
+      status: String(row.status ?? ''),
+    })).filter(row => /^\d{4}-\d{2}-\d{2}$/.test(row.day));
+    const raw = body.summary && typeof body.summary === 'object' ? body.summary as Record<string, unknown> : null;
+    const summary: OfficialLifetimeSummary | null = raw ? {
+      total_km: num(raw.total_km),
+      total_kwh: num(raw.total_kwh),
+      delivery_days: num(raw.delivery_days),
+      rank_percentile: raw.rank_percentile ? String(raw.rank_percentile) : null,
+      rank_efficiency: num(raw.rank_efficiency),
+      fuel_average: num(raw.fuel_average),
+      day_key: raw.day_key ? String(raw.day_key) : null,
+      updated_at_ms: num(raw.updated_at_ms),
+    } : null;
+    const result: OfficialStatsResult = { vin: String(body.vin ?? vin), today: String(body.today ?? ''), daily, summary };
+    await saveDataset(cacheKey, result).catch(() => {});
+    return result;
+  } catch (error) {
+    return offlineCacheFallback<OfficialStatsResult>(cacheKey, error);
+  }
 }
 
 /* ---------------- 驻车掉电记录 ---------------- */

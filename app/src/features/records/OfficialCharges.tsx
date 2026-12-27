@@ -27,7 +27,9 @@ export function OfficialChargesCard({ active }: { active: boolean }) {
     queryFn: () => fetchOfficialCharges(vin),
     enabled: !m.simulated && m.modelscope.status.configured && active,
     staleTime: 5 * 60 * 1000,
-    retry: 1,
+    gcTime: 24 * 60 * 60 * 1000,
+    networkMode: 'offlineFirst',
+    retry: false,
   });
   const items = query.data?.items ?? [];
   const loading = query.isLoading;

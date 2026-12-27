@@ -112,6 +112,8 @@ export function EnergyPage({ active }: { active: boolean }) {
     enabled: active && mileage && m.modelscope.status.configured,
     retry: false,
     staleTime: 5 * 60_000,
+    gcTime: 24 * 60 * 60_000,
+    networkMode: 'offlineFirst',
   });
   const officialDaily = m.simulated ? [] as OfficialDailyRow[] : officialStats.data?.daily ?? [];
   const officialSummary = m.simulated ? null : officialStats.data?.summary ?? null;
@@ -124,6 +126,7 @@ export function EnergyPage({ active }: { active: boolean }) {
     try {
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['official-stats'] }),
+        qc.invalidateQueries({ queryKey: ['official-charges'] }),
         qc.refetchQueries({ type: 'active', predicate: ({ queryKey: [source, kind, scope] }) =>
           source === 'cloud' && useCloud && scope === m.cloudKey && cloudEnergyQueries.has(String(kind)) }),
         m.modelscope.syncNow(),
