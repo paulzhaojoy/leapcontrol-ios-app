@@ -401,7 +401,7 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | 0.1.38 | 61 | 蓝牙钥匙关闭同步/凭证解耦/断链重试，记录页统一刷新 | `零控-v0.1.38-ios.ipa` / `03fcb0fe…183d60` |
 | **0.1.39** | **62** | **充电详情扩展字段（CLTC/SOH/功率统计/价格/地点），配合魔搭 6.0.20/6.0.21** | `零控-v0.1.39-ios.ipa` / `708e46cf…c88` |
 
-> 所有 IPA 均为未签名包，用 AltStore / Sideloadly / 爱思助手选自己的 Apple ID 重签侧载；SideStore 勾选「Keep App Extensions」保留桌面小组件。当前 `master` 分支为 Codemagic 构建分支，`main` 分支为较早的整仓库快照。
+> 所有 IPA 均为未签名包，用 AltStore / Sideloadly / 爱思助手选自己的 Apple ID 重签侧载；SideStore 勾选「Keep App Extensions」保留桌面小组件。当前 `main`（默认分支）与 `master`（Codemagic 构建分支）均指向最新代码，旧 `main` 快照保留在 tag `snapshot-main-20261227`。
 
 ## 增补：充电记录同步修复与 PC 弹窗字段补全（2026-12-25，魔搭 6.0.21）
 
