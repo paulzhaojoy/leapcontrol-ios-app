@@ -44,7 +44,7 @@ export function EnergyPage({ active }: { active: boolean }) {
   const [search, setSearch] = useSearchParams();
   const navigate = useNavigate();
   const jumpToExpense = search.get('section') === 'cost';
-  const [trendPeriod, setTrendPeriod] = useState<'week' | 'month'>('week');
+  const [trendPeriod, setTrendPeriod] = useState<'current' | 'week' | 'month'>('current');
   const [byVehicle, updateCards] = useSetting<Record<string, SavedCards>>('energyCards', {});
   const cards = restoreCards(byVehicle[m.vehicleId]);
   const hasCost = cards.includes('cost');
@@ -152,11 +152,12 @@ export function EnergyPage({ active }: { active: boolean }) {
   }
   // Keep each request within the daily-data API's 31-day window.
   const monthRange = previousEnergyMonth(today);
+  const currentWeek = energyWindow('week', today);
   const showTrend = cards.includes('trend');
   const previousMonth = showTrend && trendPeriod === 'month';
-  const selectedRange = previousMonth ? monthRange : range;
+  const selectedRange = previousMonth ? monthRange : trendPeriod === 'current' ? currentWeek : range;
   const queryDays = Math.max(7, cards.includes('monthKwhWide') ? Number(today.slice(-2)) : 0,
-    showTrend && !previousMonth ? 7 + energyWindow('week', today).days : 0);
+    showTrend && !previousMonth ? 7 + currentWeek.days : 0);
   const cloud = useQuery({ queryKey: ['cloud', 'energy', m.cloudKey, queryDays, today],
     queryFn: ({ signal }) => m.readCloudVehicle(signal, live => live.getEnergy(m.vehicleId, queryDays, signal)),
     enabled: active && useCloud, retry: false, staleTime: 5 * 60_000 });

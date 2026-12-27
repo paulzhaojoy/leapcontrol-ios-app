@@ -13,7 +13,7 @@ const metrics = [
   { key: 'efficiency', label: '百公里能耗', unit: 'kWh/100km', color: 'var(--stat-orange)' },
 ] as const;
 
-type Period = 'week' | 'month';
+type Period = 'current' | 'week' | 'month';
 
 export function Trend({ active, period, choose, rows, loading, mileageLoading }: {
   active: boolean; period: Period; choose: (period: Period) => void; rows: EnergyDay[]; loading: boolean; mileageLoading: boolean;
@@ -37,7 +37,7 @@ export function Trend({ active, period, choose, rows, loading, mileageLoading }:
   const { bindings, guide, index, spacing, x } = useDailyPlot(rows, 350, left, right, active,
     numbers.length ? values.indexOf(Math.max(...numbers)) : rows.length - 1);
   const y = (v: number) => bottom - v * (bottom - top) / topTick;
-  const week = period === 'week';
+  const week = period !== 'month';
   const weekdays = '一二三四五六日';
   const width = Math.min(19, spacing * .62);
   let path = '';
@@ -47,7 +47,7 @@ export function Trend({ active, period, choose, rows, loading, mileageLoading }:
   return <div className="card chart-card trend-card" style={{ '--series': metric.color } as React.CSSProperties}>
     <div className="chart-head"><h3><StatIcon icon="chart" />里程与能耗</h3>
       <div className="trend-controls">
-        <Seg options={[[ 'week', '上周'], ['month', '上月']]} current={period} choose={choose} label="时间范围" />
+        <Seg options={[[ 'current', '本周'], ['week', '上周'], ['month', '上月']]} current={period} choose={choose} label="时间范围" />
         <button type="button" className="chart-style" aria-label={line ? '切换为柱状图' : '切换为折线图'} onClick={() => setLine(!line)}>
           <Icon name={line ? 'lineChart' : 'barChart'} size={18} />
         </button>

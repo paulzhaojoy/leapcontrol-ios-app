@@ -62,7 +62,8 @@ html[data-theme=dark] :is(.energy-page,.card-library,.expense-card,.composition-
 .energy-grid .chart-head { margin: -5px 0 4px; min-height: 38px; align-items: center; }
 .trend-card .chart-head { margin-right: -7px; }
 .trend-card .chart-head h3 { white-space: nowrap; }
-.trend-controls { display: flex; align-items: center; gap: 0; }
+.trend-controls { display: flex; align-items: center; gap: 0; flex: 0 0 auto; }
+.trend-card .seg button { padding-inline: 6px; }
 .chart-style {
   width: var(--tap-size); height: var(--tap-size); display: grid; place-items: center; padding: 0;
   border: 0; background: none; color: var(--text2); border-radius: 13px;
