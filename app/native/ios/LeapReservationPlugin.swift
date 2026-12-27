@@ -5,7 +5,8 @@ import WebKit
 /// Opens the official Leapmotor after-sales reservation H5 page inside the app and injects
 /// the same identity bridge that the official iOS shell exposes to apptec.leapmotor.cn.
 @objc(LeapReservationPlugin)
-final class LeapReservationPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageHandlerWithReply {
+final class LeapReservationPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageHandlerWithReply,
+                                   WKNavigationDelegate, WKUIDelegate {
     let identifier = "LeapReservationPlugin"
     let jsName = "LeapReservation"
     let pluginMethods: [CAPPluginMethod] = ["reservationOpen", "reservationClose"].map {
@@ -17,6 +18,7 @@ final class LeapReservationPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageH
 
     @MainActor private var host: UINavigationController?
     @MainActor private var web: WKWebView?
+    @MainActor private var backButton: UIBarButtonItem?
 
     private func currentIdentity() -> [String: Any]? {
         guard let stored = DirectQuickVault.appRead("leapmotor-session"),
@@ -38,15 +40,13 @@ final class LeapReservationPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageH
                                didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
         if message.name == "LMPushURL", let target = message.body as? String,
-           let url = URL(string: target), url.scheme == "https",
-           let h = url.host?.lowercased(),
-           h == "apptec.leapmotor.cn" || h == "apptec.leapmotor.com" || h.hasSuffix(".leapmotor.cn") || h.hasSuffix(".leapmotor.com") {
+           let url = URL(string: target), url.scheme == "https" {
             Task { @MainActor in self.web?.load(URLRequest(url: url)) }
             replyHandler(nil, nil)
             return
         }
         if message.name == "LMPopWebView" {
-            Task { @MainActor in self.close() }
+            Task { @MainActor in self.goBackOrClose() }
             replyHandler(nil, nil)
             return
         }
@@ -55,6 +55,21 @@ final class LeapReservationPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageH
         } else {
             replyHandler(nil, "登录态已失效")
         }
+    }
+
+    func webView(_ webView: WKWebView,
+                 createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction,
+                 windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = navigationAction.request.url,
+           ["https", "http"].contains(url.scheme?.lowercased()) {
+            Task { @MainActor in webView.load(URLRequest(url: url)) }
+        }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        Task { @MainActor in self.backButton?.isEnabled = webView.canGoBack }
     }
 
     @objc func reservationOpen(_ call: CAPPluginCall) {
@@ -78,6 +93,9 @@ final class LeapReservationPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageH
             config.userContentController = content
             let web = WKWebView(frame: .zero, configuration: config)
             web.translatesAutoresizingMaskIntoConstraints = false
+            web.allowsBackForwardNavigationGestures = true
+            web.navigationDelegate = self
+            web.uiDelegate = self
             self.web = web
             let controller = UIViewController()
             controller.title = "预约维保"
@@ -89,6 +107,10 @@ final class LeapReservationPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageH
                 web.leadingAnchor.constraint(equalTo: controller.view.leadingAnchor),
                 web.trailingAnchor.constraint(equalTo: controller.view.trailingAnchor),
             ])
+            let back = UIBarButtonItem(title: "返回", style: .plain, target: self, action: #selector(self.goBackOrClose))
+            back.isEnabled = false
+            self.backButton = back
+            controller.navigationItem.leftBarButtonItem = back
             controller.navigationItem.rightBarButtonItem = UIBarButtonItem(title: "关闭", style: .plain,
                                                                           target: self, action: #selector(self.dismissReservation))
             let navigation = UINavigationController(rootViewController: controller)
@@ -101,13 +123,26 @@ final class LeapReservationPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageH
         }
     }
 
+    @objc private func goBackOrClose() {
+        Task { @MainActor in
+            if let web = self.web, web.canGoBack {
+                web.goBack()
+            } else {
+                self.close()
+            }
+        }
+    }
+
     @objc private func dismissReservation() {
         Task { @MainActor in self.close() }
     }
 
     @MainActor private func close() {
         web?.stopLoading()
+        web?.navigationDelegate = nil
+        web?.uiDelegate = nil
         web = nil
+        backButton = nil
         guard let host else { return }
         host.dismiss(animated: true)
         self.host = nil

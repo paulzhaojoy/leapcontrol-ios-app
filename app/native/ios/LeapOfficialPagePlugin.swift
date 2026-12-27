@@ -2,10 +2,12 @@ import Capacitor
 import Foundation
 import WebKit
 
-/// Opens official Leapmotor H5 pages (My Energy, daily sign-in / lucky draw, maintenance)
-/// with the same identity bridge exposed by the official iOS shell.
+/// Opens official Leapmotor H5 pages (My Energy, daily sign-in / lucky draw,
+/// my reservations, my messages) with the same identity bridge exposed by the
+/// official iOS shell, and keeps every link / element inside the page clickable.
 @objc(LeapOfficialPagePlugin)
-final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageHandlerWithReply {
+final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageHandlerWithReply,
+                                    WKNavigationDelegate, WKUIDelegate {
     let identifier = "LeapOfficialPagePlugin"
     let jsName = "LeapOfficialPage"
     let pluginMethods: [CAPPluginMethod] = ["officialPageOpen", "officialPageClose"].map {
@@ -21,6 +23,8 @@ final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessage
 
     @MainActor private var host: UINavigationController?
     @MainActor private var web: WKWebView?
+    @MainActor private var controller: UIViewController?
+    @MainActor private var backButton: UIBarButtonItem?
 
     private func currentIdentity() -> [String: Any]? {
         guard let stored = DirectQuickVault.appRead("leapmotor-session"),
@@ -46,13 +50,13 @@ final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessage
             return
         }
         if message.name == "LMPushURL", let target = message.body as? String,
-           let url = URL(string: target), Self.isOfficialURL(url) {
+           let url = URL(string: target), url.scheme == "https" {
             Task { @MainActor in self.web?.load(URLRequest(url: url)) }
             replyHandler(nil, nil)
             return
         }
         if message.name == "LMPopWebView" {
-            Task { @MainActor in self.close() }
+            Task { @MainActor in self.goBackOrClose() }
             replyHandler(nil, nil)
             return
         }
@@ -61,6 +65,57 @@ final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessage
         } else {
             replyHandler(nil, "登录态已失效")
         }
+    }
+
+    // MARK: - WKNavigationDelegate / WKUIDelegate
+
+    func webView(_ webView: WKWebView,
+                 decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        // Allow in-app navigation to any https link so linked pages keep working
+        // and their elements remain clickable. Hand non-http schemes to iOS.
+        if let url = navigationAction.request.url, let scheme = url.scheme?.lowercased() {
+            if scheme == "https" || scheme == "http" {
+                decisionHandler(.allow)
+                return
+            }
+            if scheme == "tel" || scheme == "mailto" {
+                decisionHandler(.cancel)
+                Task { @MainActor in
+                    if UIApplication.shared.canOpenURL(url) {
+                        UIApplication.shared.open(url)
+                    }
+                }
+                return
+            }
+        }
+        decisionHandler(.allow)
+    }
+
+    /// target="_blank" / window.open links: load in the same webview (with the bridge
+    /// still injected) instead of being silently dropped by WKWebView.
+    func webView(_ webView: WKWebView,
+                 createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction,
+                 windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = navigationAction.request.url,
+           ["https", "http"].contains(url.scheme?.lowercased()) {
+            Task { @MainActor in webView.load(URLRequest(url: url)) }
+        }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        Task { @MainActor in
+            if let title = webView.title, !title.isEmpty {
+                self.controller?.title = title
+            }
+            self.backButton?.isEnabled = webView.canGoBack
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        Task { @MainActor in self.backButton?.isEnabled = webView.canGoBack }
     }
 
     @objc func officialPageOpen(_ call: CAPPluginCall) {
@@ -99,9 +154,13 @@ final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessage
             config.userContentController = content
             let web = WKWebView(frame: .zero, configuration: config)
             web.translatesAutoresizingMaskIntoConstraints = false
+            web.allowsBackForwardNavigationGestures = true
+            web.navigationDelegate = self
+            web.uiDelegate = self
             self.web = web
             let controller = UIViewController()
             controller.title = call.getString("title") ?? "官方页面"
+            self.controller = controller
             controller.view.backgroundColor = .systemBackground
             controller.view.addSubview(web)
             NSLayoutConstraint.activate([
@@ -110,6 +169,10 @@ final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessage
                 web.leadingAnchor.constraint(equalTo: controller.view.leadingAnchor),
                 web.trailingAnchor.constraint(equalTo: controller.view.trailingAnchor),
             ])
+            let back = UIBarButtonItem(title: "返回", style: .plain, target: self, action: #selector(goBackOrClose))
+            back.isEnabled = false
+            self.backButton = back
+            controller.navigationItem.leftBarButtonItem = back
             controller.navigationItem.rightBarButtonItem = UIBarButtonItem(title: "关闭", style: .plain,
                                                                           target: self, action: #selector(dismissPage))
             let navigation = UINavigationController(rootViewController: controller)
@@ -122,13 +185,27 @@ final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessage
         }
     }
 
+    @objc private func goBackOrClose() {
+        Task { @MainActor in
+            if let web = self.web, web.canGoBack {
+                web.goBack()
+            } else {
+                self.close()
+            }
+        }
+    }
+
     @objc private func dismissPage() {
         Task { @MainActor in self.close() }
     }
 
     @MainActor private func close() {
         web?.stopLoading()
+        web?.navigationDelegate = nil
+        web?.uiDelegate = nil
         web = nil
+        controller = nil
+        backButton = nil
         guard let host else { return }
         host.dismiss(animated: true)
         self.host = nil

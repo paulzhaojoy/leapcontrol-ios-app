@@ -49,14 +49,28 @@
   window.LPAppPushSwitchState = function () { return false; };
   window.LPAPPPushSwitchStateChange = function () {};
   window.LMShareURLtoSocialNet = function () {};
-  // Official H5 request interceptor awaits LPMRefreshToken() and JSON.parse()s its result on 401.
+  // apptec H5 awaits LPMRefreshToken() and JSON.parse()s a JSON string on 401;
+  // lptestdrive H5 (my-reservation-list) expects a synchronous object with APPToken.
+  function applyFresh(fresh) {
+    if (fresh && fresh.APPToken) {
+      current = fresh;
+      window._userInfo = fresh;
+    }
+    return current;
+  }
   window.LPMRefreshToken = function () {
-    if (!native('LMRefreshIdentity', {})) return Promise.resolve(json());
-    return window.webkit.messageHandlers.LMRefreshIdentity.postMessage({}).then(function (fresh) {
-      if (fresh && fresh.APPToken) {
-        current = fresh;
-        window._userInfo = fresh;
-      }
+    var isLptestdrive = /^lptestdrive\.leapmotor\.(cn|com)$/.test(location.hostname || '');
+    if (!native('LMRefreshIdentity', {})) {
+      return isLptestdrive ? applyFresh(null) : Promise.resolve(json());
+    }
+    var pending = window.webkit.messageHandlers.LMRefreshIdentity.postMessage({});
+    if (isLptestdrive) {
+      // Synchronous identity is immediately usable; refresh in background for subsequent requests.
+      Promise.resolve(pending).then(applyFresh).catch(function () {});
+      return current;
+    }
+    return Promise.resolve(pending).then(function (fresh) {
+      applyFresh(fresh);
       return json();
     }).catch(function () { return json(); });
   };
@@ -65,7 +79,18 @@
     if (typeof url !== 'string' || !/^https:\/\//.test(url)) return;
     if (!native('LMPushURL', url)) window.location.assign(url);
   };
+  window.LMPushToURLShowBtn = function (url) { window.LMPushToURL(url); };
   window.LMPopWebView = function () {
     if (!native('LMPopWebView', {})) window.history.back();
   };
+  // Optional bridge methods used by lptestdrive.leapmotor.com/my-reservation-list
+  window.LMGetID2 = function () { return json(); };
+  window.LMJumpOnlineSupport = function () {};
+  window.LMMapNavigation = function () {};
+  window.LMOpenMapSelectPage = function () {};
+  window.LMLocalQuery = function () { return ''; };
+  window.LMLocalStore = function () {};
+  window.LMUpdateCommunity = function () {};
+  window.LMZPushToLocalUrl = function () {};
+  window.LPMBindCarSuccess = function () {};
 })

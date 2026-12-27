@@ -13,3 +13,5 @@ export const officialPage = {
 
 export const myEnergyURL = 'https://apptec.leapmotor.cn/lpv/my-energy.html?LPCloseDownRefresh=NO&APPFullScreen=true';
 export const signInURL = 'https://user-growth.leapmotor.com/sign-in?APPFullScreen=true';
+// 官方 htmlUrlStr.json 中 MyAppoint 的入口，包含售前试驾与售后维保预约
+export const myReservationsURL = 'https://lptestdrive.leapmotor.com/my-reservation-list?platform=app&APPFullScreen=true';

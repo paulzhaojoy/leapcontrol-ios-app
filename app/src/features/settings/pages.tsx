@@ -29,7 +29,7 @@ import { Diagnostics } from './Diagnostics';
 import { useHomeTileButtons } from '../appearance/VehicleModel';
 import { AccountProfile } from './AccountProfile';
 import { reservation } from '../../platform/reservation';
-import { myEnergyURL, officialPage } from '../../platform/officialPage';
+import { myEnergyURL, myReservationsURL, officialPage } from '../../platform/officialPage';
 import { checkLuckyDraw } from '../../data/cloud/luckyDraw';
 import { fetchMyEnergy } from '../../data/cloud/myEnergy';
 import { cloudDay } from '../../data/cloud/records';
@@ -253,6 +253,9 @@ export function Mine({ showBack = true }: { showBack?: boolean }) {
       </> : <Row list icon="key" title="车辆授权" to="/vehicle-access" keepOrigin />}
       {reservation.available && m.mode === 'cloud' && !m.expired && <Row list icon="calendar" title="预约维保" sub="零跑官方售后预约"
         onClick={() => void reservation.open().catch(() => m.setToast('无法打开预约维保，请重新登录零跑账号。'))} />}
+      {officialPage.available && m.mode === 'cloud' && !m.expired && <Row list icon="listView" title="我的预约" sub="零跑官方预约记录"
+        onClick={() => void officialPage.open({ url: myReservationsURL, title: '我的预约' })
+          .catch(() => m.setToast('无法打开我的预约，请重新登录零跑账号。'))} />}
     </Section>
     <Section title="应用设置">
       <Row list icon="sun" title="应用外观" right={themeModes[m.theme]} to="/mine/appearance" keepOrigin />
