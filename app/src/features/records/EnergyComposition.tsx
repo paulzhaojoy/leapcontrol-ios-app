@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { demoEnergyComposition } from '../../data/demo';
 import { energyWindow } from '../../data/energyComposition';
 import type { EnergyPeriod } from '../../data/energyComposition';
+import { cloudDay } from '../../data/cloud/records';
+import type { OfficialDailyRow } from '../../data/modelsource';
 import { StatIcon } from './PeriodMetric';
 import { Seg, value } from '../../ui/components';
 import { useModelContext } from '../context';
@@ -32,32 +33,35 @@ export function CompositionReadings({ parts, total, percentages = false }: {
 }
 
 const periods = [['day', '日'], ['week', '周'], ['month', '月']] as const;
-export function useCloudComposition(from: string, through: string, active: boolean) {
-  const m = useModelContext();
-  return useQuery({
-    queryKey: ['cloud', 'energy-composition', m.cloudKey, from, through],
-    queryFn: ({ signal }) => m.readCloudVehicle(signal, live => live.getEnergyComposition(m.vehicleId, from, through)),
-    enabled: active && !!m.client && m.canSee('mileage') && !m.expired,
-    staleTime: 5 * 60_000, retry: false,
-  });
+
+/** 从魔搭官方完整日表汇总驱动/空调/其它能耗；今天不呈现，日周期取昨天。 */
+export function sumOfficialParts(daily: OfficialDailyRow[], from: string, through: string): Record<typeof categories[number][0], number> | null {
+  const rows = daily.filter(r => r.day >= from && r.day <= through);
+  if (!rows.length) return null;
+  let drive = 0, climate = 0, other = 0, count = 0;
+  for (const r of rows) {
+    if (r.drive_ec == null || r.ac_ec == null || r.other_ec == null) continue;
+    drive += r.drive_ec; climate += r.ac_ec; other += r.other_ec; count++;
+  }
+  return count ? { drive, climate, other } : null;
 }
 
-export function EnergyCompositionCard({ active, today }: { active: boolean; today: string }) {
+export function EnergyCompositionCard({ active, today, daily, loading }: {
+  active: boolean; today: string; daily: OfficialDailyRow[]; loading: boolean;
+}) {
   const m = useModelContext();
   const [period, setPeriod] = useState<EnergyPeriod>('day');
   const range = energyWindow(period, today);
-  const cloud = useCloudComposition(range.from, range.through, active);
-  const parts = m.simulated ? demoEnergyComposition(range.from, range.through) : cloud.data;
+  const from = period === 'day' ? cloudDay(Date.parse(today) - 86_400_000) : range.from;
+  const through = period === 'day' ? from : range.through;
+  const parts = m.simulated ? demoEnergyComposition(range.from, range.through) : sumOfficialParts(daily, from, through);
   const total = parts ? parts.drive + parts.climate + parts.other : null;
-  const loading = cloud.isFetching;
-  const failed = cloud.isError;
   return <section className="card chart-card composition-card">
     <div className="chart-head"><div className="composition-heading"><h3><StatIcon icon="layers" />行驶能耗构成</h3>
       <b className="num composition-total" aria-live="polite"><MotionValue text={value(total, 1)} /> <small>kWh</small></b></div>
       <Seg options={periods} current={period} choose={setPeriod} label="能耗构成周期" /></div>
     <CompositionReadings parts={parts} total={total} percentages />
-    {!parts && <p className={loading ? 'sr-only' : 'composition-note'} role="status">{loading ? '正在读取能耗构成…'
-      : failed ? '暂时无法读取该时段的能耗构成。' : '该时段暂无能耗分项数据。'}</p>}
+    {!parts && <p className={loading ? 'sr-only' : 'composition-note'} role="status">{loading ? '正在读取能耗构成…' : '该时段暂无能耗分项数据。'}</p>}
   </section>;
 }
 

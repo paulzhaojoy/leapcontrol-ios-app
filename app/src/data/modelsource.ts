@@ -416,6 +416,71 @@ export async function fetchOfficialCharges(vin: string): Promise<OfficialCharges
   };
 }
 
+/* ---------------- 官方统计库（魔搭 /api/official-stats） ---------------- */
+
+export type OfficialDailyRow = {
+  day: string;
+  mileage_km: number | null;
+  energy_kwh: number | null;
+  drive_ec: number | null;
+  ac_ec: number | null;
+  other_ec: number | null;
+  status: string;
+};
+
+export type OfficialLifetimeSummary = {
+  total_km: number | null;
+  total_kwh: number | null;
+  delivery_days: number | null;
+  rank_percentile: string | null;
+  rank_efficiency: number | null;
+  fuel_average: number | null;
+  day_key: string | null;
+  updated_at_ms: number | null;
+};
+
+export type OfficialStatsResult = {
+  vin: string;
+  today: string;
+  daily: OfficialDailyRow[];
+  summary: OfficialLifetimeSummary | null;
+};
+
+/** 只读魔搭官方统计库：完整日明细（只含昨天及以前）+ 每日累计快照（总里程/总能耗/交付天数/排名/增程油耗）。 */
+export async function fetchOfficialStats(vin: string): Promise<OfficialStatsResult> {
+  const config = modelScopeConfig();
+  if (!config.baseUrl || !config.secret) {
+    return { vin, today: '', daily: [], summary: null };
+  }
+  const query = new URLSearchParams();
+  if (vin) query.set('vin', vin);
+  const url = `${config.baseUrl}/api/official-stats${query.toString() ? '?' + query : ''}`;
+  const { status, data } = await request('GET', url, config, 15000);
+  if (status < 200 || status >= 300) throw new Error(`魔搭服务返回 ${status}`);
+  const body = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+  const daily = arr(body.daily).map((row): OfficialDailyRow => ({
+    day: String(row.day ?? ''),
+    mileage_km: num(row.mileage_km),
+    energy_kwh: num(row.energy_kwh),
+    drive_ec: num(row.drive_ec),
+    ac_ec: num(row.ac_ec),
+    other_ec: num(row.other_ec),
+    status: String(row.status ?? ''),
+  })).filter(row => /^\d{4}-\d{2}-\d{2}$/.test(row.day));
+  const raw = body.summary && typeof body.summary === 'object' ? body.summary as Record<string, unknown> : null;
+  const summary: OfficialLifetimeSummary | null = raw ? {
+    total_km: num(raw.total_km),
+    total_kwh: num(raw.total_kwh),
+    delivery_days: num(raw.delivery_days),
+    rank_percentile: raw.rank_percentile ? String(raw.rank_percentile) : null,
+    rank_efficiency: num(raw.rank_efficiency),
+    fuel_average: num(raw.fuel_average),
+    day_key: raw.day_key ? String(raw.day_key) : null,
+    updated_at_ms: num(raw.updated_at_ms),
+  } : null;
+  return { vin: String(body.vin ?? vin), today: String(body.today ?? ''), daily, summary };
+}
+
 /* ---------------- 驻车掉电记录 ---------------- */
 
 /** 魔搭 parked_drain_logs -> App 驻车掉电记录（零经纬度，仅能量/时长/SOC/续航/温度）。 */
