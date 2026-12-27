@@ -2,8 +2,8 @@
 
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
-> 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经腾讯云 CloudBase `/api/relay` 透传（不存 token、不落库、不采集）。早期腾讯云 CloudBase 双向同步数据源方案已移除，下文「腾讯云」章节仅作历史记录。
-> 变更日志按时间顺序追加在文末，最新为 **v0.1.39 / build 62**（魔搭服务端 **6.0.21**，含充电记录同步修复补丁）。
+> 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
+> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.46**）。变更日志按时间顺序追加在文末，最新为 **v0.1.54 / build 77**（魔搭服务端 **6.0.46**）。
 
 ## 改了什么
 
@@ -409,3 +409,35 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 - **魔搭 6.0.21**：`_row_to_cycle_dict()` 返回 `id`；PC 端充电记录弹窗扩为 9 列（开始时间/时长/类型/充入电量/SOC 变化/充后行驶/充电价格/CLTC 增量/SOH 估算），每行下方展示结束时间、CLTC 起止、补能速度、采样比例、功率统计、上次/本次总里程、充电地点与备注；「充后行驶」优先取 `ext.driven_after_km` / `ext.driven_after_note`（避免被 poller 按锚点里程重算覆盖），时长优先取 `ext.duration_min`。
 - **App 端补丁**：`mapModelscopeCharge()` 用 `startedAt` 兜底 `id`，`Charge.ext` 增加 `drivenAfterKm` / `drivenAfterNote`，`settledDrivenKm` 优先取 `ext.driven_after_km`；现有 0.1.39 IPA 在魔搭 6.0.21 上线后即可显示充电记录，补丁待下次构建生效。`pnpm typecheck` / `build` 通过。
 - **补录数据**：11/30 写入 `driven_after_km=367`（充后行驶按列表 367 km），12/10 写入 `driven_after_note=本周内`；时长仍按详情 415 / 330 分钟，曲线留空。
+
+## 增补：EdgeOne 自签发中转、官方 H5 迁移与统计页魔搭化（2026-12-26～12-27，v0.1.40～v0.1.54 / 魔搭 6.0.22～6.0.46）
+
+- **中转链路**：魔搭容器出口被零跑阿里云 WAF 拦截，经 EdgeOne Makers 免费版 `/api/relay` 透传；6.0.38 起用永久 `MAKERS_API_TOKEN` 调 `DescribePagesEncipherToken` 自动签发 `eo_token`/`eo_time` 并换 3 小时 Cookie，免备案域名、免人工续期，App 与魔搭均无需再填会过期的预览链接。
+- **官方 H5 能力迁移**（基于官方 iOS IPA `零跑_1.22.77.ipa` 的静态分析与桥接复刻，不搬二进制）：
+  - v0.1.46～v0.1.49：「预约维保」WKWebView（`apptec.leapmotor.cn/lpv/maintenance/index.html?sr=app`）+ `reservation-bridge.js` 注入 `LMGetID1`/`LPMRefreshToken`/省市定位回调，修复门店列表只显示部分门店；「我的能量」`my-energy.html` + `energy-bridge.js` 与 `myEnergy.ts` 明细求和兜底；官方每日签到 `user-growth.leapmotor.com/sign-in`，按 `check-lottery` + `lotteryUrl` 判定连续 7 天抽签资格并自动打开幸运大抽奖页；统计页新增「官方充电记录」卡。
+  - v0.1.51：「我的预约」入口（`lptestdrive.leapmotor.com/my-reservation-list?platform=app&APPFullScreen=true`），原生 WKWebView 放行 https 链接与页面内元素点击；按用户要求取消「我的消息」菜单。
+  - v0.1.50：自动签到状态行在「今日已签到」后显示「当前能量xx」。
+- **统计页魔搭化（v0.1.52～v0.1.54）**：
+  - 魔搭 6.0.43 新建 `official_daily_stats` / `official_period_stats` / `official_charges` / `official_sync_log` 四表，后台每日采集官方完整日（今天永不入库）与官方充电记录；6.0.44 新增 `official_lifetime_stats` 累计快照（总里程/总能耗/交付天数/排名/增程油耗），首采 100 天、日常 31 天滚动复核，顶部 4 个 KPI 后附数据更新时间备注。
+  - App 除「今日里程/今日能耗」保持原零跑云实时日值 + 本地行程兜底外，其余统计卡切换魔搭官方日表、`summary` 与自建库；6.0.45 把首采窗口判定持久化到数据库，6.0.46 改为固定北京时间每日 05:00 自动采集（休眠/重启漏拍补一次），不再随重启重复 100 天或漂移触发时间。
+  - v0.1.53 修复今日卡误显示昨天 97km 的日期错位（`LiveClient.getEnergy` 加 `includeToday` 开关，仅今日卡启用），并修复 `restoreCards` 迁移判断 `version !== 2` 导致累计天数/累计里程/累计能耗/本月行驶 4 张卡无法删除或排序的问题。
+  - v0.1.54 为官方统计与官方充电记录增加 IndexedDB 落盘快照（`offlineCacheFallback`、`networkMode: 'offlineFirst'`、`gcTime: 24h`），冷启动离线仍显示最近一次同步的数据。
+- **魔搭服务端源码与记录**：见 [`modelscope/lp-tracker-ms-6.0.46/`](modelscope/lp-tracker-ms-6.0.46/)（12 文件平铺，直接上传魔搭替换重启），详细版本变更见 [`modelscope/CHANGELOG.md`](modelscope/CHANGELOG.md) 与 [`modelscope/魔搭云端采集部署步骤.md`](modelscope/魔搭云端采集部署步骤.md)。密钥仅配置在魔搭密文变量中，不入库。
+
+### 版本与交付清单（v0.1.40～v0.1.54）
+
+| 版本 | build | 关键改动 |
+| --- | --- | --- |
+| 0.1.40～0.1.42 | 63～65 | 充电详情补录字段、采样比率与预估费用对接准备 |
+| 0.1.43 | 66 | 充电详情每公里成本、魔搭 6.0.39 口径对齐 |
+| 0.1.44 | 67 | 采样比率/预估费用/静止等待云端同源，回放与充电合并单图 |
+| 0.1.45 | 68 | 统计页仅呈现官方完整日、今天不呈现 |
+| 0.1.46 | 69 | 预约维保原生桥接与官方 H5 身份注入 |
+| 0.1.47 | 70 | 我的能量、签到后自动抽奖、Xcode 27.2 与 Vite 白名单修复 |
+| 0.1.48 | 71 | 预约入口与签到/抽奖链路按官方实测修正 |
+| 0.1.49 | 72 | 门店列表定位回调、能量明细求和兜底、官方充电记录卡片 |
+| 0.1.50 | 73 | 自动签到后显示当前能量、能量页数值修正 |
+| 0.1.51 | 74 | 我的预约入口、官方 H5 链接与返回导航增强 |
+| 0.1.52 | 75 | 统计卡数据源切魔搭官方库并接入累计快照（魔搭 6.0.44） |
+| 0.1.53 | 76 | 修复今日里程误显示昨日数据、统计卡片无法删除 |
+| **0.1.54** | **77** | **官方统计与官方充电记录落盘离线缓存** |

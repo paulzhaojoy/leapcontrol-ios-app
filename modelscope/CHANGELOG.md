@@ -1,0 +1,42 @@
+# 魔搭服务端 `lp-tracker-ms` 版本记录
+
+本目录保存当前已上线的魔搭创空间服务端完整源码 `lp-tracker-ms-6.0.46/`（12 文件平铺，直接上传替换即可）、部署步骤文档，以及近期版本变更记录。
+
+运行密钥仅通过魔搭「密文变量（Secrets）」配置，仓库内不含 `API_SECRET`、`MAKERS_API_TOKEN`、`LEAP_RELAY_SECRET` 等任何真实凭据。
+
+## 6.0.46（2026-12-27）固定每日 05:00 自动采集
+- 后台调度由「启动即采 + 每隔 24 小时」改为固定北京时间每日 05:00（`_official_next_daily_run` 计算下一 05:00 等待秒数），不再跟随重启时间漂移。
+- 以 `official_sync_log` 判定今日 05:00 后是否已有成功采集：已采则等到次日 05:00；创空间休眠或重启错过 05:00 时启动后补采一次，当天不重复。
+- 采集窗口仍由数据库历史持久化决定（100 天首采一次，之后 31 天增量），重启不会重复 100 天；今天永不入库。
+- 官方统计页备注同步显示「数据更新时间：… · 每日 05:00 自动采集一次（北京时间）」；服务版本常量升为 6.0.46。
+
+## 6.0.45（2026-12-27）首采窗口持久化
+- 修复 6.0.44 中 `first=True` 仅存于进程内存、且「立即补采」按钮写死 `days=100` 导致重启或重复点击总是重采 100 天的问题。
+- `db.py` 新增 `earliest_official_daily_day(vin)`；`service.py` 新增 `resolve_official_sync_days()`：最早完整日 ≤ 今天−91 天走 31 天增量，否则走 100 天首采；后台循环与 `sync_official_stats(days=None)` 均走该判定，返回新增 `window_days`。
+- `app.py` 的 `OfficialSyncRequest.days` 默认 `None`（仍可显式传 `days=100` 强制全量回填）；`web_ui.py`「立即补采」不传 days，由后端决定窗口并提示实际窗口天数。
+
+## 6.0.44（2026-12-27）官方累计快照与 100 天回填
+- `db.py` 新增 `official_lifetime_stats`（PG/SQLite 双 DDL）及 upsert/读取，落库总里程、总能耗、交付天数、能耗排名、增程油耗。
+- `leap_client.py` 解析 `mileage/energy/detail` 的 `totalmileage`/`totalEnergy`/`deliveryDays`；新增 `query_energy_rank`（`getLastNweeks100kmECAndRank`）与 `query_fuel_average`（`getPlugInLastNweeks100kmEC`）。
+- `service.py` 采集窗口改为首采 100 天、日常 31 天滚动复核；`getLastweekEC` 分项限近 31 天，最近 2 天强制重算，空分项 7 天冷却，最多约 40 次请求；`/api/official-stats` 返回 `summary` 与近 90 天区间。
+- `web_ui.py` 官方统计页顶部新增 4 个固定 KPI（累计里程/累计能耗/累计天数/近 6 周能耗排名）及数据更新时间备注，新增「近 90 天」区间。
+
+## 6.0.43（2026-12-27）官方统计库与官方充电记录
+- 新增 `official_daily_stats` / `official_period_stats` / `official_charges` / `official_sync_log` 四表（与既有 Neon PG 共用库），今天永不入库。
+- `leap_client.py` 新增 `query_official_daily_range`（`mileage/energy/detail`）与 `query_official_charges`（`charge/daily/detail/page`）。
+- `service.py` 后台定时同步官方完整日、周/月汇总与官方充电记录，并与魔搭充电账本对账；新增 `/official-stats` 页面与 `/api/official-stats`、`/api/official-charges`、`/api/official-stats/sync`、`/api/official-stats/probe-charges`。
+- 补采上限从 30 天扩至 60 天，随后改为读取库中全量完整日、支持自定义日期区间筛选，后台调度从每 30 分钟改为每天一次。
+
+## 6.0.36～6.0.42（2026-12-26）中转链路与充电/行程口径
+- **6.0.36**：新增 `POST /api/probe/egress` 只读直连出口探测；配套 EdgeOne Makers 免费版 relay 方案。
+- **6.0.37**：`leap_client.py` 新增 `_ensure_relay_cookie()`，带 `eo_token` 预览链接时自动续 3 小时 Cookie，POST 发往裸路径避免 302 降级 GET。
+- **6.0.38**：新增 `MAKERS_API_TOKEN` 自签发链路，每 2.5 小时或 401 时调 `DescribePagesEncipherToken` 签发新的 `eo_token`/`eo_time`，免备案域名、免人工续期；`service.py` 新增只读 `relay_auth` 状态字段。
+- **6.0.39**：修复 6.0.24 遗留 `poller.py` `_get_amap_key` 导致的充电采样崩溃；上次/本次总里程优先上一周期锚点，CLTC 与动态续航解耦，异常样本排除 SOH 与平均功率，按网页端电价输出 `price_per_kwh` 与 `cost_per_km_cny`；新增 `3257/electricRangeStandard` CLTC 采集；充电/行程三曲线合并单图。
+- **6.0.40**：新增行程/充电采样比率（实际成功采样次数 ÷ 应采次数，行程 15s、充电 90s，上限 100%）。
+- **6.0.41**：行程详情「轨迹点」替换为「预估费用」（估算耗电 × 行程开始前最近一次充电有效电价）。
+- **6.0.42**：服务端计算 `idle_wait_sec`（静止等待）与 `est_cost_cny`（预估费用），随 `/api/trips` 下发，App 直接同步不重复计算。
+
+## 部署要点
+1. 将 `lp-tracker-ms-6.0.46/` 内 12 个文件平铺上传至魔搭创空间（详见 `魔搭云端采集部署步骤.md`）。
+2. 在魔搭「设置 → 密文变量（Secrets）」配置 `API_SECRET`（≥8 位，建议 16 位以上）；使用 EdgeOne Makers relay 时另配 `MAKERS_API_TOKEN` 与 `LEAP_RELAY_URL`、`LEAP_RELAY_SECRET`。
+3. 重启创空间后，官方统计在次日 05:00 自动采集；需要立即回填可在 `/official-stats` 页面点「立即补采」（窗口由后端按数据库历史决定）。
