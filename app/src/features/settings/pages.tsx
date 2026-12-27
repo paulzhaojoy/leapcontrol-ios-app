@@ -27,6 +27,7 @@ import { defaultStateIdentity, stateIdentityLabels, type StateIdentity } from '.
 import { Diagnostics } from './Diagnostics';
 import { useHomeTileButtons } from '../appearance/VehicleModel';
 import { AccountProfile } from './AccountProfile';
+import { reservation } from '../../platform/reservation';
 
 const appIcons = [
   ['simple', '白底简洁版', 'leaplink-icon-simple.png'], ['original', '原版', 'leaplink-icon.png'],
@@ -167,6 +168,8 @@ export function Mine({ showBack = true }: { showBack?: boolean }) {
         <Row list icon="car" title="车辆管理" right={m.vehicles.length + ' 辆'} to="/vehicle-manage" keepOrigin />
         <Row list icon="palette" title="车辆外观" right={m.hasCustomPaint || m.simulated ? m.paint.name : '跟随车辆'} to="/appearance" keepOrigin />
       </> : <Row list icon="key" title="车辆授权" to="/vehicle-access" keepOrigin />}
+      {reservation.available && m.mode === 'cloud' && !m.expired && <Row list icon="calendar" title="预约维保" sub="零跑官方售后预约"
+        onClick={() => void reservation.open().catch(() => m.setToast('无法打开预约维保，请重新登录零跑账号。'))} />}
     </Section>
     <Section title="应用设置">
       <Row list icon="sun" title="应用外观" right={themeModes[m.theme]} to="/mine/appearance" keepOrigin />

@@ -39,6 +39,7 @@ final class LeapBridgeViewController: CAPBridgeViewController, UIGestureRecogniz
         bridge?.registerPluginInstance(LeapGlassNavigationPlugin())
         bridge?.registerPluginInstance(VehicleBluetoothPlugin())
         bridge?.registerPluginInstance(LeapCheckInPlugin())
+        bridge?.registerPluginInstance(LeapReservationPlugin())
         bridge?.registerPluginInstance(LeapRecorderPlugin())
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
