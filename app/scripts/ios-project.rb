@@ -33,7 +33,7 @@ license = gm_group.files.find { |file| file.path == 'GmSSL-LICENSE.txt' } || gm_
 main.resources_build_phase.add_file_reference(license, true)
 
 shared_widget_sources = %w[VehicleActionIntent.swift LeapWidgetStorage.swift QuickVehicleIntent.swift DirectQuickRuntime.swift]
-(%w[LeapPlugins.swift LeapMapPlugin.swift LeapGlassNavigationPlugin.swift LeapCheckInPlugin.swift LeapReservationPlugin.swift LeapTripPlugin.swift TripRecorder.swift TripRecordingStore.swift VehicleShortcuts.swift RecordingShortcuts.swift LauncherShortcuts.swift VehicleKeyProtocol.swift VehicleBluetoothPlugin.swift] + shared_widget_sources).each do |name|
+(%w[LeapPlugins.swift LeapMapPlugin.swift LeapGlassNavigationPlugin.swift LeapCheckInPlugin.swift LeapReservationPlugin.swift LeapOfficialPagePlugin.swift LeapTripPlugin.swift TripRecorder.swift TripRecordingStore.swift VehicleShortcuts.swift RecordingShortcuts.swift LauncherShortcuts.swift VehicleKeyProtocol.swift VehicleBluetoothPlugin.swift] + shared_widget_sources).each do |name|
   FileUtils.cp(File.join(native, name), File.join(project_root, 'App'))
   add_source(app_group, main, name)
 end

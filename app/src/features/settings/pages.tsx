@@ -1,7 +1,7 @@
 import { Picker } from '../../ui/Picker';
 import { supportsManualTrips } from '../../platform/iosTrip';
 import { harmonyPhoneRecordingIssue } from '../../platform/recorder';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { aboutPath } from './AppUpdates';
@@ -19,6 +19,7 @@ import { nativeSettings } from '../../platform/settings';
 import type { AndroidBackgroundCheck, AppIcon } from '../../platform/settings';
 import type { OperationMode } from '../../platform/operationAuth';
 import { themeAccents, themeModes, useSetting } from '../../data/preferences';
+import { readSetting } from '../../data/localDatabase';
 import type { ThemeAccent, ThemeMode } from '../../data/preferences';
 import { AppBar, Hint, Row, Section, Seg, Sheet, SheetButtons, Switch, asset, stamp } from '../../ui/components';
 import { Icon } from '../../ui/Icon';
@@ -28,6 +29,9 @@ import { Diagnostics } from './Diagnostics';
 import { useHomeTileButtons } from '../appearance/VehicleModel';
 import { AccountProfile } from './AccountProfile';
 import { reservation } from '../../platform/reservation';
+import { myEnergyURL, officialPage } from '../../platform/officialPage';
+import { checkLuckyDraw } from '../../data/cloud/luckyDraw';
+import { cloudDay } from '../../data/cloud/records';
 
 const appIcons = [
   ['simple', '白底简洁版', 'leaplink-icon-simple.png'], ['original', '原版', 'leaplink-icon.png'],
@@ -57,13 +61,67 @@ function AppIconSettings() {
 
 export function Experiments({ liquidGlass, setLiquidGlass }: { liquidGlass: boolean; setLiquidGlass: (enabled: boolean) => void }) {
   const { autoCheckIn, mode, expired } = useModelContext();
+  const [autoLuckyDraw, setAutoLuckyDraw] = useSetting('experiments.autoLuckyDraw', false);
+  const [lastShown, setLastShown] = useSetting('experiments.luckyDrawLastShown', '');
+  const [drawStatus, setDrawStatus] = useState('');
+  const busy = useRef(false);
+  const cloudReady = mode === 'cloud' && !expired && officialPage.available;
   const note = mode === 'ha' ? '登录零跑账号后可使用自动签到。' : expired ? '请重新登录零跑账号。'
     : !autoCheckIn.available ? '请在手机 App 中使用自动签到。' : mode === 'demo' ? '演示账号模拟每日签到。'
     : '每天打开或返回 App 时，通过零跑官方页面为当前账号签到。';
+
+  const runCheck = async (manual: boolean) => {
+    if (busy.current) return;
+    busy.current = true;
+    setDrawStatus('正在检查官方抽签机会…');
+    try {
+      const result = await checkLuckyDraw();
+      const day = cloudDay(Date.now());
+      if (result.hasChance) {
+        const already = !manual && readSetting('experiments.luckyDrawLastShown', '') === day;
+        if (already) {
+          setDrawStatus(`今日已检查：连续签到 ${result.days} 天，${result.reason}。`);
+          return;
+        }
+        setLastShown(day);
+        setDrawStatus(`连续签到 ${result.days} 天，${result.reason}，已打开官方抽签页。`);
+        void officialPage.open({ url: result.url, title: '官方抽签', autoDraw: true }).catch(() => {
+          setDrawStatus('检测到抽签机会，但官方页面打开失败，请稍后重试。');
+        });
+      } else {
+        setDrawStatus(`暂无抽签机会（连续签到 ${result.days} 天）。`);
+      }
+    } catch (error) {
+      setDrawStatus(error instanceof Error && error.message === 'login'
+        ? '请重新登录零跑账号。' : '暂时无法查询抽签机会，稍后重试。');
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  useEffect(() => {
+    if (!autoLuckyDraw || !cloudReady) return;
+    let live = true;
+    const attempt = () => { if (live && !document.hidden) void runCheck(false); };
+    attempt();
+    const onVisible = () => { if (!document.hidden) attempt(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { live = false; document.removeEventListener('visibilitychange', onVisible); };
+  }, [autoLuckyDraw, cloudReady]);
+
   return <SettingsPage title="实验功能" className="experiment-page">
     <div className="list-card"><Row list icon="calendar" title="自动签到" right={<Switch label="自动签到" checked={autoCheckIn.enabled}
       disabled={!autoCheckIn.enabled && (!autoCheckIn.available || expired)} action={autoCheckIn.toggle} />} /></div>
     <p className="tiny muted" role="status">{autoCheckIn.status ? (mode === 'demo' ? '演示 · ' : '') + autoCheckIn.status : note}</p>
+    <div className="list-card">
+      <Row list icon="bolt" title="我的能量" disabled={!officialPage.available || expired}
+        onClick={() => void officialPage.open({ url: myEnergyURL, title: '我的能量' })} />
+      <Row list icon="trophy" title="连续签到抽签机会" right={<Switch label="连续签到抽签机会" checked={autoLuckyDraw}
+        disabled={!cloudReady && !autoLuckyDraw} action={() => setAutoLuckyDraw(!autoLuckyDraw)} />} />
+      <Row list icon="spark" title="立即检查抽签机会" disabled={!cloudReady} onClick={() => void runCheck(true)} />
+    </div>
+    <p className="tiny muted" role="status">{drawStatus || (!officialPage.available ? '我的能量与抽签页仅支持 iOS 原生 App。' :
+      '开启后自动检查连续签到抽签机会，有机会时弹出官方抽签页并尝试自动抽奖。')}</p>
     {Capacitor.getPlatform() === 'web' && <>
       <div className="list-card"><Row list icon="spark" title="液态玻璃底栏" right={<Switch label="液态玻璃底栏" checked={liquidGlass}
         action={() => setLiquidGlass(!liquidGlass)} />} /></div>
