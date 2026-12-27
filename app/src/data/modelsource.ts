@@ -359,6 +359,63 @@ export async function fetchModelScopeRecords(vin: string): Promise<ModelScopeRec
   return { trips, charges };
 }
 
+/* ---------------- 官方充电记录（魔搭官方统计库） ---------------- */
+
+export type OfficialChargeItem = {
+  charge_id: string | number;
+  start_time_ms: number;
+  end_time_ms: number | null;
+  charge_type: string;
+  energy_kwh: number | null;
+  matched_ledger_energy_kwh: number | null;
+  delta_kwh: number | null;
+  matched: boolean;
+  soc_start: number | null;
+  soc_end: number | null;
+  source: 'official' | 'local_ledger';
+};
+
+export type OfficialChargesResult = {
+  vin: string;
+  items: OfficialChargeItem[];
+  count: number;
+  source: string;
+  note: string;
+};
+
+/** 只读魔搭官方充电记录接口；官方接口暂空时由魔搭返回本地账本兜底并标注 source。 */
+export async function fetchOfficialCharges(vin: string): Promise<OfficialChargesResult> {
+  const config = modelScopeConfig();
+  if (!config.baseUrl || !config.secret) {
+    return { vin, items: [], count: 0, source: 'unconfigured', note: '' };
+  }
+  const query = new URLSearchParams({ limit: '200' });
+  if (vin) query.set('vin', vin);
+  const { status, data } = await request('GET', `${config.baseUrl}/api/official-charges?${query}`, config, 15000);
+  if (status < 200 || status >= 300) throw new Error(`魔搭服务返回 ${status}`);
+  const body = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+  const items = arr(body.items).map((row): OfficialChargeItem => ({
+    charge_id: (row.charge_id ?? row.start_time_ms ?? '') as string | number,
+    start_time_ms: num(row.start_time_ms) ?? 0,
+    end_time_ms: num(row.end_time_ms),
+    charge_type: String(row.charge_type ?? ''),
+    energy_kwh: num(row.energy_kwh),
+    matched_ledger_energy_kwh: num(row.matched_ledger_energy_kwh),
+    delta_kwh: num(row.delta_kwh),
+    matched: row.matched === true,
+    soc_start: num(row.soc_start),
+    soc_end: num(row.soc_end),
+    source: row.source === 'local_ledger' ? 'local_ledger' : 'official',
+  })).filter(row => row.start_time_ms > 0);
+  return {
+    vin: String(body.vin ?? vin),
+    items,
+    count: items.length,
+    source: String(body.source ?? (items.length ? 'official' : 'ledger_fallback')),
+    note: String(body.note ?? ''),
+  };
+}
+
 /* ---------------- 驻车掉电记录 ---------------- */
 
 /** 魔搭 parked_drain_logs -> App 驻车掉电记录（零经纬度，仅能量/时长/SOC/续航/温度）。 */

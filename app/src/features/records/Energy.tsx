@@ -17,12 +17,13 @@ import { Icon } from '../../ui/Icon';
 import { cardGroupOptions, catalogOrder, energyCards, statTone, type EnergyCard as Card } from './energyCards';
 import { MetricCard, MiniPlot, PeriodMetric, StatIcon, statNumber, type Readings } from './PeriodMetric';
 import { ExpenseCard } from './Expenses';
+import { OfficialChargesCard } from './OfficialCharges';
 import { DriveMap } from './DriveMap';
 import { CompositionRing, CompositionReadings, EnergyCompositionCard, useCloudComposition } from './EnergyComposition';
 import { Trend } from './Trend';
 import { useCardReorder } from './useCardReorder';
 
-const initialCards: Card[] = ['monthKm', 'weekKm', 'efficiency', 'rank', 'trend', 'totalDays', 'totalKm', 'totalKwh', 'breakdown', 'cost'];
+const initialCards: Card[] = ['monthKm', 'weekKm', 'efficiency', 'rank', 'trend', 'totalDays', 'totalKm', 'totalKwh', 'breakdown', 'cost', 'officialCharges'];
 type SavedCards = string[] | { version?: number; cards: string[] };
 const cloudEnergyQueries = new Set(['energy', 'energy-month', 'energy-week', 'energy-fuel', 'energy-rank', 'energy-composition', 'mileage-summary', 'mileage-days', 'lifetime-energy']);
 const retryEnergy = (failures: number, error: unknown) => failures === 0 && transientVehicleStateFailure(error);
@@ -36,6 +37,10 @@ function restoreCards(saved?: SavedCards): Card[] {
     const last = Math.max(migrated.indexOf('weekKm'), migrated.indexOf('efficiency'), migrated.indexOf('rank'));
     migrated.splice(last + 1, 0, 'totalDays', 'totalKm', 'totalKwh', 'monthKm');
   }
+  if ((Array.isArray(saved) || saved.version !== 3) && !migrated.includes('officialCharges')) {
+    const cost = migrated.indexOf('cost');
+    migrated.splice(cost >= 0 ? cost + 1 : migrated.length, 0, 'officialCharges');
+  }
   return [...new Set(migrated)];
 }
 export function EnergyPage({ active }: { active: boolean }) {
@@ -48,7 +53,7 @@ export function EnergyPage({ active }: { active: boolean }) {
   const [byVehicle, updateCards] = useSetting<Record<string, SavedCards>>('energyCards', {});
   const cards = restoreCards(byVehicle[m.vehicleId]);
   const hasCost = cards.includes('cost');
-  const setCards = (next: Card[]) => updateCards(current => ({ ...current, [m.vehicleId]: { version: 2, cards: next } }));
+  const setCards = (next: Card[]) => updateCards(current => ({ ...current, [m.vehicleId]: { version: 3, cards: next } }));
   function closeCostLink() {
     const next = new URLSearchParams(search);
     next.delete('section');
@@ -316,6 +321,7 @@ export function EnergyPage({ active }: { active: boolean }) {
     if (key === 'monthDriveMap') return <DriveMap calendar={calendar} rows={rows} today={today}
       loading={earlierMileage.isLoading || summary.isLoading} />;
     if (key === 'cost') return <ExpenseCard active={active} />;
+    if (key === 'officialCharges') return <OfficialChargesCard active={active} />;
     if (key === 'trend') {
       const days = rows.filter(row => row.day >= selectedRange.from && row.day <= selectedRange.through);
       return <Trend active={active} period={trendPeriod} choose={setTrendPeriod} rows={days}

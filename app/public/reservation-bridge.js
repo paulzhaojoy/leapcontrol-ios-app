@@ -15,6 +15,34 @@
   window.LMSyncGetID1 = function () { return current; };
   window.LMGetStatusBarHeight = function () { return 44; };
   window.LPMAPPGetAuthorizationForResource = function () { return Promise.resolve(true); };
+  // 门店列表页依赖此原生定位回调填写 areaShopCityCode / areaShopLocation；
+  // 未提供定位时给默认城市码，页面仍可通过省市选择器切换查看全国门店。
+  function locationInfo() {
+    return {
+      locationCityCode: current.locationCityCode || '310100',
+      locationCity: current.locationCity || '上海市',
+      locationProvinceCode: current.locationProvinceCode || '310000',
+      currentLatitude: current.latitude || 31.2304,
+      currentLongitude: current.longitude || 121.4737,
+      allow: true,
+      UserHadAgreePrivacy: 'true'
+    };
+  }
+  window.LPCityOrientationAndShowPrivacyAlert = function (options) {
+    var opts = {};
+    try { opts = typeof options === 'string' ? JSON.parse(options) : (options || {}); } catch (e) {}
+    var info = JSON.stringify(locationInfo());
+    var callback = opts.callbackFunc || 'privacyCallBack';
+    var alertCallback = opts.willReturnInfoByCallBackFunc || 'privacyAlertCallBack';
+    if (typeof window[alertCallback] === 'function') {
+      try { window[alertCallback](info); } catch (e) {}
+    }
+    if (typeof window[callback] === 'function') {
+      try { window[callback](info); } catch (e) {}
+    }
+    return info;
+  };
+  window.LPCityOrientation = function () { return locationInfo(); };
   window.LPCloseDownRefresh = function () {};
   window.LMBindCar = function () {};
   window.LPMSubscribeToTopic = function () { return []; };
