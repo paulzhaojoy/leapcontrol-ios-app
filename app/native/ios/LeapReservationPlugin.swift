@@ -55,7 +55,7 @@ final class LeapReservationPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageH
             let config = WKWebViewConfiguration()
             config.processPool = WKProcessPool()
             let content = WKUserContentController()
-            content.addScriptMessageHandlerWithReply(self, contentWorld: .page, name: "LMRefreshIdentity")
+            content.addScriptMessageHandler(self, contentWorld: .page, name: "LMRefreshIdentity")
             let source = bridgeJS + "(" + self.identityJSON(identity) + ");"
             content.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false))
             config.userContentController = content

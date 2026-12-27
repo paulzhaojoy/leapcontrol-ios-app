@@ -23,7 +23,7 @@ export default defineConfig(({ mode }) => {
       name: 'leapmore-public-assets',
       apply: 'build',
       closeBundle() {
-        const files = ['cabin', 'manifest.webmanifest', 'checkin-page.js', 'viewer/isolated.js', 'viewer/view.js', 'viewer/view.html',
+        const files = ['cabin', 'manifest.webmanifest', 'checkin-page.js', 'reservation-bridge.js', 'draw-bridge.js', 'viewer/isolated.js', 'viewer/view.js', 'viewer/view.html',
           ...scenes.flatMap(id => ['viewer/hd-' + id + '.webp', 'viewer/thumb-' + id + '.webp']),
           ...['leaplink-icon.png', 'leaplink-icon-simple.png', 'leaplink-lockup.png', 'wechat-reward-qr.png'].map(name => 'assets/' + name)];
         if (env.LEAPMORE_LOCAL_CAR_ASSETS === '1') files.push(...['b10', 'c10', 'hero-day', 'hero-night'].map(name => 'assets/' + name + '.png'));

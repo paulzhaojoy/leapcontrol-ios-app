@@ -64,8 +64,8 @@ final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessage
             let config = WKWebViewConfiguration()
             config.processPool = WKProcessPool()
             let content = WKUserContentController()
-            content.addScriptMessageHandlerWithReply(self, contentWorld: .page, name: "LMRefreshIdentity")
-            content.addScriptMessageHandlerWithReply(self, contentWorld: .page, name: "LMDrawStatus")
+            content.addScriptMessageHandler(self, contentWorld: .page, name: "LMRefreshIdentity")
+            content.addScriptMessageHandler(self, contentWorld: .page, name: "LMDrawStatus")
             let source = bridgeJS + "(" + identityJSON(identity) + ");"
             content.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false))
             if call.getBool("autoDraw") == true,
