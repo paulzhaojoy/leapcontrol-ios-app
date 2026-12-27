@@ -85,6 +85,7 @@ export function Trend({ active, period, choose, rows, loading, mileageLoading }:
         {' '}<b className="num"><MotionValue pending={pending} text={value(values[index], 1)} /> {metric.unit}</b></span>
     </div>}
     <p className="composition-note" role="status">{pending ? '正在读取统计数据…' :
+      !rows.length ? '本周尚无已结束的完整日期' :
       numbers.length < rows.length && <>空白日期缺少{metric.label}采样，仅统计已读取的数据。</>}</p>
   </div>;
 }

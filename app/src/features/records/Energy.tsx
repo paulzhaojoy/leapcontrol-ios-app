@@ -152,12 +152,15 @@ export function EnergyPage({ active }: { active: boolean }) {
   }
   // Keep each request within the daily-data API's 31-day window.
   const monthRange = previousEnergyMonth(today);
-  const currentWeek = energyWindow('week', today);
+  // 日级统计仅呈现官方已完整采集的日期，今天不呈现。
+  const latestDay = cloudDay(Date.parse(today) - 86_400_000);
+  const thisWeek = energyWindow('week', today);
+  const currentWeek = { from: thisWeek.from, through: latestDay };
   const showTrend = cards.includes('trend');
   const previousMonth = showTrend && trendPeriod === 'month';
   const selectedRange = previousMonth ? monthRange : trendPeriod === 'current' ? currentWeek : range;
   const queryDays = Math.max(7, cards.includes('monthKwhWide') ? Number(today.slice(-2)) : 0,
-    showTrend && !previousMonth ? 7 + currentWeek.days : 0);
+    showTrend && !previousMonth ? 7 + thisWeek.days : 0);
   const cloud = useQuery({ queryKey: ['cloud', 'energy', m.cloudKey, queryDays, today],
     queryFn: ({ signal }) => m.readCloudVehicle(signal, live => live.getEnergy(m.vehicleId, queryDays, signal)),
     enabled: active && useCloud, retry: false, staleTime: 5 * 60_000 });
@@ -220,9 +223,10 @@ export function EnergyPage({ active }: { active: boolean }) {
     return { byDay, energy, hours };
   }, [m.modelscope.records.trips, today, timeZone]);
   const officialMileage = new Map([...(showMap ? earlierMileage.data ?? [] : []), ...(summary.data?.daily ?? [])]
-    .map(row => [row.day, row.km]));
-  const cloudDays = new Map(useCloud ? [...(previousMonth ? monthlyCloud.data ?? [] : []), ...(cloud.data ?? [])].map(row => [row.day, row]) : []);
-  const end = Date.parse(today);
+    .filter(row => row.day < today).map(row => [row.day, row.km]));
+  const cloudDays = new Map(useCloud ? [...(previousMonth ? monthlyCloud.data ?? [] : []), ...(cloud.data ?? [])]
+    .filter(row => row.day < today).map(row => [row.day, row]) : []);
+  const end = Date.parse(latestDay);
   const rows: EnergyDay[] = Array.from({ length: dayCount }, (_, i) => {
     const day = new Date(end - (dayCount - 1 - i) * 86_400_000).toISOString().slice(0, 10);
     // 官方日值优先；官方缺失时采用魔搭行程汇总，不再混用 HA / 本机旧链路
@@ -231,7 +235,11 @@ export function EnergyPage({ active }: { active: boolean }) {
     const kwh = cloudRow?.kwh ?? local?.kwh ?? trip?.kwh ?? null;
     return { day, km, kwh, efficiency: km !== null && km > 0 && kwh !== null ? 100 * kwh / km : null };
   });
-  const periodRows = { day: rows.slice(-1), week: rows.slice(-energyWindow('week', today).days), month: rows.slice(-Number(today.slice(-2))) };
+  const periodRows = {
+    day: rows.slice(-1),
+    week: rows.filter(row => row.day >= thisWeek.from && row.day <= latestDay),
+    month: rows.filter(row => row.day >= monthStart && row.day <= latestDay),
+  };
   // A partial trip sum can differ substantially from the first cloud reading.
   // Show complete daily mileage as soon as it is available, independently of kWh.
   const dailyLoading = cloud.isLoading;
