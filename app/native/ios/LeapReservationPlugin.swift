@@ -12,9 +12,11 @@ final class LeapReservationPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageH
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
 
-    private static let pageURL = URL(string: "https://apptec.leapmotor.cn/lpv/store_orderAfterSales.html?sr=app")!
+    // Verified live entry for 预约维保 (official htmlUrlStr.json's store_orderAfterSales.html now 404s).
+    private static let pageURL = URL(string: "https://apptec.leapmotor.cn/lpv/maintenance/index.html?sr=app")!
 
     @MainActor private var host: UINavigationController?
+    @MainActor private var web: WKWebView?
 
     private func currentIdentity() -> [String: Any]? {
         guard let stored = DirectQuickVault.appRead("leapmotor-session"),
@@ -35,6 +37,19 @@ final class LeapReservationPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageH
     func userContentController(_ userContentController: WKUserContentController,
                                didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
+        if message.name == "LMPushURL", let target = message.body as? String,
+           let url = URL(string: target), url.scheme == "https",
+           let h = url.host?.lowercased(),
+           h == "apptec.leapmotor.cn" || h == "apptec.leapmotor.com" || h.hasSuffix(".leapmotor.cn") || h.hasSuffix(".leapmotor.com") {
+            Task { @MainActor in self.web?.load(URLRequest(url: url)) }
+            replyHandler(nil, nil)
+            return
+        }
+        if message.name == "LMPopWebView" {
+            Task { @MainActor in self.close() }
+            replyHandler(nil, nil)
+            return
+        }
         if let fresh = currentIdentity() {
             replyHandler(fresh, nil)
         } else {
@@ -56,11 +71,14 @@ final class LeapReservationPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageH
             config.processPool = WKProcessPool()
             let content = WKUserContentController()
             content.addScriptMessageHandler(self, contentWorld: .page, name: "LMRefreshIdentity")
+            content.addScriptMessageHandler(self, contentWorld: .page, name: "LMPushURL")
+            content.addScriptMessageHandler(self, contentWorld: .page, name: "LMPopWebView")
             let source = bridgeJS + "(" + self.identityJSON(identity) + ");"
             content.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false))
             config.userContentController = content
             let web = WKWebView(frame: .zero, configuration: config)
             web.translatesAutoresizingMaskIntoConstraints = false
+            self.web = web
             let controller = UIViewController()
             controller.title = "预约维保"
             controller.view.backgroundColor = .systemBackground
@@ -88,10 +106,9 @@ final class LeapReservationPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageH
     }
 
     @MainActor private func close() {
+        web?.stopLoading()
+        web = nil
         guard let host else { return }
-        for view in host.viewControllers.first?.view.subviews ?? [] {
-            (view as? WKWebView)?.stopLoading()
-        }
         host.dismiss(animated: true)
         self.host = nil
     }

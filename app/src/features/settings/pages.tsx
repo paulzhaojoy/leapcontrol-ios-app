@@ -84,12 +84,12 @@ export function Experiments({ liquidGlass, setLiquidGlass }: { liquidGlass: bool
           return;
         }
         setLastShown(day);
-        setDrawStatus(`连续签到 ${result.days} 天，${result.reason}，已打开官方抽签页。`);
-        void officialPage.open({ url: result.url, title: '官方抽签', autoDraw: true }).catch(() => {
+        setDrawStatus(`连续签到 ${result.days} 天，${result.reason}。`);
+        void officialPage.open({ url: result.url, title: '幸运大抽奖', autoDraw: true }).catch(() => {
           setDrawStatus('检测到抽签机会，但官方页面打开失败，请稍后重试。');
         });
       } else {
-        setDrawStatus(`暂无抽签机会（连续签到 ${result.days} 天）。`);
+        setDrawStatus(`今日无抽签机会（连续签到 ${result.days} 天，${result.reason}）。`);
       }
     } catch (error) {
       setDrawStatus(error instanceof Error && error.message === 'login'
@@ -109,6 +109,11 @@ export function Experiments({ liquidGlass, setLiquidGlass }: { liquidGlass: bool
     return () => { live = false; document.removeEventListener('visibilitychange', onVisible); };
   }, [autoLuckyDraw, cloudReady]);
 
+  // 每日自动签到完成后立即复查官方 7 天连签抽奖资格，有资格则打开官方幸运大抽奖页。
+  useEffect(() => {
+    if (autoLuckyDraw && cloudReady && autoCheckIn.status === '今日已签到') void runCheck(false);
+  }, [autoCheckIn.status, autoLuckyDraw, cloudReady]);
+
   return <SettingsPage title="实验功能" className="experiment-page">
     <div className="list-card"><Row list icon="calendar" title="自动签到" right={<Switch label="自动签到" checked={autoCheckIn.enabled}
       disabled={!autoCheckIn.enabled && (!autoCheckIn.available || expired)} action={autoCheckIn.toggle} />} /></div>
@@ -116,12 +121,12 @@ export function Experiments({ liquidGlass, setLiquidGlass }: { liquidGlass: bool
     <div className="list-card">
       <Row list icon="bolt" title="我的能量" disabled={!officialPage.available || expired}
         onClick={() => void officialPage.open({ url: myEnergyURL, title: '我的能量' })} />
-      <Row list icon="trophy" title="连续签到抽签机会" right={<Switch label="连续签到抽签机会" checked={autoLuckyDraw}
+      <Row list icon="trophy" title="签到后自动抽奖" right={<Switch label="签到后自动抽奖" checked={autoLuckyDraw}
         disabled={!cloudReady && !autoLuckyDraw} action={() => setAutoLuckyDraw(!autoLuckyDraw)} />} />
       <Row list icon="spark" title="立即检查抽签机会" disabled={!cloudReady} onClick={() => void runCheck(true)} />
     </div>
-    <p className="tiny muted" role="status">{drawStatus || (!officialPage.available ? '我的能量与抽签页仅支持 iOS 原生 App。' :
-      '开启后自动检查连续签到抽签机会，有机会时弹出官方抽签页并尝试自动抽奖。')}</p>
+    <p className="tiny muted" role="status">{drawStatus || (!officialPage.available ? '我的能量与抽奖页仅支持 iOS 原生 App。' :
+      '开启后，每日自动签到成功即核对官方连续 7 天抽奖资格；有资格时自动打开官方「幸运大抽奖」页并尝试点击一次抽奖。')}</p>
     {Capacitor.getPlatform() === 'web' && <>
       <div className="list-card"><Row list icon="spark" title="液态玻璃底栏" right={<Switch label="液态玻璃底栏" checked={liquidGlass}
         action={() => setLiquidGlass(!liquidGlass)} />} /></div>

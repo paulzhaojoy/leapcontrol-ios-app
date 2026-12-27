@@ -2,8 +2,8 @@ import Capacitor
 import Foundation
 import WebKit
 
-/// Opens official Leapmotor H5 pages (My Energy, sign-in / lucky draw) with the same
-/// identity bridge exposed by the official iOS shell to apptec.leapmotor.cn.
+/// Opens official Leapmotor H5 pages (My Energy, daily sign-in / lucky draw, maintenance)
+/// with the same identity bridge exposed by the official iOS shell.
 @objc(LeapOfficialPagePlugin)
 final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageHandlerWithReply {
     let identifier = "LeapOfficialPagePlugin"
@@ -12,9 +12,15 @@ final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessage
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
 
-    private static let allowedHosts: Set<String> = ["apptec.leapmotor.cn", "apptec.leapmotor.com"]
+    private static func isOfficialURL(_ url: URL) -> Bool {
+        guard url.scheme == "https", let host = url.host?.lowercased() else { return false }
+        return host == "apptec.leapmotor.cn" || host == "apptec.leapmotor.com"
+            || host == "user-growth.leapmotor.com" || host == "user-growth.leapmotor.cn"
+            || host.hasSuffix(".leapmotor.cn") || host.hasSuffix(".leapmotor.com")
+    }
 
     @MainActor private var host: UINavigationController?
+    @MainActor private var web: WKWebView?
 
     private func currentIdentity() -> [String: Any]? {
         guard let stored = DirectQuickVault.appRead("leapmotor-session"),
@@ -39,6 +45,17 @@ final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessage
             replyHandler(nil, nil)
             return
         }
+        if message.name == "LMPushURL", let target = message.body as? String,
+           let url = URL(string: target), Self.isOfficialURL(url) {
+            Task { @MainActor in self.web?.load(URLRequest(url: url)) }
+            replyHandler(nil, nil)
+            return
+        }
+        if message.name == "LMPopWebView" {
+            Task { @MainActor in self.close() }
+            replyHandler(nil, nil)
+            return
+        }
         if let fresh = currentIdentity() {
             replyHandler(fresh, nil)
         } else {
@@ -49,8 +66,7 @@ final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessage
     @objc func officialPageOpen(_ call: CAPPluginCall) {
         Task { @MainActor in
             guard let urlString = call.getString("url"), let url = URL(string: urlString),
-                  url.scheme == "https", let hostName = url.host,
-                  Self.allowedHosts.contains(hostName), url.path.hasPrefix("/lpv/") else {
+                  Self.isOfficialURL(url) else {
                 call.reject("页面地址不在官方白名单内"); return
             }
             guard let identity = currentIdentity() else {
@@ -66,6 +82,8 @@ final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessage
             let content = WKUserContentController()
             content.addScriptMessageHandler(self, contentWorld: .page, name: "LMRefreshIdentity")
             content.addScriptMessageHandler(self, contentWorld: .page, name: "LMDrawStatus")
+            content.addScriptMessageHandler(self, contentWorld: .page, name: "LMPushURL")
+            content.addScriptMessageHandler(self, contentWorld: .page, name: "LMPopWebView")
             let source = bridgeJS + "(" + identityJSON(identity) + ");"
             content.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false))
             if call.getBool("autoDraw") == true,
@@ -76,6 +94,7 @@ final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessage
             config.userContentController = content
             let web = WKWebView(frame: .zero, configuration: config)
             web.translatesAutoresizingMaskIntoConstraints = false
+            self.web = web
             let controller = UIViewController()
             controller.title = call.getString("title") ?? "官方页面"
             controller.view.backgroundColor = .systemBackground
@@ -103,10 +122,9 @@ final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessage
     }
 
     @MainActor private func close() {
+        web?.stopLoading()
+        web = nil
         guard let host else { return }
-        for view in host.viewControllers.first?.view.subviews ?? [] {
-            (view as? WKWebView)?.stopLoading()
-        }
         host.dismiss(animated: true)
         self.host = nil
     }

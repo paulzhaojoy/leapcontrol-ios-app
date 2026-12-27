@@ -18,7 +18,7 @@
       if (rect.width < 40 || rect.height < 24) continue;
       var text = (el.textContent || '').trim();
       if (!text || text.length > 24) continue;
-      if (/立即抽奖|去抽奖|开始抽奖|抽一次|抽签|免费抽奖/.test(text)) return el;
+      if (/^(立即抽奖|去抽奖|开始抽奖|抽一次|抽签|免费抽奖|抽奖)$/.test(text)) return el;
     }
     return null;
   }

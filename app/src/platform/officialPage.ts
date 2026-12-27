@@ -12,4 +12,4 @@ export const officialPage = {
 };
 
 export const myEnergyURL = 'https://apptec.leapmotor.cn/lpv/my-energy.html?LPCloseDownRefresh=NO&APPFullScreen=true';
-export const signInURL = 'https://apptec.leapmotor.cn/lpv/user-level/my-level.html?APPFullScreen=true';
+export const signInURL = 'https://user-growth.leapmotor.com/sign-in?APPFullScreen=true';
