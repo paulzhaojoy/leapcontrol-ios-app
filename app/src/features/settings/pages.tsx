@@ -31,6 +31,7 @@ import { AccountProfile } from './AccountProfile';
 import { reservation } from '../../platform/reservation';
 import { myEnergyURL, officialPage } from '../../platform/officialPage';
 import { checkLuckyDraw } from '../../data/cloud/luckyDraw';
+import { fetchMyEnergy } from '../../data/cloud/myEnergy';
 import { cloudDay } from '../../data/cloud/records';
 
 const appIcons = [
@@ -64,11 +65,27 @@ export function Experiments({ liquidGlass, setLiquidGlass }: { liquidGlass: bool
   const [autoLuckyDraw, setAutoLuckyDraw] = useSetting('experiments.autoLuckyDraw', false);
   const [lastShown, setLastShown] = useSetting('experiments.luckyDrawLastShown', '');
   const [drawStatus, setDrawStatus] = useState('');
+  const [energy, setEnergy] = useState<number | null>(null);
   const busy = useRef(false);
   const cloudReady = mode === 'cloud' && !expired && officialPage.available;
+  const signedToday = autoCheckIn.status === '今日已签到';
   const note = mode === 'ha' ? '登录零跑账号后可使用自动签到。' : expired ? '请重新登录零跑账号。'
     : !autoCheckIn.available ? '请在手机 App 中使用自动签到。' : mode === 'demo' ? '演示账号模拟每日签到。'
     : '每天打开或返回 App 时，通过零跑官方页面为当前账号签到。';
+
+  // 签到完成后展示官方「我的能量」当前数值，进入页面或回到前台时刷新。
+  useEffect(() => {
+    if (mode !== 'cloud' || expired || !signedToday) { setEnergy(null); return; }
+    let live = true;
+    const load = (force: boolean) => {
+      void fetchMyEnergy(force).then(value => { if (live) setEnergy(value); })
+        .catch(() => { if (live) setEnergy(null); });
+    };
+    load(true);
+    const onVisible = () => { if (!document.hidden) load(false); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { live = false; document.removeEventListener('visibilitychange', onVisible); };
+  }, [mode, expired, signedToday]);
 
   const runCheck = async (manual: boolean) => {
     if (busy.current) return;
@@ -117,7 +134,10 @@ export function Experiments({ liquidGlass, setLiquidGlass }: { liquidGlass: bool
   return <SettingsPage title="实验功能" className="experiment-page">
     <div className="list-card"><Row list icon="calendar" title="自动签到" right={<Switch label="自动签到" checked={autoCheckIn.enabled}
       disabled={!autoCheckIn.enabled && (!autoCheckIn.available || expired)} action={autoCheckIn.toggle} />} /></div>
-    <p className="tiny muted" role="status">{autoCheckIn.status ? (mode === 'demo' ? '演示 · ' : '') + autoCheckIn.status : note}</p>
+    <p className="tiny muted" role="status">{autoCheckIn.status
+      ? (mode === 'demo' ? '演示 · ' : '') + autoCheckIn.status
+        + (signedToday && energy !== null ? ` · 当前能量${energy}` : '')
+      : note}</p>
     <div className="list-card">
       <Row list icon="bolt" title="我的能量" disabled={!officialPage.available || expired}
         onClick={() => void officialPage.open({ url: myEnergyURL, title: '我的能量' })} />

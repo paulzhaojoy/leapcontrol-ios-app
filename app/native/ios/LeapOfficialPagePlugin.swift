@@ -91,6 +91,11 @@ final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessage
                let drawJS = try? String(contentsOf: drawSource, encoding: .utf8) {
                 content.addUserScript(WKUserScript(source: drawJS, injectionTime: .atDocumentStart, forMainFrameOnly: false))
             }
+            if url.absoluteString.contains("my-energy.html"),
+               let energySource = Bundle.main.url(forResource: "energy-bridge", withExtension: "js", subdirectory: "public"),
+               let energyJS = try? String(contentsOf: energySource, encoding: .utf8) {
+                content.addUserScript(WKUserScript(source: energyJS, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            }
             config.userContentController = content
             let web = WKWebView(frame: .zero, configuration: config)
             web.translatesAutoresizingMaskIntoConstraints = false
