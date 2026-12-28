@@ -3,7 +3,7 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
-> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.47**）。变更日志按时间顺序追加在文末，最新为 **v0.1.54 / build 77**（魔搭服务端 **6.0.47**）。
+> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.48**）。变更日志按时间顺序追加在文末，最新为 **v0.1.54 / build 77**（魔搭服务端 **6.0.48**）。
 
 ## 改了什么
 
@@ -410,7 +410,7 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 - **App 端补丁**：`mapModelscopeCharge()` 用 `startedAt` 兜底 `id`，`Charge.ext` 增加 `drivenAfterKm` / `drivenAfterNote`，`settledDrivenKm` 优先取 `ext.driven_after_km`；现有 0.1.39 IPA 在魔搭 6.0.21 上线后即可显示充电记录，补丁待下次构建生效。`pnpm typecheck` / `build` 通过。
 - **补录数据**：11/30 写入 `driven_after_km=367`（充后行驶按列表 367 km），12/10 写入 `driven_after_note=本周内`；时长仍按详情 415 / 330 分钟，曲线留空。
 
-## 增补：EdgeOne 自签发中转、官方 H5 迁移与统计页魔搭化（2026-12-26～12-28，v0.1.40～v0.1.54 / 魔搭 6.0.22～6.0.47）
+## 增补：EdgeOne 自签发中转、官方 H5 迁移与统计页魔搭化（2026-12-26～12-28，v0.1.40～v0.1.54 / 魔搭 6.0.22～6.0.48）
 
 - **中转链路**：魔搭容器出口被零跑阿里云 WAF 拦截，经 EdgeOne Makers 免费版 `/api/relay` 透传；6.0.38 起用永久 `MAKERS_API_TOKEN` 调 `DescribePagesEncipherToken` 自动签发 `eo_token`/`eo_time` 并换 3 小时 Cookie，免备案域名、免人工续期，App 与魔搭均无需再填会过期的预览链接。
 - **官方 H5 能力迁移**（基于官方 iOS IPA `零跑_1.22.77.ipa` 的静态分析与桥接复刻，不搬二进制）：
@@ -422,7 +422,7 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - App 除「今日里程/今日能耗」保持原零跑云实时日值 + 本地行程兜底外，其余统计卡切换魔搭官方日表、`summary` 与自建库；6.0.45 把首采窗口判定持久化到数据库，6.0.46 改为固定北京时间每日 05:00 自动采集（休眠/重启漏拍补一次），不再随重启重复 100 天或漂移触发时间。
   - v0.1.53 修复今日卡误显示昨天 97km 的日期错位（`LiveClient.getEnergy` 加 `includeToday` 开关，仅今日卡启用），并修复 `restoreCards` 迁移判断 `version !== 2` 导致累计天数/累计里程/累计能耗/本月行驶 4 张卡无法删除或排序的问题。
   - v0.1.54 为官方统计与官方充电记录增加 IndexedDB 落盘快照（`offlineCacheFallback`、`networkMode: 'offlineFirst'`、`gcTime: 24h`），冷启动离线仍显示最近一次同步的数据。
-- **魔搭服务端源码与记录**：见 [`modelscope/lp-tracker-ms-6.0.47/`](modelscope/lp-tracker-ms-6.0.47/)（12 文件平铺，直接上传魔搭替换重启），详细版本变更见 [`modelscope/CHANGELOG.md`](modelscope/CHANGELOG.md) 与 [`modelscope/魔搭云端采集部署步骤.md`](modelscope/魔搭云端采集部署步骤.md)。密钥仅配置在魔搭密文变量中，不入库。
+- **魔搭服务端源码与记录**：见 [`modelscope/lp-tracker-ms-6.0.48/`](modelscope/lp-tracker-ms-6.0.48/)（12 文件平铺，直接上传魔搭替换重启），详细版本变更见 [`modelscope/CHANGELOG.md`](modelscope/CHANGELOG.md) 与 [`modelscope/魔搭云端采集部署步骤.md`](modelscope/魔搭云端采集部署步骤.md)。密钥仅配置在魔搭密文变量中，不入库。
 
 ### 版本与交付清单（v0.1.40～v0.1.54）
 

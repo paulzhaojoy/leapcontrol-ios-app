@@ -308,6 +308,24 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   .map-tool-btn:hover { background: var(--bg-hover); }
   .map-tool-btn.active { background: rgba(0, 200, 83, 0.18); color: #4ade80; }
 
+  /* 地图轨迹速度着色与起终点标记图例 */
+  .map-legend {
+    position: absolute; top: 14px; left: 58px; z-index: 12;
+    background: var(--bg-card); border: 1px solid var(--border-strong);
+    border-radius: 10px; padding: 9px 11px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.25);
+    font-size: 11px; color: var(--text-sub); pointer-events: none;
+    backdrop-filter: blur(6px);
+  }
+  .map-legend-title { font-size: 11.5px; font-weight: 700; color: var(--text-main); margin-bottom: 6px; }
+  .map-legend-scale { display: flex; align-items: flex-start; gap: 7px; }
+  .map-legend-step { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  .map-legend-bar { width: 26px; height: 7px; border-radius: 3px; display: block; }
+  .map-legend-lbl { font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .map-legend-unit { font-size: 10px; color: var(--text-muted); margin-left: 1px; padding-top: 1px; }
+  .map-legend-marks { display: flex; align-items: center; gap: 11px; margin-top: 7px; padding-top: 6px; border-top: 1px solid var(--border-soft); font-size: 10.5px; white-space: nowrap; }
+  .map-legend-dot { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: 50%; color: #fff; font-size: 9px; font-weight: 700; font-style: normal; margin-right: 4px; vertical-align: -2px; }
+
   /* 右上角悬浮行程详情卡 */
   .detail-card {
     position: absolute; top: 14px; right: 16px; width: 312px; z-index: 14;
@@ -473,6 +491,8 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   .tag-fast { color: var(--accent-warn); font-weight: 600; }
   .tag-slow { color: var(--accent-green); font-weight: 600; }
   #chargeModal .modal-box { max-width: 1180px; }
+  #officialStatsModal .modal-box { max-width: min(96vw, 1500px); height: min(92vh, 980px); max-height: none; }
+  #officialStatsFrame { width: 100%; height: 100%; flex: 1; border: 0; display: block; background: #0f1318; }
   .charge-month-row > td { padding: 11px 8px 7px; background: rgba(255,255,255,0.02); border-bottom: 1px solid var(--border-soft); white-space: normal; }
   .charge-month-inner { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
   .charge-month-title { font-size: 12.5px; font-weight: 700; color: var(--text-main); }
@@ -679,6 +699,24 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
         <button id="btnFit" class="map-tool-btn" type="button" title="居中适配整段轨迹" style="font-size:14px;">⊡</button>
         <button id="btnFollowCar" class="map-tool-btn" type="button" title="回放时镜头自动跟随车辆" style="font-size:13px;">➤</button>
         <button id="btnMapTheme" class="map-tool-btn" type="button" title="切换浅色/深色地图底图" style="font-size:13px;">☀</button>
+      </div>
+
+      <!-- 地图轨迹渲染图例（与 speedColor 速度色阶及起终点圆标一致） -->
+      <div id="mapLegend" class="map-legend" aria-label="轨迹速度与标记图例">
+        <div class="map-legend-title">轨迹渲染图例</div>
+        <div class="map-legend-scale">
+          <div class="map-legend-step"><span class="map-legend-bar" style="background:#15803d;"></span><span class="map-legend-lbl">&gt;95</span></div>
+          <div class="map-legend-step"><span class="map-legend-bar" style="background:#16a34a;"></span><span class="map-legend-lbl">55~95</span></div>
+          <div class="map-legend-step"><span class="map-legend-bar" style="background:#22c55e;"></span><span class="map-legend-lbl">30~55</span></div>
+          <div class="map-legend-step"><span class="map-legend-bar" style="background:#f59e0b;"></span><span class="map-legend-lbl">15~30</span></div>
+          <div class="map-legend-step"><span class="map-legend-bar" style="background:#ef4444;"></span><span class="map-legend-lbl">0~15</span></div>
+          <span class="map-legend-unit">km/h</span>
+        </div>
+        <div class="map-legend-marks">
+          <span><i class="map-legend-dot" style="background:#00C853;">起</i>起点</span>
+          <span><i class="map-legend-dot" style="background:#FF3B30;">终</i>终点</span>
+          <span><i class="map-legend-dot" style="background:#00C853;">车</i>当前车辆</span>
+        </div>
       </div>
 
       <div id="mapToast" class="map-toast">正在加载轨迹点...</div>
@@ -910,6 +948,17 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
         </div>
       </div>
     </div>
+  </div>
+</div>
+
+<!-- 5b. 官方统计弹窗（在当前页内嵌打开，不新开浏览器标签） -->
+<div id="officialStatsModal" class="modal-backdrop">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h3>📊 官方统计 · 魔搭工作台</h3>
+      <button id="btnOfficialStatsClose" class="detail-close" data-close="officialStatsModal" type="button">×</button>
+    </div>
+    <iframe id="officialStatsFrame" title="官方统计" src="about:blank"></iframe>
   </div>
 </div>
 
@@ -2437,6 +2486,8 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   document.addEventListener("keydown", function(ev) {
     if (ev.key === "Escape" && yearDropdownOpen) {
       closeYearDropdown();
+    } else if (ev.key === "Escape" && $("officialStatsModal").classList.contains("open")) {
+      closeOfficialStatsModal();
     }
   });
 
@@ -3860,7 +3911,12 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
     btn.addEventListener("click", () => $(btn.getAttribute("data-close")).classList.remove("open"));
   });
   document.querySelectorAll(".modal-backdrop").forEach(bd => {
-    bd.addEventListener("click", (ev) => { if (ev.target === bd) bd.classList.remove("open"); });
+    bd.addEventListener("click", (ev) => {
+      if (ev.target === bd) {
+        bd.classList.remove("open");
+        if (bd.id === "officialStatsModal") $("officialStatsFrame").src = "about:blank";
+      }
+    });
   });
 
   const chargeOpenIds = new Set();
@@ -4524,9 +4580,26 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   }
   $("btnAdminModal").addEventListener("click", openAdminModalAndRefresh);
   $("statStorageWrap").addEventListener("click", openAdminModalAndRefresh);
+  function closeOfficialStatsModal() {
+    $("officialStatsModal").classList.remove("open");
+    $("officialStatsFrame").src = "about:blank";
+  }
   $("btnOfficialStats").addEventListener("click", function() {
-    window.open("./official-stats", "_blank");
+    const frame = $("officialStatsFrame");
+    frame.onload = () => {
+      try {
+        const back = frame.contentDocument && frame.contentDocument.querySelector('.top-actions a[href="./"]');
+        if (back) {
+          back.textContent = "关闭";
+          back.href = "#";
+          back.addEventListener("click", ev => { ev.preventDefault(); closeOfficialStatsModal(); });
+        }
+      } catch (_e) {}
+    };
+    frame.src = "./official-stats?t=" + Date.now();
+    $("officialStatsModal").classList.add("open");
   });
+  $("btnOfficialStatsClose").addEventListener("click", closeOfficialStatsModal);
 
   $("admRefresh").addEventListener("click", async () => {
     const st = await apiFetch("./api/status");
