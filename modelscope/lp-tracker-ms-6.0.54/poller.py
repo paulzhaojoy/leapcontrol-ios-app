@@ -959,9 +959,8 @@ class TripSegmentProcessor:
                                 else estimate_battery_capacity_kwh(sample.car_type, has_fuel=(sample.fuel_soc is not None))
                             )
                             est_trip_kwh = round(soc_drop / 100.0 * float(cap), 2)
-                    end_cltc_range_km = sample.cltc_range_km
-                    if end_cltc_range_km is None and prev_sample is not None and 0 <= sample.received_at_ms - prev_sample.received_at_ms <= 5 * 60_000:
-                        end_cltc_range_km = prev_sample.cltc_range_km
+                    # 自动结束已明确拿到当前帧（下电停稳 / 驻车冷却 / 重启补结单），
+                    # 结束 CLTC 与结束表显续航一样直接取当前帧，不做跨帧借用。
                     self.db.complete_trip(
                         trip_id=trip_id,
                         end_time_ms=parked_end_ts,
@@ -970,7 +969,7 @@ class TripSegmentProcessor:
                         distance_km=final_dist,
                         end_fuel_soc=sample.fuel_soc,
                         end_range_km=sample.remaining_range_km,
-                        end_cltc_range_km=end_cltc_range_km,
+                        end_cltc_range_km=sample.cltc_range_km,
                         energy_kwh=est_trip_kwh,
                     )
                     try:
@@ -1437,6 +1436,8 @@ class TripSegmentProcessor:
                 "last_soc": sample.soc,
                 "start_range_km": sample.remaining_range_km,
                 "last_range_km": sample.remaining_range_km,
+                "start_cltc_range_km": sample.cltc_range_km,
+                "last_cltc_range_km": sample.cltc_range_km,
                 "range_baseline_incomplete": False,
                 "odometer_km": sample.mileage_km,
                 "sentry_on_ms": 0,
@@ -1497,6 +1498,8 @@ class TripSegmentProcessor:
                 min_battery_temp_c=w.get("min_temp_c"),
                 start_range_km=w.get("start_range_km"),
                 end_range_km=w.get("last_range_km"),
+                start_cltc_range_km=w.get("start_cltc_range_km"),
+                end_cltc_range_km=w.get("last_cltc_range_km"),
                 odometer_km=w.get("odometer_km"),
             )
             return True
@@ -1559,6 +1562,10 @@ class TripSegmentProcessor:
                 watch["start_range_km"] = sample.remaining_range_km
                 watch["range_baseline_incomplete"] = True
             watch["last_range_km"] = sample.remaining_range_km
+        if sample.cltc_range_km is not None:
+            if watch.get("start_cltc_range_km") is None:
+                watch["start_cltc_range_km"] = sample.cltc_range_km
+            watch["last_cltc_range_km"] = sample.cltc_range_km
         if watch.get("odometer_km") is None and sample.mileage_km is not None:
             watch["odometer_km"] = sample.mileage_km
         if sample.min_battery_temp_c is not None:

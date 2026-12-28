@@ -18,8 +18,8 @@ from db import TrackerDatabase
 from leap_client import LeapClient, LeapSession
 from poller import BackgroundTrackPoller
 
-TRACKER_SERVICE_VERSION = "6.0.53"
-TRACKER_SERVICE_VERSION_CODE = 6_000_053
+TRACKER_SERVICE_VERSION = "6.0.54"
+TRACKER_SERVICE_VERSION_CODE = 6_000_054
 _OFFICIAL_LOG = logging.getLogger("leapauto-official-stats")
 _CN_TZ = _dt.timezone(_dt.timedelta(hours=8))
 WEB_AUTH_COOKIE_NAME = "lp_tracker_session"
@@ -291,11 +291,13 @@ class TrackerService:
             session = self.db.load_session()
             effective_vin = session.selected_vin if session else ""
         trips = self.db.list_trips(vin=effective_vin or None, limit=limit, before_start_ms=before_start_ms)
-        # 旧版手动结束的行程库里没有 end_range_km：用紧随其后的驻车观察基线
-        # （即最后一次采样到的表显续航）补齐并写回，让续航达成率立即恢复显示。
+        # 旧版手动结束的行程库里没有 end_range_km / end_cltc_range_km：用紧随其后的驻车观察基线
+        # （即最后一次采样到的表显续航 / CLTC 续航）补齐并写回，让续航达成率立即恢复显示。
         if trips:
             for row in trips:
-                if row.get("end_range_km") is not None or str(row.get("status") or "") != "completed":
+                if str(row.get("status") or "") != "completed":
+                    continue
+                if row.get("end_range_km") is not None and row.get("end_cltc_range_km") is not None:
                     continue
                 tid = int(row.get("id") or 0)
                 end_ms = int(row.get("end_time_ms") or 0)
@@ -304,10 +306,17 @@ class TrackerService:
                 try:
                     watch = self.poller.processor.parked_watch_snapshot(row.get("vin") or effective_vin)
                     if watch and abs(int(watch.get("start_ts_ms") or 0) - end_ms) <= 15 * 60_000:
+                        fill = {}
                         cand = watch.get("start_range_km")
-                        if cand is not None and float(cand) > 0:
+                        if row.get("end_range_km") is None and cand is not None and float(cand) > 0:
                             row["end_range_km"] = float(cand)
-                            self.db.complete_trip(trip_id=tid, end_time_ms=end_ms, end_range_km=float(cand))
+                            fill["end_range_km"] = float(cand)
+                        cand_cltc = watch.get("start_cltc_range_km")
+                        if row.get("end_cltc_range_km") is None and cand_cltc is not None and float(cand_cltc) > 0:
+                            row["end_cltc_range_km"] = float(cand_cltc)
+                            fill["end_cltc_range_km"] = float(cand_cltc)
+                        if fill:
+                            self.db.complete_trip(trip_id=tid, end_time_ms=end_ms, **fill)
                 except Exception:
                     pass
         if before_start_ms is None and trips:
@@ -399,13 +408,16 @@ class TrackerService:
                         end_range = watch.get("start_range_km")
                 except Exception:
                     pass
-            # 结束 CLTC 续航（3257）与结束表显续航分开落库，避免动态续航模式混淆口径。
+            # 结束 CLTC 续航（3257）与结束表显续航采用完全相同的三级兜底：
+            # 当前采样 → 末轨迹点 → 紧随其后的驻车观察起点，避免动态续航模式混淆口径。
             end_cltc = sample.cltc_range_km if sample else None
+            if end_cltc is None and last_pt:
+                end_cltc = last_pt.get("cltc_range_km")
             if end_cltc is None:
                 try:
-                    last_sample = getattr(self.poller.processor, "_last_sample_by_vin", {}).get(effective_vin)
-                    if last_sample is not None and 0 <= end_ms - int(last_sample.received_at_ms or 0) <= 5 * 60_000:
-                        end_cltc = last_sample.cltc_range_km
+                    watch = self.poller.processor.parked_watch_snapshot(effective_vin)
+                    if watch and abs(int(watch.get("start_ts_ms") or 0) - end_ms) <= 15 * 60_000:
+                        end_cltc = watch.get("start_cltc_range_km")
                 except Exception:
                     pass
 

@@ -144,6 +144,7 @@ POSTGRES_DDL = [
         battery_temp_c DOUBLE PRECISION,
         interior_temp_c DOUBLE PRECISION,
         remaining_range_km DOUBLE PRECISION,
+        cltc_range_km DOUBLE PRECISION,
         thermal_active INTEGER
     )
     """,
@@ -168,6 +169,7 @@ POSTGRES_DDL = [
     "ALTER TABLE track_points ADD COLUMN IF NOT EXISTS current_a DOUBLE PRECISION",
     "ALTER TABLE track_points ADD COLUMN IF NOT EXISTS battery_temp_c DOUBLE PRECISION",
     "ALTER TABLE track_points ADD COLUMN IF NOT EXISTS remaining_range_km DOUBLE PRECISION",
+    "ALTER TABLE track_points ADD COLUMN IF NOT EXISTS cltc_range_km DOUBLE PRECISION",
     "ALTER TABLE track_points ADD COLUMN IF NOT EXISTS interior_temp_c DOUBLE PRECISION",
     "ALTER TABLE track_points ADD COLUMN IF NOT EXISTS thermal_active INTEGER",
     """
@@ -195,6 +197,8 @@ POSTGRES_DDL = [
     "ALTER TABLE charge_cycles ADD COLUMN IF NOT EXISTS ext_json TEXT",
     "ALTER TABLE parked_drain_logs ADD COLUMN IF NOT EXISTS start_range_km DOUBLE PRECISION",
     "ALTER TABLE parked_drain_logs ADD COLUMN IF NOT EXISTS end_range_km DOUBLE PRECISION",
+    "ALTER TABLE parked_drain_logs ADD COLUMN IF NOT EXISTS start_cltc_range_km DOUBLE PRECISION",
+    "ALTER TABLE parked_drain_logs ADD COLUMN IF NOT EXISTS end_cltc_range_km DOUBLE PRECISION",
     """
     CREATE TABLE IF NOT EXISTS charge_anchors (
         vin TEXT PRIMARY KEY,
@@ -252,6 +256,8 @@ POSTGRES_DDL = [
         min_battery_temp_c DOUBLE PRECISION,
         start_range_km DOUBLE PRECISION,
         end_range_km DOUBLE PRECISION,
+        start_cltc_range_km DOUBLE PRECISION,
+        end_cltc_range_km DOUBLE PRECISION,
         odometer_km DOUBLE PRECISION,
         created_at_ms BIGINT NOT NULL
     )
@@ -434,6 +440,7 @@ SQLITE_DDL = [
         battery_temp_c REAL,
         interior_temp_c REAL,
         remaining_range_km REAL,
+        cltc_range_km REAL,
         thermal_active INTEGER
     )
     """,
@@ -518,6 +525,8 @@ SQLITE_DDL = [
         min_battery_temp_c REAL,
         start_range_km REAL,
         end_range_km REAL,
+        start_cltc_range_km REAL,
+        end_cltc_range_km REAL,
         odometer_km REAL,
         created_at_ms INTEGER NOT NULL
     )
@@ -890,6 +899,8 @@ class TrackerDatabase:
                     cur.execute("ALTER TABLE track_points ADD COLUMN battery_temp_c REAL")
                 if "remaining_range_km" not in pt_cols:
                     cur.execute("ALTER TABLE track_points ADD COLUMN remaining_range_km REAL")
+                if "cltc_range_km" not in pt_cols:
+                    cur.execute("ALTER TABLE track_points ADD COLUMN cltc_range_km REAL")
                 if "interior_temp_c" not in pt_cols:
                     cur.execute("ALTER TABLE track_points ADD COLUMN interior_temp_c REAL")
                 if "thermal_active" not in pt_cols:
@@ -900,6 +911,10 @@ class TrackerDatabase:
                     cur.execute("ALTER TABLE parked_drain_logs ADD COLUMN start_range_km REAL")
                 if "end_range_km" not in pd_cols:
                     cur.execute("ALTER TABLE parked_drain_logs ADD COLUMN end_range_km REAL")
+                if "start_cltc_range_km" not in pd_cols:
+                    cur.execute("ALTER TABLE parked_drain_logs ADD COLUMN start_cltc_range_km REAL")
+                if "end_cltc_range_km" not in pd_cols:
+                    cur.execute("ALTER TABLE parked_drain_logs ADD COLUMN end_cltc_range_km REAL")
             cur.close()
 
         self._run_with_retry(_exec)
@@ -1387,8 +1402,8 @@ class TrackerDatabase:
                         """
                         INSERT INTO track_points (
                             trip_id, vin, ts_ms, lat, lon, speed_kmh, soc, mileage_km, gear, coord_system,
-                            voltage_v, current_a, battery_temp_c, interior_temp_c, remaining_range_km, thermal_active
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                            voltage_v, current_a, battery_temp_c, interior_temp_c, remaining_range_km, cltc_range_km, thermal_active
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                         """
                     ),
                     (
@@ -1407,6 +1422,7 @@ class TrackerDatabase:
                         initial_point.min_battery_temp_c,
                         initial_point.interior_temp_c,
                         initial_point.remaining_range_km,
+                        initial_point.cltc_range_km,
                         init_thermal,
                     ),
                 )
@@ -1460,6 +1476,8 @@ class TrackerDatabase:
                     "current_a": initial_point.battery_current_a,
                     "battery_temp_c": initial_point.min_battery_temp_c,
                     "interior_temp_c": initial_point.interior_temp_c,
+                    "remaining_range_km": initial_point.remaining_range_km,
+                    "cltc_range_km": initial_point.cltc_range_km,
                     "thermal_active": init_thermal,
                 }
             else:
@@ -1489,8 +1507,8 @@ class TrackerDatabase:
                     """
                     INSERT INTO track_points (
                         trip_id, vin, ts_ms, lat, lon, speed_kmh, soc, mileage_km, gear, coord_system,
-                        voltage_v, current_a, battery_temp_c, interior_temp_c, remaining_range_km, thermal_active
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        voltage_v, current_a, battery_temp_c, interior_temp_c, remaining_range_km, cltc_range_km, thermal_active
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """
                 ),
                 (
@@ -1509,6 +1527,7 @@ class TrackerDatabase:
                     sample.min_battery_temp_c,
                     sample.interior_temp_c,
                     sample.remaining_range_km,
+                    sample.cltc_range_km,
                     thermal_int,
                 ),
             )
@@ -1575,6 +1594,8 @@ class TrackerDatabase:
                 "current_a": sample.battery_current_a,
                 "battery_temp_c": sample.min_battery_temp_c,
                 "interior_temp_c": sample.interior_temp_c,
+                "remaining_range_km": sample.remaining_range_km,
+                "cltc_range_km": sample.cltc_range_km,
                 "thermal_active": thermal_int,
             }
             cached_trip = self._active_trip_by_vin.get(sample.vin)
@@ -1902,112 +1923,77 @@ class TrackerDatabase:
                     (safe_limit,),
                 )
             rows = [dict(r) for r in cur.fetchall()]
-            # 历史手动结束行程缺 end_range_km 时，用末轨迹点或紧随其后的驻车归档起点续航补齐并写回，
-            # 使「结束表显续航 / 续航达成率」无需重新结束行程即可恢复。
+            # 历史行程缺起止表显续航 / CLTC 续航时，按完全相同的口径从真实落库数据补齐并写回：
+            # 结束值取末轨迹点或紧随其后的驻车归档起点，起始值取首轨迹点或出发前紧邻驻车的终点。
+            # CLTC 只取真实保存的 3257 值，缺失时保持 None，不借用表显续航推算。
             for row in rows:
-                if row.get("end_range_km") is not None or str(row.get("status") or "") != "completed":
-                    continue
                 tid = int(row.get("id") or 0)
-                end_ms = int(row.get("end_time_ms") or 0)
-                if tid <= 0 or end_ms <= 0:
+                if tid <= 0:
                     continue
-                cand = None
-                try:
-                    cur.execute(
-                        self._sql(
-                            """
-                            SELECT remaining_range_km FROM track_points
-                            WHERE trip_id = %s AND remaining_range_km IS NOT NULL
-                            ORDER BY ts_ms DESC LIMIT 1
-                            """
-                        ),
-                        (tid,),
-                    )
-                    r = cur.fetchone()
-                    if r and r[0] is not None and float(r[0]) > 0:
-                        cand = float(r[0])
-                except Exception:
-                    pass
-                if cand is None:
+                for field, pt_col, pd_col, is_end in (
+                    ("end_range_km", "remaining_range_km", "start_range_km", True),
+                    ("end_cltc_range_km", "cltc_range_km", "start_cltc_range_km", True),
+                    ("start_range_km", "remaining_range_km", "COALESCE(end_range_km, start_range_km)", False),
+                    ("start_cltc_range_km", "cltc_range_km", "COALESCE(end_cltc_range_km, start_cltc_range_km)", False),
+                ):
+                    if row.get(field) is not None:
+                        continue
+                    if is_end and str(row.get("status") or "") != "completed":
+                        continue
+                    ts_ref = int(row.get("end_time_ms" if is_end else "start_time_ms") or 0)
+                    if ts_ref <= 0:
+                        continue
+                    cand = None
+                    order = "DESC" if is_end else "ASC"
                     try:
                         cur.execute(
                             self._sql(
-                                """
-                                SELECT start_range_km FROM parked_drain_logs
-                                WHERE vin = %s AND start_time_ms >= %s AND start_time_ms <= %s
-                                  AND start_range_km IS NOT NULL
-                                ORDER BY start_time_ms ASC LIMIT 1
+                                f"""
+                                SELECT {pt_col} FROM track_points
+                                WHERE trip_id = %s AND {pt_col} IS NOT NULL AND {pt_col} > 0
+                                ORDER BY ts_ms {order} LIMIT 1
                                 """
                             ),
-                            (row.get("vin"), end_ms - 60_000, end_ms + 15 * 60_000),
+                            (tid,),
                         )
                         r = cur.fetchone()
                         if r and r[0] is not None and float(r[0]) > 0:
                             cand = float(r[0])
                     except Exception:
                         pass
-                if cand is not None:
-                    row["end_range_km"] = cand
-                    try:
-                        cur.execute(
-                            self._sql("UPDATE trips SET end_range_km = %s WHERE id = %s AND end_range_km IS NULL"),
-                            (cand, tid),
-                        )
-                    except Exception:
-                        pass
-            # 历史行程缺 start_range_km（地库无信号出发或旧版未落库）时，
-            # 用本行程第一个采到表显续航的轨迹点补齐；仍无则借用出发前紧邻驻车的结束表显续航。
-            for row in rows:
-                if row.get("start_range_km") is not None:
-                    continue
-                tid = int(row.get("id") or 0)
-                start_ms = int(row.get("start_time_ms") or 0)
-                if tid <= 0 or start_ms <= 0:
-                    continue
-                cand = None
-                try:
-                    cur.execute(
-                        self._sql(
-                            """
-                            SELECT remaining_range_km FROM track_points
-                            WHERE trip_id = %s AND remaining_range_km IS NOT NULL AND remaining_range_km > 0
-                            ORDER BY ts_ms ASC LIMIT 1
-                            """
-                        ),
-                        (tid,),
-                    )
-                    r = cur.fetchone()
-                    if r and r[0] is not None and float(r[0]) > 0:
-                        cand = float(r[0])
-                except Exception:
-                    pass
-                if cand is None:
-                    try:
-                        cur.execute(
-                            self._sql(
+                    if cand is None:
+                        try:
+                            if is_end:
+                                sql = f"""
+                                    SELECT {pd_col} FROM parked_drain_logs
+                                    WHERE vin = %s AND start_time_ms >= %s AND start_time_ms <= %s
+                                      AND {pd_col} IS NOT NULL
+                                    ORDER BY start_time_ms ASC LIMIT 1
                                 """
-                                SELECT COALESCE(end_range_km, start_range_km) FROM parked_drain_logs
-                                WHERE vin = %s AND start_time_ms <= %s AND end_time_ms >= %s
-                                  AND COALESCE(end_range_km, start_range_km) IS NOT NULL
-                                ORDER BY end_time_ms DESC LIMIT 1
+                                args = (row.get("vin"), ts_ref - 60_000, ts_ref + 15 * 60_000)
+                            else:
+                                sql = f"""
+                                    SELECT {pd_col} FROM parked_drain_logs
+                                    WHERE vin = %s AND start_time_ms <= %s AND end_time_ms >= %s
+                                      AND {pd_col} IS NOT NULL
+                                    ORDER BY end_time_ms DESC LIMIT 1
                                 """
-                            ),
-                            (row.get("vin"), start_ms, start_ms - 2 * 3_600_000),
-                        )
-                        r = cur.fetchone()
-                        if r and r[0] is not None and float(r[0]) > 0:
-                            cand = float(r[0])
-                    except Exception:
-                        pass
-                if cand is not None:
-                    row["start_range_km"] = cand
-                    try:
-                        cur.execute(
-                            self._sql("UPDATE trips SET start_range_km = %s WHERE id = %s AND start_range_km IS NULL"),
-                            (cand, tid),
-                        )
-                    except Exception:
-                        pass
+                                args = (row.get("vin"), ts_ref, ts_ref - 2 * 3_600_000)
+                            cur.execute(self._sql(sql), args)
+                            r = cur.fetchone()
+                            if r and r[0] is not None and float(r[0]) > 0:
+                                cand = float(r[0])
+                        except Exception:
+                            pass
+                    if cand is not None:
+                        row[field] = cand
+                        try:
+                            cur.execute(
+                                self._sql(f"UPDATE trips SET {field} = %s WHERE id = %s AND {field} IS NULL"),
+                                (cand, tid),
+                            )
+                        except Exception:
+                            pass
             cur.close()
             # 历史行程没有 energy_kwh 列时按官方分项能耗或 SOC 差 × 电池容量现算，
             # 让行程详情的「估算耗电 / 百公里电耗」无需用户手动设置容量即可显示。
@@ -4534,6 +4520,8 @@ class TrackerDatabase:
         min_battery_temp_c: Optional[float] = None,
         start_range_km: Optional[float] = None,
         end_range_km: Optional[float] = None,
+        start_cltc_range_km: Optional[float] = None,
+        end_cltc_range_km: Optional[float] = None,
         odometer_km: Optional[float] = None,
         max_logs: int = 200,
     ) -> Optional[int]:
@@ -4578,6 +4566,8 @@ class TrackerDatabase:
                             min_battery_temp_c = COALESCE(%s, min_battery_temp_c),
                             start_range_km = COALESCE(%s, start_range_km),
                             end_range_km = COALESCE(%s, end_range_km),
+                            start_cltc_range_km = COALESCE(%s, start_cltc_range_km),
+                            end_cltc_range_km = COALESCE(%s, end_cltc_range_km),
                             odometer_km = COALESCE(%s, odometer_km)
                         WHERE id = %s
                         """
@@ -4593,6 +4583,8 @@ class TrackerDatabase:
                         min_battery_temp_c,
                         start_range_km,
                         end_range_km,
+                        start_cltc_range_km,
+                        end_cltc_range_km,
                         odometer_km,
                         row_id,
                     ),
@@ -4605,8 +4597,8 @@ class TrackerDatabase:
                             vin, start_time_ms, end_time_ms, duration_hours,
                             start_soc, end_soc, soc_drop_pct, energy_kwh,
                             sentry_active_ratio, min_battery_temp_c, start_range_km, end_range_km,
-                            odometer_km, created_at_ms
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            start_cltc_range_km, end_cltc_range_km, odometer_km, created_at_ms
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             clean_vin,
@@ -4621,6 +4613,8 @@ class TrackerDatabase:
                             min_battery_temp_c,
                             start_range_km,
                             end_range_km,
+                            start_cltc_range_km,
+                            end_cltc_range_km,
                             odometer_km,
                             ts_now,
                         ),
@@ -4633,8 +4627,8 @@ class TrackerDatabase:
                             vin, start_time_ms, end_time_ms, duration_hours,
                             start_soc, end_soc, soc_drop_pct, energy_kwh,
                             sentry_active_ratio, min_battery_temp_c, start_range_km, end_range_km,
-                            odometer_km, created_at_ms
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                            start_cltc_range_km, end_cltc_range_km, odometer_km, created_at_ms
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                         RETURNING id
                         """,
                         (
@@ -4650,6 +4644,8 @@ class TrackerDatabase:
                             min_battery_temp_c,
                             start_range_km,
                             end_range_km,
+                            start_cltc_range_km,
+                            end_cltc_range_km,
                             odometer_km,
                             ts_now,
                         ),

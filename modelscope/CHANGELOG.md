@@ -1,8 +1,15 @@
 # 魔搭服务端 `lp-tracker-ms` 版本记录
 
-本目录保存当前已上线的魔搭创空间服务端完整源码 `lp-tracker-ms-6.0.53/`（12 文件平铺，直接上传替换即可）、部署步骤文档，以及近期版本变更记录。
+本目录保存当前已上线的魔搭创空间服务端完整源码 `lp-tracker-ms-6.0.54/`（12 文件平铺，直接上传替换即可）、部署步骤文档，以及近期版本变更记录。
 
 运行密钥仅通过魔搭「密文变量（Secrets）」配置，仓库内不含 `API_SECRET`、`MAKERS_API_TOKEN`、`LEAP_RELAY_SECRET` 等任何真实凭据。
+
+## 6.0.54（2026-12-28）CLTC 与表显续航无信号兜底口径对齐，新增 CLTC 续航达成率
+- 自动结束行程统一取当前帧：`poller.py` 移除 6.0.53 给 CLTC 结束值加的「5 分钟内上一帧」借用（自动结束的三种触发条件要么已明确拿到当前帧、要么 `prev_sample` 为空，跨帧兜底无实际意义），`end_cltc_range_km` 与 `end_range_km` 均直接取 `sample`。
+- 为让手动结束 / 无信号场景两套口径完全对称，`db.py` 的 `track_points` 新增 `cltc_range_km`、`parked_drain_logs` 新增 `start_cltc_range_km` / `end_cltc_range_km`（PG 建表与 `ALTER TABLE IF NOT EXISTS`、SQLite 建表与 `init_schema` 自动迁移）；`append_point` / `create_trip` 初始点、`record_parked_drain` 与 `poller.py` 驻车观察 watch 同步随采随存，并补齐 `get_last_point` 缓存中的 `remaining_range_km` / `cltc_range_km`（此前缓存缺这两列，导致手动结束时「末轨迹点」兜底在缓存命中时不生效）。
+- `service.py` 手动结束行程的 CLTC 结束值改为与表显续航完全相同的三级兜底：当前采样 → 末轨迹点 → 15 分钟内驻车观察起点；`service.py` 旧版手动结束读时补齐与 `db.py` `list_trips()` 历史行程补齐统一重构为四字段（起止表显 / 起止 CLTC）同口径反补，CLTC 只取真实保存的 3257 值，缺失保持 `--`，不借用表显续航推算。
+- `web_ui.py` 行程详情新增「CLTC 续航达成率」= 行驶里程 / (CLTC 起始 - CLTC 结束) × 100%，与表显「续航达成率」同口径保留 1 位小数；历史行程或 CLTC 未下降时显示 `--`。
+- 服务版本常量与 `tracker-version.json` 升为 6.0.54；6.0.53 的 CLTC 起止落库、多轨迹按车速着色纯叠加、固定每日 05:00 自动采集及 100 天/31 天增量窗口逻辑不变。
 
 ## 6.0.53（2026-12-28）每次行程落库 CLTC 起止续航并在行程详情展示
 - `trips` 表新增 `start_cltc_range_km` / `end_cltc_range_km`（PG 建表 + `ALTER TABLE IF NOT EXISTS`、SQLite 建表 + `init_schema` 自动迁移），与原有 `start_range_km` / `end_range_km`（按 `rangeMode` 解析的表显续航）分开保存，避免车机切到动态续航模式时混淆 CLTC 口径。

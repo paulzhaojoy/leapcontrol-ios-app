@@ -785,6 +785,7 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
           <div><div class="metric-lbl">CLTC 起始表显续航</div><div id="dtStartCltcRange" class="metric-val">-- km</div></div>
           <div><div class="metric-lbl">CLTC 结束表显续航</div><div id="dtEndCltcRange" class="metric-val">-- km</div></div>
           <div><div class="metric-lbl">续航达成率</div><div id="dtRangeRate" class="metric-val">--</div></div>
+          <div><div class="metric-lbl">CLTC 续航达成率</div><div id="dtCltcRangeRate" class="metric-val">--</div></div>
         </div>
 
         <!-- 原厂三项分路能耗构成（行车 / 空调 / 其他 度电与占比条） -->
@@ -2986,11 +2987,16 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
     const fmtRange = v => (v != null && Number.isFinite(v) && v > 0) ? Math.round(v) + " km" : "--";
     $("dtStartRange").textContent = fmtRange(sRange);
     $("dtEndRange").textContent = fmtRange(eRange);
-    // CLTC 起止续航独立落库（信号 3257），历史行程无该字段时显示 "--"，不借用表显续航口径。
-    $("dtStartCltcRange").textContent = fmtRange(trip.start_cltc_range_km);
-    $("dtEndCltcRange").textContent = fmtRange(trip.end_cltc_range_km);
     $("dtRangeRate").textContent = (dist > 0 && sRange != null && eRange != null && sRange > eRange)
       ? (dist / (sRange - eRange) * 100).toFixed(1) + "%" : "--";
+    // CLTC 起止续航与达成率独立落库（信号 3257），与表显续航同口径：行驶里程 / CLTC 续航消耗 × 100%。
+    // 历史行程无该字段时显示 "--"，不借用表显续航推算。
+    const sCltc = trip.start_cltc_range_km != null ? Number(trip.start_cltc_range_km) : null;
+    const eCltc = trip.end_cltc_range_km != null ? Number(trip.end_cltc_range_km) : null;
+    $("dtStartCltcRange").textContent = fmtRange(sCltc);
+    $("dtEndCltcRange").textContent = fmtRange(eCltc);
+    $("dtCltcRangeRate").textContent = (dist > 0 && sCltc != null && eCltc != null && sCltc > eCltc)
+      ? (dist / (sCltc - eCltc) * 100).toFixed(1) + "%" : "--";
   }
 
   function maskVinLocal(v) {
