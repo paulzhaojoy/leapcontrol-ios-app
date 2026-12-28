@@ -782,6 +782,8 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
           <div><div class="metric-lbl">百公里电耗</div><div id="dtPer100" class="metric-val">--</div></div>
           <div><div class="metric-lbl">起始表显续航</div><div id="dtStartRange" class="metric-val">-- km</div></div>
           <div><div class="metric-lbl">结束表显续航</div><div id="dtEndRange" class="metric-val">-- km</div></div>
+          <div><div class="metric-lbl">CLTC 起始表显续航</div><div id="dtStartCltcRange" class="metric-val">-- km</div></div>
+          <div><div class="metric-lbl">CLTC 结束表显续航</div><div id="dtEndCltcRange" class="metric-val">-- km</div></div>
           <div><div class="metric-lbl">续航达成率</div><div id="dtRangeRate" class="metric-val">--</div></div>
         </div>
 
@@ -2984,6 +2986,9 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
     const fmtRange = v => (v != null && Number.isFinite(v) && v > 0) ? Math.round(v) + " km" : "--";
     $("dtStartRange").textContent = fmtRange(sRange);
     $("dtEndRange").textContent = fmtRange(eRange);
+    // CLTC 起止续航独立落库（信号 3257），历史行程无该字段时显示 "--"，不借用表显续航口径。
+    $("dtStartCltcRange").textContent = fmtRange(trip.start_cltc_range_km);
+    $("dtEndCltcRange").textContent = fmtRange(trip.end_cltc_range_km);
     $("dtRangeRate").textContent = (dist > 0 && sRange != null && eRange != null && sRange > eRange)
       ? (dist / (sRange - eRange) * 100).toFixed(1) + "%" : "--";
   }

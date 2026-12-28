@@ -114,6 +114,8 @@ POSTGRES_DDL = [
         other_ec_kwh DOUBLE PRECISION,
         start_range_km DOUBLE PRECISION,
         end_range_km DOUBLE PRECISION,
+        start_cltc_range_km DOUBLE PRECISION,
+        end_cltc_range_km DOUBLE PRECISION,
         energy_kwh DOUBLE PRECISION,
         ec_checked_count INTEGER NOT NULL DEFAULT 0,
         ec_checked_at_ms BIGINT NOT NULL DEFAULT 0,
@@ -157,6 +159,8 @@ POSTGRES_DDL = [
     "ALTER TABLE trips ADD COLUMN IF NOT EXISTS other_ec_kwh DOUBLE PRECISION",
     "ALTER TABLE trips ADD COLUMN IF NOT EXISTS start_range_km DOUBLE PRECISION",
     "ALTER TABLE trips ADD COLUMN IF NOT EXISTS end_range_km DOUBLE PRECISION",
+    "ALTER TABLE trips ADD COLUMN IF NOT EXISTS start_cltc_range_km DOUBLE PRECISION",
+    "ALTER TABLE trips ADD COLUMN IF NOT EXISTS end_cltc_range_km DOUBLE PRECISION",
     "ALTER TABLE trips ADD COLUMN IF NOT EXISTS energy_kwh DOUBLE PRECISION",
     "ALTER TABLE trips ADD COLUMN IF NOT EXISTS ec_checked_count INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE trips ADD COLUMN IF NOT EXISTS ec_checked_at_ms BIGINT NOT NULL DEFAULT 0",
@@ -400,6 +404,8 @@ SQLITE_DDL = [
         other_ec_kwh REAL,
         start_range_km REAL,
         end_range_km REAL,
+        start_cltc_range_km REAL,
+        end_cltc_range_km REAL,
         energy_kwh REAL,
         ec_checked_count INTEGER NOT NULL DEFAULT 0,
         ec_checked_at_ms INTEGER NOT NULL DEFAULT 0,
@@ -856,6 +862,10 @@ class TrackerDatabase:
                     cur.execute("ALTER TABLE trips ADD COLUMN start_range_km REAL")
                 if "end_range_km" not in cols:
                     cur.execute("ALTER TABLE trips ADD COLUMN end_range_km REAL")
+                if "start_cltc_range_km" not in cols:
+                    cur.execute("ALTER TABLE trips ADD COLUMN start_cltc_range_km REAL")
+                if "end_cltc_range_km" not in cols:
+                    cur.execute("ALTER TABLE trips ADD COLUMN end_cltc_range_km REAL")
                 if "energy_kwh" not in cols:
                     cur.execute("ALTER TABLE trips ADD COLUMN energy_kwh REAL")
                 if "ec_checked_count" not in cols:
@@ -1280,6 +1290,7 @@ class TrackerDatabase:
         initial_point: Optional[TelemetrySample] = None,
         start_fuel_soc: Optional[float] = None,
         start_range_km: Optional[float] = None,
+        start_cltc_range_km: Optional[float] = None,
     ) -> int:
         ts_now = now_ms()
         init_speed = max(0.0, initial_point.speed_kmh or 0.0) if initial_point else 0.0
@@ -1297,9 +1308,10 @@ class TrackerDatabase:
                             start_lat, start_lon, end_lat, end_lon,
                             start_mileage, end_mileage, distance_km,
                             start_soc, end_soc, start_fuel_soc, end_fuel_soc, start_range_km,
+                            start_cltc_range_km,
                             max_speed_kmh, point_count,
                             created_at_ms, updated_at_ms
-                        ) VALUES (%s, 'active', %s, %s, %s, %s, %s, %s, %s, %s, 0, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        ) VALUES (%s, 'active', %s, %s, %s, %s, %s, %s, %s, %s, 0, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                         """
                     ),
                     (
@@ -1317,6 +1329,7 @@ class TrackerDatabase:
                         eff_fuel_soc,
                         eff_fuel_soc,
                         start_range_km,
+                        start_cltc_range_km,
                         init_speed,
                         init_count,
                         ts_now,
@@ -1332,9 +1345,10 @@ class TrackerDatabase:
                         start_lat, start_lon, end_lat, end_lon,
                         start_mileage, end_mileage, distance_km,
                         start_soc, end_soc, start_fuel_soc, end_fuel_soc, start_range_km,
+                        start_cltc_range_km,
                         max_speed_kmh, point_count,
                         created_at_ms, updated_at_ms
-                    ) VALUES (%s, 'active', %s, %s, %s, %s, %s, %s, %s, %s, 0, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ) VALUES (%s, 'active', %s, %s, %s, %s, %s, %s, %s, %s, 0, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     RETURNING id
                     """,
                     (
@@ -1352,6 +1366,7 @@ class TrackerDatabase:
                         eff_fuel_soc,
                         eff_fuel_soc,
                         start_range_km,
+                        start_cltc_range_km,
                         init_speed,
                         init_count,
                         ts_now,
@@ -1418,6 +1433,7 @@ class TrackerDatabase:
                 "start_fuel_soc": eff_fuel_soc,
                 "end_fuel_soc": eff_fuel_soc,
                 "start_range_km": start_range_km,
+                "start_cltc_range_km": start_cltc_range_km,
                 "max_speed_kmh": init_speed,
                 "point_count": init_count,
                 "created_at_ms": ts_now,
@@ -1621,6 +1637,37 @@ class TrackerDatabase:
                     self._active_trip_by_vin[vin] = updated
         return True
 
+    def backfill_trip_start_cltc_range(self, trip_id: int, range_km: Optional[float], vin: Optional[str] = None) -> bool:
+        """无信号出发首帧缺 CLTC 续航时，用采到的第一个有效 3257 值回填起始 CLTC 续航（只填一次）。"""
+        if range_km is None:
+            return False
+        try:
+            val = float(range_km)
+        except (TypeError, ValueError):
+            return False
+        if val <= 0:
+            return False
+        tid = int(trip_id)
+        val = round(val, 1)
+
+        def _exec(conn: Any) -> None:
+            cur = conn.cursor()
+            cur.execute(
+                self._sql("UPDATE trips SET start_cltc_range_km = %s WHERE id = %s AND start_cltc_range_km IS NULL"),
+                (val, tid),
+            )
+            cur.close()
+
+        self._run_with_retry(_exec)
+        with self._lock:
+            cached = self._active_trip_by_vin.get(vin) if vin else None
+            if cached is not None and int(cached.get("id") or 0) == tid and cached.get("start_cltc_range_km") is None:
+                updated = dict(cached)
+                updated["start_cltc_range_km"] = val
+                if vin:
+                    self._active_trip_by_vin[vin] = updated
+        return True
+
     def update_active_trip_telemetry(
         self,
         trip_id: int,
@@ -1696,6 +1743,7 @@ class TrackerDatabase:
         distance_km: Optional[float] = None,
         end_fuel_soc: Optional[float] = None,
         end_range_km: Optional[float] = None,
+        end_cltc_range_km: Optional[float] = None,
         energy_kwh: Optional[float] = None,
     ) -> None:
         ts_now = now_ms()
@@ -1712,6 +1760,7 @@ class TrackerDatabase:
                         end_soc = COALESCE(%s, end_soc),
                         end_fuel_soc = COALESCE(%s, end_fuel_soc),
                         end_range_km = COALESCE(%s, end_range_km),
+                        end_cltc_range_km = COALESCE(%s, end_cltc_range_km),
                         energy_kwh = COALESCE(%s, energy_kwh),
                         distance_km = CASE WHEN %s IS NOT NULL THEN %s ELSE distance_km END,
                         updated_at_ms = %s
@@ -1725,6 +1774,7 @@ class TrackerDatabase:
                     end_soc,
                     end_fuel_soc,
                     end_range_km,
+                    end_cltc_range_km,
                     energy_kwh,
                     distance_km,
                     distance_km,

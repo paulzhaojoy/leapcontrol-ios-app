@@ -18,8 +18,8 @@ from db import TrackerDatabase
 from leap_client import LeapClient, LeapSession
 from poller import BackgroundTrackPoller
 
-TRACKER_SERVICE_VERSION = "6.0.52"
-TRACKER_SERVICE_VERSION_CODE = 6_000_052
+TRACKER_SERVICE_VERSION = "6.0.53"
+TRACKER_SERVICE_VERSION_CODE = 6_000_053
 _OFFICIAL_LOG = logging.getLogger("leapauto-official-stats")
 _CN_TZ = _dt.timezone(_dt.timedelta(hours=8))
 WEB_AUTH_COOKIE_NAME = "lp_tracker_session"
@@ -399,6 +399,15 @@ class TrackerService:
                         end_range = watch.get("start_range_km")
                 except Exception:
                     pass
+            # 结束 CLTC 续航（3257）与结束表显续航分开落库，避免动态续航模式混淆口径。
+            end_cltc = sample.cltc_range_km if sample else None
+            if end_cltc is None:
+                try:
+                    last_sample = getattr(self.poller.processor, "_last_sample_by_vin", {}).get(effective_vin)
+                    if last_sample is not None and 0 <= end_ms - int(last_sample.received_at_ms or 0) <= 5 * 60_000:
+                        end_cltc = last_sample.cltc_range_km
+                except Exception:
+                    pass
 
             est_trip_kwh: Optional[float] = None
             start_soc_ref = trip.get("start_soc")
@@ -429,6 +438,7 @@ class TrackerService:
                 distance_km=float(distance) if distance is not None else None,
                 end_fuel_soc=sample.fuel_soc if sample else trip.get("end_fuel_soc"),
                 end_range_km=end_range,
+                end_cltc_range_km=end_cltc,
                 energy_kwh=est_trip_kwh,
             )
             self.poller.processor.register_manual_stop(

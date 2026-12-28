@@ -1,0 +1,10 @@
+{
+  "latestVersion": "6.0.53",
+  "latestVersionCode": 6000053,
+  "summary": "每次行程额外落库 CLTC 起止表显续航，行程详情增加两项展示",
+  "highlights": [
+    "trips 表新增 start_cltc_range_km / end_cltc_range_km（PG 与 SQLite 均带自动迁移），与表显续航 start_range_km / end_range_km 分开保存，避免动态续航模式混淆口径",
+    "CLTC 续航固定取官方信号 3257（leap_client.TelemetrySample.cltc_range_km）：开单/首帧回填/无信号继承上一驻车基线/自动结束与手动结束全链路写入",
+    "魔搭行程详情新增「CLTC 起始表显续航」「CLTC 结束表显续航」两项；历史行程无该字段时显示 --，不借用表显续航推算"
+  ]
+}

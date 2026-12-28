@@ -706,10 +706,13 @@ class TripSegmentProcessor:
             self._parked_end_ts_by_vin.pop(vin, None)
             self._boost_until_ms = 0
 
-            # 地库无信号出发时首帧可能拿不到表显续航：一旦采到第一个有效值即回填为起始表显续航。
+            # 地库无信号出发时首帧可能拿不到表显续航：一旦采到第一个有效值即回填为起始表显续航 / CLTC 续航。
             if active_trip is not None and active_trip.get("start_range_km") is None and sample.remaining_range_km is not None:
                 self.db.backfill_trip_start_range(int(active_trip["id"]), sample.remaining_range_km, vin=vin)
                 active_trip["start_range_km"] = sample.remaining_range_km
+            if active_trip is not None and active_trip.get("start_cltc_range_km") is None and sample.cltc_range_km is not None:
+                self.db.backfill_trip_start_cltc_range(int(active_trip["id"]), sample.cltc_range_km, vin=vin)
+                active_trip["start_cltc_range_km"] = sample.cltc_range_km
 
             if active_trip is None:
                 # 优先借用紧邻的上一驻车有效点作为行程起跑点（保留精准车位坐标、起点里程与电量），
@@ -759,6 +762,7 @@ class TripSegmentProcessor:
                 eff_start_soc = start_ref.soc
                 eff_start_fuel_soc = start_ref.fuel_soc
                 eff_start_range_km = start_ref.remaining_range_km
+                eff_start_cltc_range_km = start_ref.cltc_range_km
                 # 地库无 GPS（prev_sample.lat is None）或早晨首次出车距上次夜间巡检略超 15 分钟时，
                 # 只要上一驻车样本在 30 分钟内、里程连续且期间未补能，仍继承驻车基线的真实起点里程与起点电量，
                 # 避免把驶出地库爬坡后的已掉电读数错当成 start_soc 导致 1km 级短途耗电归零。
@@ -782,12 +786,17 @@ class TripSegmentProcessor:
                         sample.fuel_soc is None or 0.0 <= (prev_sample.fuel_soc - sample.fuel_soc) <= 3.0
                     ):
                         eff_start_fuel_soc = prev_sample.fuel_soc
-                    # 同理继承上一驻车基线的表显续航，避免无信号出发时起始表显续航为空。
+                    # 同理继承上一驻车基线的表显续航 / CLTC 续航，避免无信号出发时起始续航为空。
                     if prev_sample.remaining_range_km is not None and (
                         sample.remaining_range_km is None
                         or 0.0 <= (prev_sample.remaining_range_km - sample.remaining_range_km) <= 30.0
                     ):
                         eff_start_range_km = prev_sample.remaining_range_km
+                    if prev_sample.cltc_range_km is not None and (
+                        sample.cltc_range_km is None
+                        or 0.0 <= (prev_sample.cltc_range_km - sample.cltc_range_km) <= 30.0
+                    ):
+                        eff_start_cltc_range_km = prev_sample.cltc_range_km
 
                 trip_id = self.db.create_trip(
                     vin=vin,
@@ -799,12 +808,16 @@ class TripSegmentProcessor:
                     initial_point=start_ref if (start_ref.lat is not None and start_ref.lon is not None) else None,
                     start_fuel_soc=eff_start_fuel_soc,
                     start_range_km=eff_start_range_km,
+                    start_cltc_range_km=eff_start_cltc_range_km,
                 )
                 active_trip = self.db.get_active_trip(vin)
-                # 若开单瞬间仍无表显续航，则把采到的第一个有效续航回填为起始表显续航。
+                # 若开单瞬间仍无表显续航，则把采到的第一个有效续航回填为起始表显续航 / CLTC 续航。
                 if active_trip is not None and active_trip.get("start_range_km") is None and sample.remaining_range_km is not None:
                     self.db.backfill_trip_start_range(trip_id, sample.remaining_range_km, vin=vin)
                     active_trip["start_range_km"] = sample.remaining_range_km
+                if active_trip is not None and active_trip.get("start_cltc_range_km") is None and sample.cltc_range_km is not None:
+                    self.db.backfill_trip_start_cltc_range(trip_id, sample.cltc_range_km, vin=vin)
+                    active_trip["start_cltc_range_km"] = sample.cltc_range_km
                 point_recorded = start_ref.lat is not None and start_ref.lon is not None
                 action = "trip_started"
 
@@ -946,6 +959,9 @@ class TripSegmentProcessor:
                                 else estimate_battery_capacity_kwh(sample.car_type, has_fuel=(sample.fuel_soc is not None))
                             )
                             est_trip_kwh = round(soc_drop / 100.0 * float(cap), 2)
+                    end_cltc_range_km = sample.cltc_range_km
+                    if end_cltc_range_km is None and prev_sample is not None and 0 <= sample.received_at_ms - prev_sample.received_at_ms <= 5 * 60_000:
+                        end_cltc_range_km = prev_sample.cltc_range_km
                     self.db.complete_trip(
                         trip_id=trip_id,
                         end_time_ms=parked_end_ts,
@@ -954,6 +970,7 @@ class TripSegmentProcessor:
                         distance_km=final_dist,
                         end_fuel_soc=sample.fuel_soc,
                         end_range_km=sample.remaining_range_km,
+                        end_cltc_range_km=end_cltc_range_km,
                         energy_kwh=est_trip_kwh,
                     )
                     try:
