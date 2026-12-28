@@ -308,23 +308,29 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   .map-tool-btn:hover { background: var(--bg-hover); }
   .map-tool-btn.active { background: rgba(0, 200, 83, 0.18); color: #4ade80; }
 
-  /* 地图轨迹速度着色与起终点标记图例 */
+  /* 地图左下角紧凑车速图例（与 speedColor 色阶一致，可折叠到底边） */
   .map-legend {
-    position: absolute; top: 14px; left: 58px; z-index: 12;
+    position: absolute; left: 12px; bottom: 12px; z-index: 15;
+    width: 106px; padding: 6px 8px 7px; box-sizing: border-box;
     background: var(--bg-card); border: 1px solid var(--border-strong);
-    border-radius: 10px; padding: 9px 11px;
-    box-shadow: 0 8px 24px rgba(0,0,0,0.25);
-    font-size: 11px; color: var(--text-sub); pointer-events: none;
-    backdrop-filter: blur(6px);
+    border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,0.22);
+    font-size: 11px; color: var(--text-sub);
   }
-  .map-legend-title { font-size: 11.5px; font-weight: 700; color: var(--text-main); margin-bottom: 6px; }
-  .map-legend-scale { display: flex; align-items: flex-start; gap: 7px; }
-  .map-legend-step { display: flex; flex-direction: column; align-items: center; gap: 3px; }
-  .map-legend-bar { width: 26px; height: 7px; border-radius: 3px; display: block; }
-  .map-legend-lbl { font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .map-legend-unit { font-size: 10px; color: var(--text-muted); margin-left: 1px; padding-top: 1px; }
-  .map-legend-marks { display: flex; align-items: center; gap: 11px; margin-top: 7px; padding-top: 6px; border-top: 1px solid var(--border-soft); font-size: 10.5px; white-space: nowrap; }
-  .map-legend-dot { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: 50%; color: #fff; font-size: 9px; font-weight: 700; font-style: normal; margin-right: 4px; vertical-align: -2px; }
+  .map-legend.collapsed { display: none; }
+  .map-legend-head { display: flex; align-items: center; justify-content: space-between; height: 15px; margin-bottom: 4px; font-size: 11px; font-weight: 700; color: var(--text-main); line-height: 15px; }
+  .map-legend-toggle { width: 16px; height: 16px; padding: 0; border: none; background: transparent; color: var(--text-sub); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+  .map-legend-toggle:hover { color: var(--text-main); }
+  .map-legend-row { display: flex; align-items: center; gap: 6px; height: 15px; font-size: 11px; line-height: 15px; color: var(--text-sub); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .map-legend-bar { width: 14px; height: 4px; border-radius: 2px; flex: none; display: block; }
+  .map-legend-tab {
+    position: absolute; left: 12px; bottom: 12px; z-index: 15;
+    display: none; align-items: center; gap: 5px; height: 22px; padding: 0 8px;
+    border: 1px solid var(--border-strong); border-radius: 6px;
+    background: var(--bg-card); color: var(--text-main); font-size: 11px; cursor: pointer;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.22);
+  }
+  .map-legend-tab:hover { color: var(--accent-green); }
+  .map-legend.above-dock, .map-legend-tab.above-dock { bottom: 84px; }
 
   /* 右上角悬浮行程详情卡 */
   .detail-card {
@@ -701,23 +707,23 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
         <button id="btnMapTheme" class="map-tool-btn" type="button" title="切换浅色/深色地图底图" style="font-size:13px;">☀</button>
       </div>
 
-      <!-- 地图轨迹渲染图例（与 speedColor 速度色阶及起终点圆标一致） -->
-      <div id="mapLegend" class="map-legend" aria-label="轨迹速度与标记图例">
-        <div class="map-legend-title">轨迹渲染图例</div>
-        <div class="map-legend-scale">
-          <div class="map-legend-step"><span class="map-legend-bar" style="background:#15803d;"></span><span class="map-legend-lbl">&gt;95</span></div>
-          <div class="map-legend-step"><span class="map-legend-bar" style="background:#16a34a;"></span><span class="map-legend-lbl">55~95</span></div>
-          <div class="map-legend-step"><span class="map-legend-bar" style="background:#22c55e;"></span><span class="map-legend-lbl">30~55</span></div>
-          <div class="map-legend-step"><span class="map-legend-bar" style="background:#f59e0b;"></span><span class="map-legend-lbl">15~30</span></div>
-          <div class="map-legend-step"><span class="map-legend-bar" style="background:#ef4444;"></span><span class="map-legend-lbl">0~15</span></div>
-          <span class="map-legend-unit">km/h</span>
+      <!-- 地图左下角紧凑车速图例（与 speedColor 速度色阶一致，可折叠到底边） -->
+      <div id="mapLegend" class="map-legend" aria-label="车速图例">
+        <div class="map-legend-head">
+          <span>车速 (km/h)</span>
+          <button id="btnLegendCollapse" class="map-legend-toggle" type="button" title="收起图例" aria-label="收起图例">
+            <svg width="9" height="5" viewBox="0 0 9 5"><path d="M1 1L4.5 4L8 1" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+          </button>
         </div>
-        <div class="map-legend-marks">
-          <span><i class="map-legend-dot" style="background:#00C853;">起</i>起点</span>
-          <span><i class="map-legend-dot" style="background:#FF3B30;">终</i>终点</span>
-          <span><i class="map-legend-dot" style="background:#00C853;">车</i>当前车辆</span>
-        </div>
+        <div class="map-legend-row"><span class="map-legend-bar" style="background:#ef4444;"></span>0 ~ 15</div>
+        <div class="map-legend-row"><span class="map-legend-bar" style="background:#f59e0b;"></span>15 ~ 30</div>
+        <div class="map-legend-row"><span class="map-legend-bar" style="background:#22c55e;"></span>30 ~ 55</div>
+        <div class="map-legend-row"><span class="map-legend-bar" style="background:#16a34a;"></span>55 ~ 95</div>
+        <div class="map-legend-row"><span class="map-legend-bar" style="background:#15803d;"></span>&gt; 95</div>
       </div>
+      <button id="mapLegendTab" class="map-legend-tab" type="button" title="展开车速图例" aria-label="展开车速图例">
+        车速图例<svg width="9" height="5" viewBox="0 0 9 5"><path d="M1 4L4.5 1L8 4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+      </button>
 
       <div id="mapToast" class="map-toast">正在加载轨迹点...</div>
 
@@ -3714,6 +3720,28 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
     updateMapThemeBtn();
     renderMap();
   });
+
+  const LEGEND_STATE_KEY = "lp_map_legend_collapsed";
+  function setMapLegendCollapsed(collapsed) {
+    $("mapLegend").classList.toggle("collapsed", collapsed);
+    $("mapLegendTab").style.display = collapsed ? "flex" : "none";
+    try { localStorage.setItem(LEGEND_STATE_KEY, collapsed ? "1" : "0"); } catch (_e) {}
+  }
+  let legendCollapsed = false;
+  try { legendCollapsed = localStorage.getItem(LEGEND_STATE_KEY) === "1"; } catch (_e) {}
+  setMapLegendCollapsed(legendCollapsed);
+  $("btnLegendCollapse").addEventListener("click", () => setMapLegendCollapsed(true));
+  $("mapLegendTab").addEventListener("click", () => setMapLegendCollapsed(false));
+  function syncLegendAboveDock() {
+    const dock = $("playbackDock");
+    const up = !!(dock && !dock.classList.contains("hidden"));
+    $("mapLegend").classList.toggle("above-dock", up);
+    $("mapLegendTab").classList.toggle("above-dock", up);
+  }
+  if ($("playbackDock") && typeof MutationObserver !== "undefined") {
+    new MutationObserver(syncLegendAboveDock).observe($("playbackDock"), { attributes: true, attributeFilter: ["class"] });
+  }
+  syncLegendAboveDock();
 
   function lerpNullable(p0, p1, key, frac) {
     const v0 = (p0 && p0[key] != null && isFinite(Number(p0[key]))) ? Number(p0[key]) : null;
