@@ -2304,6 +2304,142 @@ class TrackerDatabase:
 
         return self._run_with_retry(_exec)
 
+    def query_tracks_overlay(
+        self,
+        trip_ids: List[int],
+        max_points: int = 30000,
+        min_move_m: float = 5.0,
+    ) -> Dict[str, Any]:
+        """多次轨迹叠加专用：只读本地 track_points 表，返回精简 [lat, lon] 数组。
+
+        不访问零跑官方云接口。先做相邻点空间去重（默认 5 米），再按各行程点数占比分配
+        预算做等间隔降采样，保证返回总点数不超过 max_points（硬顶 30000）。
+        """
+        clean_ids: List[int] = []
+        seen = set()
+        for tid in (trip_ids or []):
+            try:
+                v = int(tid)
+            except (TypeError, ValueError):
+                continue
+            if v > 0 and v not in seen:
+                seen.add(v)
+                clean_ids.append(v)
+        clean_ids = clean_ids[:200]
+        if not clean_ids:
+            return {"trips": [], "raw_points": 0, "points": 0, "downsampled": False}
+
+        budget = max(1, min(int(max_points), 30000))
+        placeholders = ",".join(["%s"] * len(clean_ids))
+
+        def _exec(conn: Any) -> List[Dict[str, Any]]:
+            cur = conn.cursor()
+            cur.execute(
+                self._sql(
+                    "SELECT trip_id, ts_ms, lat, lon FROM track_points "
+                    f"WHERE trip_id IN ({placeholders}) ORDER BY trip_id ASC, ts_ms ASC, id ASC"
+                ),
+                tuple(clean_ids),
+            )
+            rows = [dict(r) for r in cur.fetchall()]
+            cur.close()
+            return rows
+
+        rows = self._run_with_retry(_exec)
+        grouped: Dict[int, List[Tuple[float, float]]] = {}
+        for r in rows:
+            try:
+                tid = int(r["trip_id"])
+                lat = float(r["lat"])
+                lon = float(r["lon"])
+            except (TypeError, ValueError, KeyError):
+                continue
+            if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+                continue
+            pts = grouped.setdefault(tid, [])
+            if pts:
+                plat, plon = pts[-1]
+                if haversine_km(plat, plon, lat, lon) * 1000.0 < min_move_m:
+                    continue
+            pts.append((lat, lon))
+
+        raw_points = sum(len(v) for v in grouped.values())
+        if raw_points <= budget:
+            trips = [
+                {
+                    "trip_id": tid,
+                    "points": [[round(a, 6), round(b, 6)] for a, b in grouped.get(tid, [])],
+                }
+                for tid in clean_ids
+            ]
+            return {
+                "trips": trips,
+                "raw_points": raw_points,
+                "points": raw_points,
+                "downsampled": False,
+            }
+
+        counts = {tid: len(grouped.get(tid, [])) for tid in clean_ids}
+        keeps: Dict[int, int] = {}
+        allocated = 0
+        for tid in clean_ids:
+            k = int(round(counts[tid] * budget / raw_points))
+            k = max(1, min(k, counts[tid]))
+            keeps[tid] = k
+            allocated += k
+        order = sorted(clean_ids, key=lambda x: counts.get(x, 0), reverse=True)
+        while allocated > budget:
+            changed = False
+            for tid in order:
+                if keeps[tid] > 1:
+                    keeps[tid] -= 1
+                    allocated -= 1
+                    changed = True
+                    if allocated <= budget:
+                        break
+            if not changed:
+                break
+        while allocated < budget:
+            changed = False
+            for tid in order:
+                if keeps[tid] < counts.get(tid, 0):
+                    keeps[tid] += 1
+                    allocated += 1
+                    changed = True
+                    if allocated >= budget:
+                        break
+            if not changed:
+                break
+
+        trips: List[Dict[str, Any]] = []
+        total_out = 0
+        for tid in clean_ids:
+            pts = grouped.get(tid, [])
+            k = keeps.get(tid, 0)
+            if not pts or k <= 0:
+                continue
+            if k >= len(pts):
+                sampled = pts
+            elif k == 1:
+                sampled = [pts[0], pts[-1]] if len(pts) >= 2 else [pts[0]]
+            else:
+                step = (len(pts) - 1) / float(k - 1)
+                sampled = [pts[int(round(i * step))] for i in range(k)]
+                sampled[-1] = pts[-1]
+            trips.append(
+                {
+                    "trip_id": tid,
+                    "points": [[round(a, 6), round(b, 6)] for a, b in sampled],
+                }
+            )
+            total_out += len(sampled)
+        return {
+            "trips": trips,
+            "raw_points": raw_points,
+            "points": total_out,
+            "downsampled": True,
+        }
+
     def get_stats(self, vin: Optional[str] = None) -> Dict[str, Any]:
         def _exec(conn: Any) -> Dict[str, Any]:
             cur = conn.cursor()

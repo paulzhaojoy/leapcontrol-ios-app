@@ -139,6 +139,11 @@ class VehicleProfileSyncRequest(BaseModel):
     profile: Optional[Dict[str, Any]] = None
 
 
+class TrackOverlayRequest(BaseModel):
+    trip_ids: List[int] = []
+    max_points: int = Field(default=30000, ge=1, le=30000)
+
+
 class OfficialSyncRequest(BaseModel):
     vin: Optional[str] = None
     days: Optional[int] = Field(default=None, ge=1, le=100)
@@ -337,6 +342,10 @@ def build_fastapi_app(service: TrackerService) -> FastAPI:
             pad_ms=pad_ms,
             after_ts_ms=after_ts_ms,
         )
+
+    @app.post("/api/tracks/overlay", dependencies=[Depends(require_secret)])
+    def api_tracks_overlay(req: TrackOverlayRequest) -> Dict[str, Any]:
+        return service.query_tracks_overlay(trip_ids=req.trip_ids[:200], max_points=req.max_points)
 
     @app.post("/api/session/import", dependencies=[Depends(require_secret)])
     def api_import_session(req: ImportSessionRequest) -> Dict[str, Any]:

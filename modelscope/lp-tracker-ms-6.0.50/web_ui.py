@@ -171,6 +171,7 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
     cursor: pointer; white-space: nowrap; transition: background 0.15s, border-color 0.15s;
   }
   .pill-btn:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+  #btnOverlay.active { background: rgba(56,189,248,0.16); border-color: rgba(56,189,248,0.5); color: #7dd3fc; font-weight: 600; }
 
   /* 下方主分栏 */
   .workspace { flex: 1; display: flex; min-height: 0; position: relative; }
@@ -499,6 +500,37 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   #chargeModal .modal-box { max-width: 1180px; }
   #officialStatsModal .modal-box { max-width: min(96vw, 1500px); height: min(92vh, 980px); max-height: none; }
   #officialStatsFrame { width: 100%; height: 100%; flex: 1; border: 0; display: block; background: #0f1318; }
+  #overlayModal .modal-box { max-width: min(96vw, 980px); height: min(88vh, 820px); max-height: none; }
+  .ov-body { padding: 14px 18px; display: flex; flex-direction: column; gap: 12px; min-height: 0; flex: 1; }
+  .ov-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--border-soft); border-radius: 10px; background: rgba(255,255,255,0.03); font-size: 12px; }
+  .ov-toolbar label { color: var(--text-sub); display: inline-flex; align-items: center; gap: 5px; }
+  .ov-toolbar input[type=date] { height: 28px; padding: 0 7px; border-radius: 6px; border: 1px solid var(--border-strong); background: rgba(0,0,0,0.3); color: var(--text-main); font-size: 12px; }
+  .ov-quick { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+  .ov-quick button, .ov-act { height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--border-strong); background: rgba(255,255,255,0.05); color: var(--text-main); cursor: pointer; font-size: 11.5px; }
+  .ov-quick button.on, .ov-act:hover { border-color: rgba(56,189,248,0.5); color: #7dd3fc; background: rgba(56,189,248,0.12); }
+  .ov-list { flex: 1; min-height: 180px; overflow-y: auto; border: 1px solid var(--border-soft); border-radius: 10px; background: rgba(0,0,0,0.18); }
+  .ov-day-head { position: sticky; top: 0; padding: 6px 12px; background: #1b222c; color: var(--text-sub); font-size: 11.5px; font-weight: 600; border-bottom: 1px solid var(--border-soft); display: flex; justify-content: space-between; }
+  .ov-row { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-bottom: 1px solid var(--border-soft); cursor: pointer; font-size: 12.5px; }
+  .ov-row:hover { background: rgba(255,255,255,0.04); }
+  .ov-row.checked { background: rgba(56,189,248,0.08); }
+  .ov-row.disabled { opacity: 0.45; cursor: not-allowed; }
+  .ov-row input[type=checkbox] { width: 15px; height: 15px; accent-color: #38bdf8; cursor: pointer; flex: none; }
+  .ov-row-time { color: var(--text-sub); font-variant-numeric: tabular-nums; width: 96px; flex: none; }
+  .ov-row-route { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ov-row-dist { color: var(--text-sub); font-variant-numeric: tabular-nums; flex: none; }
+  .ov-empty { padding: 36px 12px; text-align: center; color: var(--text-sub); font-size: 12.5px; }
+  .ov-footer { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 18px; border-top: 1px solid var(--border-soft); }
+  .ov-summary { font-size: 12.5px; color: var(--text-sub); }
+  .ov-summary b { color: #7dd3fc; font-size: 14px; }
+  .ov-warn { color: var(--accent-warn); font-size: 11.5px; }
+  .ov-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .ov-primary { height: 34px; padding: 0 18px; border: 0; border-radius: 8px; background: #38bdf8; color: #081018; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+  .ov-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+  .ov-progress { display: none; flex-direction: column; gap: 6px; padding: 10px 18px; border-top: 1px solid var(--border-soft); background: rgba(56,189,248,0.06); }
+  .ov-progress.show { display: flex; }
+  .ov-progress-text { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-main); }
+  .ov-progress-bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.1); overflow: hidden; }
+  .ov-progress-fill { height: 100%; width: 0; border-radius: 3px; background: #38bdf8; transition: width 0.15s; }
   .charge-month-row > td { padding: 11px 8px 7px; background: rgba(255,255,255,0.02); border-bottom: 1px solid var(--border-soft); white-space: normal; }
   .charge-month-inner { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
   .charge-month-title { font-size: 12.5px; font-weight: 700; color: var(--text-main); }
@@ -669,6 +701,7 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
         </div>
       </div>
       <div class="top-actions">
+        <button id="btnOverlay" class="pill-btn" type="button">轨迹叠加</button>
         <button id="btnOfficialStats" class="pill-btn" type="button">官方统计</button>
         <button id="btnChargeModal" class="pill-btn" type="button">充电记录</button>
         <button id="btnHealthModal" class="pill-btn" type="button">驻车/健康</button>
@@ -708,18 +741,27 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
       </div>
 
       <!-- 地图左下角紧凑车速图例（与 speedColor 速度色阶一致，可折叠到底边） -->
-      <div id="mapLegend" class="map-legend" aria-label="车速图例">
+      <div id="mapLegend" class="map-legend" aria-label="图例">
         <div class="map-legend-head">
-          <span>车速 (km/h)</span>
+          <span id="mapLegendTitle">车速 (km/h)</span>
           <button id="btnLegendCollapse" class="map-legend-toggle" type="button" title="收起图例" aria-label="收起图例">
             <svg width="9" height="5" viewBox="0 0 9 5"><path d="M1 1L4.5 4L8 1" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
           </button>
         </div>
-        <div class="map-legend-row"><span class="map-legend-bar" style="background:#ef4444;"></span>0 ~ 15</div>
-        <div class="map-legend-row"><span class="map-legend-bar" style="background:#f59e0b;"></span>15 ~ 30</div>
-        <div class="map-legend-row"><span class="map-legend-bar" style="background:#22c55e;"></span>30 ~ 55</div>
-        <div class="map-legend-row"><span class="map-legend-bar" style="background:#16a34a;"></span>55 ~ 95</div>
-        <div class="map-legend-row"><span class="map-legend-bar" style="background:#15803d;"></span>&gt; 95</div>
+        <div id="mapLegendSpeed">
+          <div class="map-legend-row"><span class="map-legend-bar" style="background:#ef4444;"></span>0 ~ 15</div>
+          <div class="map-legend-row"><span class="map-legend-bar" style="background:#f59e0b;"></span>15 ~ 30</div>
+          <div class="map-legend-row"><span class="map-legend-bar" style="background:#22c55e;"></span>30 ~ 55</div>
+          <div class="map-legend-row"><span class="map-legend-bar" style="background:#16a34a;"></span>55 ~ 95</div>
+          <div class="map-legend-row"><span class="map-legend-bar" style="background:#15803d;"></span>&gt; 95</div>
+        </div>
+        <div id="mapLegendHeat" style="display:none;">
+          <div class="map-legend-row"><span class="map-legend-bar" style="background:#38bdf8;"></span>低 · 经过少</div>
+          <div class="map-legend-row"><span class="map-legend-bar" style="background:#22d3ee;"></span>较低</div>
+          <div class="map-legend-row"><span class="map-legend-bar" style="background:#22c55e;"></span>中等</div>
+          <div class="map-legend-row"><span class="map-legend-bar" style="background:#f59e0b;"></span>较高</div>
+          <div class="map-legend-row"><span class="map-legend-bar" style="background:#ef4444;"></span>高 · 常经过</div>
+        </div>
       </div>
       <button id="mapLegendTab" class="map-legend-tab" type="button" title="展开车速图例" aria-label="展开车速图例">
         车速图例<svg width="9" height="5" viewBox="0 0 9 5"><path d="M1 4L4.5 1L8 4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
@@ -968,6 +1010,42 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   </div>
 </div>
 
+<!-- 5c. 多次轨迹叠加弹窗（只读魔搭本地数据库，热力密度渲染） -->
+<div id="overlayModal" class="modal-backdrop">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h3>🗺️ 轨迹叠加 · 热力密度</h3>
+      <button id="btnOverlayClose" class="detail-close" data-close="overlayModal" type="button">×</button>
+    </div>
+    <div class="ov-body">
+      <div class="ov-toolbar">
+        <label>起 <input id="ovDateFrom" type="date" /></label>
+        <label>止 <input id="ovDateTo" type="date" /></label>
+        <div id="ovQuickRange" class="ov-quick">
+          <button data-days="0" type="button">全部</button>
+          <button data-days="30" type="button">近 30 天</button>
+          <button data-days="90" type="button">近 90 天</button>
+          <button data-days="365" type="button">近一年</button>
+        </div>
+        <button id="ovSelectAll" class="ov-act" type="button">勾选当前区间</button>
+        <button id="ovClearAll" class="ov-act" type="button">清空勾选</button>
+      </div>
+      <div id="ovList" class="ov-list"></div>
+    </div>
+    <div id="ovProgress" class="ov-progress">
+      <div class="ov-progress-text"><span id="ovProgressText">准备中...</span><span id="ovProgressPct">0%</span></div>
+      <div class="ov-progress-bar"><div id="ovProgressFill" class="ov-progress-fill"></div></div>
+    </div>
+    <div class="ov-footer">
+      <div class="ov-summary">已选 <b id="ovSelectedCount">0</b> / 200 条 · 约 <span id="ovPointEstimate">0</span> 点 <span id="ovHint" class="ov-warn"></span></div>
+      <div class="ov-actions">
+        <button id="ovCancelBtn" class="ov-act" type="button" style="display:none;">取消加载</button>
+        <button id="ovSubmit" class="ov-primary" type="button" disabled>叠加渲染</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script>
 (function() {
   "use strict";
@@ -1022,6 +1100,19 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   const tileCache = new Map();
   const trackCache = new Map();
   const BASE_X = [], BASE_Y = [], SEG_COLORS = [];
+
+  // 多次轨迹叠加状态（只读魔搭本地 track_points，单次上限 200 条 / 30000 点）
+  const OVERLAY_MAX_TRIPS = 200;
+  const OVERLAY_MAX_POINTS = 30000;
+  const OVERLAY_BATCH_TRIPS = 20;
+  const HEAT_COLORS = ["#38bdf8", "#22d3ee", "#22c55e", "#f59e0b", "#ef4444"];
+  let overlayActive = false;
+  let overlayTripsData = null;
+  let overlaySelected = new Set();
+  let overlayCancel = false;
+  let overlayRequestGen = 0;
+  let overlayLoading = false;
+  const overlayPointCache = new Map();
   const SEG_C1X = [], SEG_C1Y = [], SEG_C2X = [], SEG_C2Y = [];
 
   const $ = (id) => document.getElementById(id);
@@ -2490,11 +2581,10 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
   });
   document.addEventListener("keydown", function(ev) {
-    if (ev.key === "Escape" && yearDropdownOpen) {
-      closeYearDropdown();
-    } else if (ev.key === "Escape" && $("officialStatsModal").classList.contains("open")) {
-      closeOfficialStatsModal();
-    }
+    if (ev.key !== "Escape") return;
+    if (yearDropdownOpen) { closeYearDropdown(); return; }
+    if ($("overlayModal").classList.contains("open")) { closeOverlayModal(); return; }
+    if ($("officialStatsModal").classList.contains("open")) { closeOfficialStatsModal(); return; }
   });
 
   $("menuBtn").addEventListener("click", function() {
@@ -2723,6 +2813,7 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   }
 
   async function selectTrip(tripId) {
+    if (overlayActive) exitOverlayMode();
     livePollGeneration++;
     liveVehicleFocusPin = null;
     cancelLiveGlide();
@@ -3428,6 +3519,11 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
     const sx = (bx) => (bx - cBx) * worldScale + halfW;
     const sy = (by) => (by - cBy) * worldScale + halfH;
 
+    if (overlayActive && overlayTripsData) {
+      drawOverlayHeatmap(sx, sy);
+      return;
+    }
+
     function fillPillPath(x, y, w, h, r) {
       const rr = Math.min(r, w * 0.5, h * 0.5);
       ctx.beginPath();
@@ -3708,7 +3804,10 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
 
   $("btnZoomIn").addEventListener("click", () => { zoom = Math.min(18, zoom + 0.8); renderMap(); });
   $("btnZoomOut").addEventListener("click", () => { zoom = Math.max(3.5, zoom - 0.8); renderMap(); });
-  $("btnFit").addEventListener("click", () => { setFollowCar(false); fitBounds(); });
+  $("btnFit").addEventListener("click", () => {
+    setFollowCar(false);
+    if (overlayActive) fitOverlayBounds(); else fitBounds();
+  });
   $("btnFollowCar").addEventListener("click", () => { setFollowCar(!followCar); });
 
   function updateMapThemeBtn() {
@@ -3732,6 +3831,14 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   setMapLegendCollapsed(legendCollapsed);
   $("btnLegendCollapse").addEventListener("click", () => setMapLegendCollapsed(true));
   $("mapLegendTab").addEventListener("click", () => setMapLegendCollapsed(false));
+  const LEGEND_CARET_UP = '<svg width="9" height="5" viewBox="0 0 9 5"><path d="M1 4L4.5 1L8 4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>';
+  function setMapLegendMode(heat) {
+    $("mapLegendTitle").textContent = heat ? "热力密度" : "车速 (km/h)";
+    $("mapLegendSpeed").style.display = heat ? "none" : "block";
+    $("mapLegendHeat").style.display = heat ? "block" : "none";
+    $("mapLegendTab").innerHTML = (heat ? "热力图例" : "车速图例") + LEGEND_CARET_UP;
+    $("mapLegend").setAttribute("aria-label", heat ? "热力密度图例" : "车速图例");
+  }
   function syncLegendAboveDock() {
     const dock = $("playbackDock");
     const up = !!(dock && !dock.classList.contains("hidden"));
@@ -3936,12 +4043,17 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
 
   // ==================== 弹窗：充电记录 / 驻车健康 / 运维管理 ====================
   document.querySelectorAll("[data-close]").forEach(btn => {
-    btn.addEventListener("click", () => $(btn.getAttribute("data-close")).classList.remove("open"));
+    btn.addEventListener("click", () => {
+      const id = btn.getAttribute("data-close");
+      if (id === "overlayModal") closeOverlayModal();
+      else $(id).classList.remove("open");
+    });
   });
   document.querySelectorAll(".modal-backdrop").forEach(bd => {
     bd.addEventListener("click", (ev) => {
       if (ev.target === bd) {
-        bd.classList.remove("open");
+        if (bd.id === "overlayModal") closeOverlayModal();
+        else bd.classList.remove("open");
         if (bd.id === "officialStatsModal") $("officialStatsFrame").src = "about:blank";
       }
     });
@@ -4628,6 +4740,342 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
     $("officialStatsModal").classList.add("open");
   });
   $("btnOfficialStatsClose").addEventListener("click", closeOfficialStatsModal);
+
+  // ==================== 多次轨迹叠加（热力密度，纯读魔搭本地数据库） ====================
+  function overlayDateKey(ms) {
+    const d = new Date(Number(ms) || 0);
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+  }
+  function overlayFilteredTrips() {
+    const from = $("ovDateFrom").value;
+    const to = $("ovDateTo").value;
+    const fromMs = from ? new Date(from + "T00:00:00").getTime() : -Infinity;
+    const toMs = to ? new Date(to + "T23:59:59.999").getTime() : Infinity;
+    return allTrips
+      .filter(t => (Number(t.start_time_ms) || 0) >= fromMs && (Number(t.start_time_ms) || 0) <= toMs)
+      .sort((a, b) => Number(b.start_time_ms) - Number(a.start_time_ms));
+  }
+  function overlayTrimSelection() {
+    if (overlaySelected.size <= OVERLAY_MAX_TRIPS) return;
+    const byId = new Map(allTrips.map(t => [t.id, t]));
+    const sorted = Array.from(overlaySelected).sort((a, b) => {
+      const ta = (byId.get(a) && byId.get(a).start_time_ms) || 0;
+      const tb = (byId.get(b) && byId.get(b).start_time_ms) || 0;
+      return tb - ta;
+    });
+    overlaySelected = new Set(sorted.slice(0, OVERLAY_MAX_TRIPS));
+  }
+  function overlayUpdateSummary(list) {
+    const seen = new Set();
+    for (const t of (list || allTrips)) if (overlaySelected.has(t.id)) seen.add(t.id);
+    for (const id of overlaySelected) seen.add(id);
+    let pts = 0;
+    for (const t of allTrips) {
+      if (overlaySelected.has(t.id)) pts += Math.max(0, Number(t.point_count) || 0);
+    }
+    $("ovSelectedCount").textContent = String(seen.size);
+    $("ovPointEstimate").textContent = pts >= 10000 ? (pts / 10000).toFixed(1) + " 万" : String(pts);
+    $("ovSubmit").disabled = seen.size === 0 || overlayLoading;
+    $("ovHint").textContent = seen.size > OVERLAY_MAX_TRIPS
+      ? "（超出 200 条上限，叠加时取最近 200 条）"
+      : (pts > OVERLAY_MAX_POINTS ? "（将自动降采样至 ≤3 万点）" : "");
+  }
+  function renderOverlayList() {
+    const list = overlayFilteredTrips();
+    const html = [];
+    let lastDay = "";
+    for (const t of list) {
+      const hasPts = (Number(t.point_count) || 0) > 0;
+      const day = fmtDateKey(t.start_time_ms);
+      if (day !== lastDay) {
+        const dayCount = list.filter(x => fmtDateKey(x.start_time_ms) === day).length;
+        html.push(
+          '<div class="ov-day-head"><span>' + escHtml(fmtDayTitle(t.start_time_ms)) + " · " + escHtml(day) +
+          '</span><span>' + dayCount + ' 趟</span></div>'
+        );
+        lastDay = day;
+      }
+      const checked = overlaySelected.has(t.id);
+      const names = tripDisplayNames(t);
+      const dist = (Number(t.distance_km) || 0).toFixed(1);
+      html.push(
+        '<div class="ov-row' + (checked ? " checked" : "") + (hasPts ? "" : " disabled") + '" data-tid="' + t.id + '">' +
+          '<input type="checkbox" data-tid="' + t.id + '"' + (checked ? " checked" : "") + (hasPts ? "" : " disabled") + " />" +
+          '<span class="ov-row-time">' + fmtHHMM(t.start_time_ms) + "</span>" +
+          '<span class="ov-row-route">' + escHtml(names.s + " → " + names.e) + "</span>" +
+          '<span class="ov-row-dist">' + dist + " km · " + (Number(t.point_count) || 0) + " 点</span>" +
+        "</div>"
+      );
+    }
+    $("ovList").innerHTML = html.join("") || '<div class="ov-empty">当前时间区间没有行程记录</div>';
+    overlayUpdateSummary(list);
+  }
+  function openOverlayModal() {
+    let minMs = Infinity, maxMs = 0;
+    for (const t of allTrips) {
+      const ms = Number(t.start_time_ms) || 0;
+      if (ms > 0) { if (ms < minMs) minMs = ms; if (ms > maxMs) maxMs = ms; }
+    }
+    if (!isFinite(minMs)) { minMs = Date.now() - 90 * 86400000; maxMs = Date.now(); }
+    const minDate = overlayDateKey(minMs);
+    $("ovDateFrom").dataset.minDate = minDate;
+    $("ovDateFrom").value = minDate;
+    $("ovDateTo").value = overlayDateKey(maxMs);
+    document.querySelectorAll("#ovQuickRange button").forEach(b => {
+      b.classList.toggle("on", b.getAttribute("data-days") === "0");
+    });
+    $("ovProgress").classList.remove("show");
+    $("ovCancelBtn").style.display = "none";
+    renderOverlayList();
+    $("overlayModal").classList.add("open");
+  }
+  function closeOverlayModal() {
+    overlayCancel = true;
+    overlayRequestGen++;
+    overlayLoading = false;
+    $("ovCancelBtn").style.display = "none";
+    $("ovProgress").classList.remove("show");
+    $("overlayModal").classList.remove("open");
+    overlayUpdateSummary(overlayFilteredTrips());
+  }
+  function showOverlayProgress(done, total, points, text, finished) {
+    const pct = total > 0 ? Math.min(100, Math.round(done / total * 100)) : 0;
+    $("ovProgress").classList.add("show");
+    $("ovProgressText").textContent = text + "（" + done + "/" + total + " 条 · " + Number(points).toLocaleString("zh-CN") + " 点）";
+    $("ovProgressPct").textContent = finished ? "完成" : pct + "%";
+    $("ovProgressFill").style.width = (finished ? 100 : Math.max(4, pct)) + "%";
+  }
+  async function runOverlay() {
+    const chosen = allTrips
+      .filter(t => overlaySelected.has(t.id))
+      .sort((a, b) => Number(b.start_time_ms) - Number(a.start_time_ms))
+      .slice(0, OVERLAY_MAX_TRIPS)
+      .map(t => t.id);
+    if (!chosen.length) return;
+    const gen = ++overlayRequestGen;
+    overlayCancel = false;
+    overlayLoading = true;
+    $("ovSubmit").disabled = true;
+    $("ovCancelBtn").style.display = "inline-flex";
+    const results = [];
+    let accPoints = 0;
+    try {
+      for (let i = 0; i < chosen.length && accPoints < OVERLAY_MAX_POINTS; i += OVERLAY_BATCH_TRIPS) {
+        if (overlayCancel || gen !== overlayRequestGen) return;
+        const batch = chosen.slice(i, i + OVERLAY_BATCH_TRIPS);
+        const need = batch.filter(id => !overlayPointCache.has(id));
+        if (need.length) {
+          const budget = Math.min(OVERLAY_MAX_POINTS, OVERLAY_MAX_POINTS - accPoints);
+          showOverlayProgress(i, chosen.length, accPoints, "正在从魔搭数据库读取轨迹...");
+          const res = await apiFetch("./api/tracks/overlay", {
+            method: "POST",
+            json: { trip_ids: need, max_points: budget }
+          });
+          if (overlayCancel || gen !== overlayRequestGen) return;
+          for (const tr of ((res && res.trips) || [])) {
+            overlayPointCache.set(tr.trip_id, tr.points || []);
+          }
+        }
+        let batchPts = 0;
+        for (const id of batch) {
+          const pts = overlayPointCache.get(id) || [];
+          batchPts += pts.length;
+          results.push({ trip_id: id, points: pts });
+        }
+        accPoints += batchPts;
+        showOverlayProgress(Math.min(chosen.length, i + batch.length), chosen.length, accPoints, "正在从魔搭数据库读取轨迹...");
+        await new Promise(r => setTimeout(r, 0));
+      }
+      if (overlayCancel || gen !== overlayRequestGen) return;
+      showOverlayProgress(chosen.length, chosen.length, accPoints, "正在构建热力网格...");
+      await new Promise(r => setTimeout(r, 30));
+      if (overlayCancel || gen !== overlayRequestGen) return;
+      overlayTripsData = results;
+      overlayActive = true;
+      stopPlayback();
+      currentPoints = [];
+      BASE_X.length = 0; BASE_Y.length = 0; SEG_COLORS.length = 0;
+      SEG_C1X.length = 0; SEG_C1Y.length = 0; SEG_C2X.length = 0; SEG_C2Y.length = 0;
+      $("playbackDock").classList.add("hidden");
+      $("mapToast").style.display = accPoints > 0 ? "none" : "block";
+      if (accPoints === 0) $("mapToast").textContent = "所选行程暂无轨迹坐标点";
+      $("btnOverlay").classList.add("active");
+      setMapLegendMode(true);
+      overlayRequestGen++;
+      overlayLoading = false;
+      $("ovCancelBtn").style.display = "none";
+      $("ovProgress").classList.remove("show");
+      $("ovSubmit").disabled = false;
+      $("overlayModal").classList.remove("open");
+      fitOverlayBounds();
+      return;
+    } catch (err) {
+      if (gen === overlayRequestGen) {
+        $("ovProgressText").textContent = "加载失败：" + err.message;
+        $("ovProgressPct").textContent = "失败";
+        $("ovProgressFill").style.width = "100%";
+      }
+    } finally {
+      if (gen === overlayRequestGen) {
+        overlayLoading = false;
+        $("ovCancelBtn").style.display = "none";
+        $("ovSubmit").disabled = false;
+        overlayUpdateSummary(overlayFilteredTrips());
+      }
+    }
+  }
+  function exitOverlayMode() {
+    if (!overlayActive && !overlayTripsData) return;
+    overlayActive = false;
+    overlayTripsData = null;
+    $("btnOverlay").classList.remove("active");
+    setMapLegendMode(false);
+    renderMap();
+  }
+  function fitOverlayBounds() {
+    if (!overlayTripsData || !overlayTripsData.length) { renderMap(); return; }
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const tr of overlayTripsData) {
+      for (const p of (tr.points || [])) {
+        const bx = lon2bx(p[1]), by = lat2by(p[0]);
+        if (bx < minX) minX = bx;
+        if (bx > maxX) maxX = bx;
+        if (by < minY) minY = by;
+        if (by > maxY) maxY = by;
+      }
+    }
+    if (!isFinite(minX)) { renderMap(); return; }
+    centerLon = bx2lon((minX + maxX) * 0.5);
+    centerLat = by2lat((minY + maxY) * 0.5);
+    const spanX = Math.max(1e-6, maxX - minX);
+    const spanY = Math.max(1e-6, maxY - minY);
+    const padW = Math.max(120, (viewW - 310) * 0.72);
+    const padH = Math.max(120, (viewH - 110) * 0.70);
+    zoom = Math.max(4, Math.min(16.6, Math.min(Math.log2(padW / spanX), Math.log2(padH / spanY))));
+    renderMap();
+  }
+  function drawOverlayHeatmap(sx, sy) {
+    const CELL = 14;
+    const cols = Math.ceil(viewW / CELL) + 2;
+    const rows = Math.ceil(viewH / CELL) + 2;
+    const grid = new Int32Array(cols * rows);
+    const segs = [];
+    for (const tr of (overlayTripsData || [])) {
+      const pts = tr.points || [];
+      if (pts.length < 2) continue;
+      for (let i = 0; i < pts.length; i++) {
+        const px = sx(lon2bx(pts[i][1]));
+        const py = sy(lat2by(pts[i][0]));
+        const gx = Math.floor(px / CELL) + 1;
+        const gy = Math.floor(py / CELL) + 1;
+        if (gx >= 0 && gx < cols && gy >= 0 && gy < rows) grid[gy * cols + gx]++;
+      }
+      const p0 = pts[0];
+      segs.push({ x0: sx(lon2bx(p0[1])), y0: sy(lat2by(p0[0])), pts });
+    }
+    ctx.save();
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = mapDark ? "rgba(255,255,255,0.10)" : "rgba(30,41,59,0.12)";
+    for (const s of segs) {
+      ctx.beginPath();
+      ctx.moveTo(s.x0, s.y0);
+      for (let i = 1; i < s.pts.length; i++) {
+        ctx.lineTo(sx(lon2bx(s.pts[i][1])), sy(lat2by(s.pts[i][0])));
+      }
+      ctx.stroke();
+    }
+    const counts = [];
+    for (let k = 0; k < grid.length; k++) if (grid[k] > 0) counts.push(grid[k]);
+    if (counts.length) {
+      counts.sort((a, b) => a - b);
+      const p95 = counts[Math.floor(0.95 * (counts.length - 1))] || 1;
+      const alpha = [0.40, 0.55, 0.68, 0.80, 0.92];
+      for (let level = 0; level < 5; level++) {
+        ctx.fillStyle = HEAT_COLORS[level];
+        ctx.globalAlpha = alpha[level];
+        ctx.beginPath();
+        for (let gy = 0; gy < rows; gy++) {
+          for (let gx = 0; gx < cols; gx++) {
+            const c = grid[gy * cols + gx];
+            if (!c) continue;
+            const lv = Math.min(4, Math.floor(5 * c / p95));
+            if (lv !== level) continue;
+            const cx = (gx - 0.5) * CELL, cy = (gy - 0.5) * CELL;
+            const r = CELL * (0.55 + level * 0.06);
+            ctx.moveTo(cx + r, cy);
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          }
+        }
+        ctx.fill();
+      }
+    }
+    let totalPts = 0;
+    for (const tr of (overlayTripsData || [])) totalPts += (tr.points || []).length;
+    const label = "轨迹叠加 · " + (overlayTripsData || []).length + " 条行程 · " +
+      totalPts.toLocaleString("zh-CN") + " 点（点击左侧单次行程退出）";
+    ctx.globalAlpha = 1;
+    ctx.font = "600 12px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif";
+    const tw = ctx.measureText(label).width;
+    const bx = 16, by = 16, bw = tw + 24, bh = 30;
+    ctx.fillStyle = mapDark ? "rgba(20,26,35,0.92)" : "rgba(255,255,255,0.94)";
+    ctx.strokeStyle = mapDark ? "rgba(255,255,255,0.14)" : "rgba(15,23,42,0.14)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, 8);
+    else ctx.rect(bx, by, bw, bh);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = mapDark ? "#e2e8f0" : "#0f172a";
+    ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    ctx.fillText(label, bx + 12, by + bh / 2);
+    ctx.restore();
+  }
+  $("btnOverlay").addEventListener("click", openOverlayModal);
+  $("ovDateFrom").addEventListener("change", renderOverlayList);
+  $("ovDateTo").addEventListener("change", renderOverlayList);
+  $("ovQuickRange").addEventListener("click", function(ev) {
+    const btn = ev.target.closest("button");
+    if (!btn) return;
+    const days = Number(btn.getAttribute("data-days")) || 0;
+    document.querySelectorAll("#ovQuickRange button").forEach(b => b.classList.toggle("on", b === btn));
+    $("ovDateFrom").value = days ? overlayDateKey(Date.now() - days * 86400000) : ($("ovDateFrom").dataset.minDate || "");
+    $("ovDateTo").value = overlayDateKey(Date.now());
+    renderOverlayList();
+  });
+  $("ovSelectAll").addEventListener("click", function() {
+    for (const t of overlayFilteredTrips()) {
+      if ((Number(t.point_count) || 0) > 0) overlaySelected.add(t.id);
+    }
+    overlayTrimSelection();
+    renderOverlayList();
+  });
+  $("ovClearAll").addEventListener("click", function() {
+    overlaySelected.clear();
+    renderOverlayList();
+  });
+  $("ovList").addEventListener("click", function(ev) {
+    const row = ev.target.closest(".ov-row");
+    if (!row || row.classList.contains("disabled")) return;
+    const tid = Number(row.getAttribute("data-tid"));
+    if (!tid) return;
+    const cb = row.querySelector('input[type="checkbox"]');
+    if (!cb) return;
+    if (ev.target !== cb) cb.checked = !cb.checked;
+    if (cb.checked) overlaySelected.add(tid);
+    else overlaySelected.delete(tid);
+    overlayTrimSelection();
+    renderOverlayList();
+  });
+  $("ovSubmit").addEventListener("click", runOverlay);
+  $("ovCancelBtn").addEventListener("click", function() {
+    overlayCancel = true;
+    overlayRequestGen++;
+    overlayLoading = false;
+    $("ovCancelBtn").style.display = "none";
+    $("ovProgressText").textContent = "已取消加载";
+    $("ovProgressPct").textContent = "已取消";
+    $("ovSubmit").disabled = false;
+  });
 
   $("admRefresh").addEventListener("click", async () => {
     const st = await apiFetch("./api/status");
