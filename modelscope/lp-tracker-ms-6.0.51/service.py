@@ -18,8 +18,8 @@ from db import TrackerDatabase
 from leap_client import LeapClient, LeapSession
 from poller import BackgroundTrackPoller
 
-TRACKER_SERVICE_VERSION = "6.0.50"
-TRACKER_SERVICE_VERSION_CODE = 6_000_050
+TRACKER_SERVICE_VERSION = "6.0.51"
+TRACKER_SERVICE_VERSION_CODE = 6_000_051
 _OFFICIAL_LOG = logging.getLogger("leapauto-official-stats")
 _CN_TZ = _dt.timezone(_dt.timedelta(hours=8))
 WEB_AUTH_COOKIE_NAME = "lp_tracker_session"

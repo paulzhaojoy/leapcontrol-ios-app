@@ -756,10 +756,10 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
           <div class="map-legend-row"><span class="map-legend-bar" style="background:#15803d;"></span>&gt; 95</div>
         </div>
         <div id="mapLegendHeat" style="display:none;">
-          <div class="map-legend-row"><span class="map-legend-bar" style="background:#38bdf8;"></span>低 · 经过少</div>
-          <div class="map-legend-row"><span class="map-legend-bar" style="background:#22d3ee;"></span>较低</div>
-          <div class="map-legend-row"><span class="map-legend-bar" style="background:#22c55e;"></span>中等</div>
-          <div class="map-legend-row"><span class="map-legend-bar" style="background:#f59e0b;"></span>较高</div>
+          <div class="map-legend-row"><span class="map-legend-bar" style="background:#22c55e;"></span>低 · 经过少</div>
+          <div class="map-legend-row"><span class="map-legend-bar" style="background:#a3e635;"></span>较低</div>
+          <div class="map-legend-row"><span class="map-legend-bar" style="background:#facc15;"></span>中等</div>
+          <div class="map-legend-row"><span class="map-legend-bar" style="background:#f97316;"></span>较高</div>
           <div class="map-legend-row"><span class="map-legend-bar" style="background:#ef4444;"></span>高 · 常经过</div>
         </div>
       </div>
@@ -1010,11 +1010,11 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   </div>
 </div>
 
-<!-- 5c. 多次轨迹叠加弹窗（只读魔搭本地数据库，热力密度渲染） -->
+<!-- 5c. 多次轨迹叠加弹窗（只读魔搭本地数据库，道路热度色带渲染） -->
 <div id="overlayModal" class="modal-backdrop">
   <div class="modal-box">
     <div class="modal-header">
-      <h3>🗺️ 轨迹叠加 · 热力密度</h3>
+      <h3>🗺️ 轨迹叠加 · 道路热度</h3>
       <button id="btnOverlayClose" class="detail-close" data-close="overlayModal" type="button">×</button>
     </div>
     <div class="ov-body">
@@ -1105,9 +1105,10 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   const OVERLAY_MAX_TRIPS = 200;
   const OVERLAY_MAX_POINTS = 30000;
   const OVERLAY_BATCH_TRIPS = 20;
-  const HEAT_COLORS = ["#38bdf8", "#22d3ee", "#22c55e", "#f59e0b", "#ef4444"];
+  const HEAT_COLORS = ["#22c55e", "#a3e635", "#facc15", "#f97316", "#ef4444"];
   let overlayActive = false;
   let overlayTripsData = null;
+  let overlayHeatModel = null;
   let overlaySelected = new Set();
   let overlayCancel = false;
   let overlayRequestGen = 0;
@@ -3057,11 +3058,10 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   }
 
   // 与手机 App (TrackReplayDialog) 同款向心 Catmull-Rom + 路口圆角 + 180° 掉头贝塞尔样条拟合
-  function rebuildSplineControls() {
-    const n = BASE_X.length;
-    SEG_C1X.length = 0; SEG_C1Y.length = 0; SEG_C2X.length = 0; SEG_C2Y.length = 0;
-    if (n < 2) return;
-    const refLat = currentPoints.length ? (Number(currentPoints[0].lat) || 30.0) : 30.0;
+  function computeSplineControls(X, Y, refLat) {
+    const n = X.length;
+    const c1x = [], c1y = [], c2x = [], c2y = [];
+    if (n < 2) return { c1x: c1x, c1y: c1y, c2x: c2x, c2y: c2y };
     const cosLat = Math.max(0.2, Math.cos(refLat * Math.PI / 180));
     const metersPerUnit = (40075016.686 * cosLat) / 256.0;
     const eps = 0.20 / metersPerUnit;
@@ -3077,13 +3077,13 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     function findPrevDistinct(idx) {
       for (let k = idx - 1; k >= 0; k--) {
-        if (Math.hypot(BASE_X[idx] - BASE_X[k], BASE_Y[idx] - BASE_Y[k]) > eps) return k;
+        if (Math.hypot(X[idx] - X[k], Y[idx] - Y[k]) > eps) return k;
       }
       return -1;
     }
     function findNextDistinct(idx) {
       for (let k = idx + 1; k < n; k++) {
-        if (Math.hypot(BASE_X[k] - BASE_X[idx], BASE_Y[k] - BASE_Y[idx]) > eps) return k;
+        if (Math.hypot(X[k] - X[idx], Y[k] - Y[idx]) > eps) return k;
       }
       return -1;
     }
@@ -3094,13 +3094,13 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
     const lockedEndY = new Array(n - 1).fill(NaN);
 
     for (let i = 0; i < n - 1; i++) {
-      const p0x = BASE_X[i], p0y = BASE_Y[i];
-      const p1x = BASE_X[i + 1], p1y = BASE_Y[i + 1];
+      const p0x = X[i], p0y = Y[i];
+      const p1x = X[i + 1], p1y = Y[i + 1];
       const dx = p1x - p0x, dy = p1y - p0y;
       const segLen = Math.hypot(dx, dy);
       if (segLen <= eps) {
-        SEG_C1X.push(p0x); SEG_C1Y.push(p0y);
-        SEG_C2X.push(p1x); SEG_C2Y.push(p1y);
+        c1x.push(p0x); c1y.push(p0y);
+        c2x.push(p1x); c2y.push(p1y);
         continue;
       }
       const prevIdx = findPrevDistinct(i);
@@ -3108,13 +3108,13 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
       const cx = dx / segLen, cy = dy / segLen;
       let hasIn = false, uInX = cx, uInY = cy, isStraightApproach = true;
       if (prevIdx >= 0) {
-        const vx = p0x - BASE_X[prevIdx], vy = p0y - BASE_Y[prevIdx];
+        const vx = p0x - X[prevIdx], vy = p0y - Y[prevIdx];
         const len = Math.hypot(vx, vy);
         if (len >= minRoadArm) {
           hasIn = true; uInX = vx / len; uInY = vy / len;
           const prev2Idx = findPrevDistinct(prevIdx);
           if (prev2Idx >= 0) {
-            const v2x = BASE_X[prevIdx] - BASE_X[prev2Idx], v2y = BASE_Y[prevIdx] - BASE_Y[prev2Idx];
+            const v2x = X[prevIdx] - X[prev2Idx], v2y = Y[prevIdx] - Y[prev2Idx];
             const len2 = Math.hypot(v2x, v2y);
             if (len2 >= minRoadArm) isStraightApproach = ((v2x * uInX + v2y * uInY) / len2) >= STRAIGHT_MIN_COS;
           }
@@ -3122,13 +3122,13 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
       }
       let hasOut = false, uOutX = cx, uOutY = cy, isStraightExit = true;
       if (nextIdx >= 0) {
-        const vx = BASE_X[nextIdx] - p1x, vy = BASE_Y[nextIdx] - p1y;
+        const vx = X[nextIdx] - p1x, vy = Y[nextIdx] - p1y;
         const len = Math.hypot(vx, vy);
         if (len >= minRoadArm) {
           hasOut = true; uOutX = vx / len; uOutY = vy / len;
           const next2Idx = findNextDistinct(nextIdx);
           if (next2Idx >= 0) {
-            const v2x = BASE_X[next2Idx] - BASE_X[nextIdx], v2y = BASE_Y[next2Idx] - BASE_Y[nextIdx];
+            const v2x = X[next2Idx] - X[nextIdx], v2y = Y[next2Idx] - Y[nextIdx];
             const len2 = Math.hypot(v2x, v2y);
             if (len2 >= minRoadArm) isStraightExit = ((uOutX * v2x + uOutY * v2y) / len2) >= STRAIGHT_MIN_COS;
           }
@@ -3151,8 +3151,8 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
             const arm1 = Math.max(segLen * 0.25, Math.min(armCap, Math.max(0, -alongIn) + bezierArc));
             lockedStartX[i] = uInX; lockedStartY[i] = uInY;
             lockedEndX[i] = uOutX; lockedEndY[i] = uOutY;
-            SEG_C1X.push(p0x + arm0 * uInX); SEG_C1Y.push(p0y + arm0 * uInY);
-            SEG_C2X.push(p1x - arm1 * uOutX); SEG_C2Y.push(p1y - arm1 * uOutY);
+            c1x.push(p0x + arm0 * uInX); c1y.push(p0y + arm0 * uInY);
+            c2x.push(p1x - arm1 * uOutX); c2y.push(p1y - arm1 * uOutY);
             continue;
           }
         }
@@ -3174,18 +3174,18 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
               const arm1 = Math.max(segLen * 0.12, Math.min(segLen * 0.92, s1 - (1.0 - kappa) * rTurn));
               lockedStartX[i] = uInX; lockedStartY[i] = uInY;
               lockedEndX[i] = uOutX; lockedEndY[i] = uOutY;
-              SEG_C1X.push(p0x + arm0 * uInX); SEG_C1Y.push(p0y + arm0 * uInY);
-              SEG_C2X.push(p1x - arm1 * uOutX); SEG_C2Y.push(p1y - arm1 * uOutY);
+              c1x.push(p0x + arm0 * uInX); c1y.push(p0y + arm0 * uInY);
+              c2x.push(p1x - arm1 * uOutX); c2y.push(p1y - arm1 * uOutY);
               continue;
             }
           }
         }
       }
 
-      const pPrevX = prevIdx >= 0 ? BASE_X[prevIdx] : (p0x - dx);
-      const pPrevY = prevIdx >= 0 ? BASE_Y[prevIdx] : (p0y - dy);
-      const pNextX = nextIdx >= 0 ? BASE_X[nextIdx] : (p1x + dx);
-      const pNextY = nextIdx >= 0 ? BASE_Y[nextIdx] : (p1y + dy);
+      const pPrevX = prevIdx >= 0 ? X[prevIdx] : (p0x - dx);
+      const pPrevY = prevIdx >= 0 ? Y[prevIdx] : (p0y - dy);
+      const pNextX = nextIdx >= 0 ? X[nextIdx] : (p1x + dx);
+      const pNextY = nextIdx >= 0 ? Y[nextIdx] : (p1y + dy);
       const dt0 = Math.sqrt(Math.max(Math.hypot(p0x - pPrevX, p0y - pPrevY), eps));
       const dt1 = Math.sqrt(segLen);
       const dt2 = Math.sqrt(Math.max(Math.hypot(pNextX - p1x, pNextY - p1y), eps));
@@ -3201,22 +3201,33 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
       const m1Len = Math.hypot(m1x, m1y);
       if (m1Len > maxTan && m1Len > 1e-12) { const sc = maxTan / m1Len; m1x *= sc; m1y *= sc; }
 
-      SEG_C1X.push(p0x + m0x / 3.0); SEG_C1Y.push(p0y + m0y / 3.0);
-      SEG_C2X.push(p1x - m1x / 3.0); SEG_C2Y.push(p1y - m1y / 3.0);
+      c1x.push(p0x + m0x / 3.0); c1y.push(p0y + m0y / 3.0);
+      c2x.push(p1x - m1x / 3.0); c2y.push(p1y - m1y / 3.0);
     }
 
     for (let i = 0; i < n - 1; i++) {
-      const segLen = Math.hypot(BASE_X[i + 1] - BASE_X[i], BASE_Y[i + 1] - BASE_Y[i]);
+      const segLen = Math.hypot(X[i + 1] - X[i], Y[i + 1] - Y[i]);
       if (segLen <= eps) continue;
       const arm = Math.min(segLen * (TENSION / 3.0), maxGeneralArm);
       if (i > 0 && isNaN(lockedStartX[i]) && !isNaN(lockedEndX[i - 1])) {
-        SEG_C1X[i] = BASE_X[i] + arm * lockedEndX[i - 1];
-        SEG_C1Y[i] = BASE_Y[i] + arm * lockedEndY[i - 1];
+        c1x[i] = X[i] + arm * lockedEndX[i - 1];
+        c1y[i] = Y[i] + arm * lockedEndY[i - 1];
       }
       if (i + 1 < n - 1 && isNaN(lockedEndX[i]) && !isNaN(lockedStartX[i + 1])) {
-        SEG_C2X[i] = BASE_X[i + 1] - arm * lockedStartX[i + 1];
-        SEG_C2Y[i] = BASE_Y[i + 1] - arm * lockedStartY[i + 1];
+        c2x[i] = X[i + 1] - arm * lockedStartX[i + 1];
+        c2y[i] = Y[i + 1] - arm * lockedStartY[i + 1];
       }
+    }
+    return { c1x, c1y, c2x, c2y };
+  }
+
+  function rebuildSplineControls() {
+    const refLat = currentPoints.length ? (Number(currentPoints[0].lat) || 30.0) : 30.0;
+    const c = computeSplineControls(BASE_X, BASE_Y, refLat);
+    SEG_C1X.length = 0; SEG_C1Y.length = 0; SEG_C2X.length = 0; SEG_C2Y.length = 0;
+    for (let i = 0; i < c.c1x.length; i++) {
+      SEG_C1X.push(c.c1x[i]); SEG_C1Y.push(c.c1y[i]);
+      SEG_C2X.push(c.c2x[i]); SEG_C2Y.push(c.c2y[i]);
     }
   }
 
@@ -3833,11 +3844,11 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   $("mapLegendTab").addEventListener("click", () => setMapLegendCollapsed(false));
   const LEGEND_CARET_UP = '<svg width="9" height="5" viewBox="0 0 9 5"><path d="M1 4L4.5 1L8 4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>';
   function setMapLegendMode(heat) {
-    $("mapLegendTitle").textContent = heat ? "热力密度" : "车速 (km/h)";
+    $("mapLegendTitle").textContent = heat ? "道路热度" : "车速 (km/h)";
     $("mapLegendSpeed").style.display = heat ? "none" : "block";
     $("mapLegendHeat").style.display = heat ? "block" : "none";
-    $("mapLegendTab").innerHTML = (heat ? "热力图例" : "车速图例") + LEGEND_CARET_UP;
-    $("mapLegend").setAttribute("aria-label", heat ? "热力密度图例" : "车速图例");
+    $("mapLegendTab").innerHTML = (heat ? "道路热度图例" : "车速图例") + LEGEND_CARET_UP;
+    $("mapLegend").setAttribute("aria-label", heat ? "道路热度图例" : "车速图例");
   }
   function syncLegendAboveDock() {
     const dock = $("playbackDock");
@@ -4741,7 +4752,7 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   });
   $("btnOfficialStatsClose").addEventListener("click", closeOfficialStatsModal);
 
-  // ==================== 多次轨迹叠加（热力密度，纯读魔搭本地数据库） ====================
+  // ==================== 多次轨迹叠加（道路热度色带，纯读魔搭本地数据库） ====================
   function overlayDateKey(ms) {
     const d = new Date(Number(ms) || 0);
     return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
@@ -4887,10 +4898,11 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
         await new Promise(r => setTimeout(r, 0));
       }
       if (overlayCancel || gen !== overlayRequestGen) return;
-      showOverlayProgress(chosen.length, chosen.length, accPoints, "正在构建热力网格...");
+      showOverlayProgress(chosen.length, chosen.length, accPoints, "正在构建道路热度...");
       await new Promise(r => setTimeout(r, 30));
       if (overlayCancel || gen !== overlayRequestGen) return;
       overlayTripsData = results;
+      overlayHeatModel = buildOverlayHeatModel(results);
       overlayActive = true;
       stopPlayback();
       currentPoints = [];
@@ -4928,6 +4940,7 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
     if (!overlayActive && !overlayTripsData) return;
     overlayActive = false;
     overlayTripsData = null;
+    overlayHeatModel = null;
     $("btnOverlay").classList.remove("active");
     setMapLegendMode(false);
     renderMap();
@@ -4954,66 +4967,153 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
     zoom = Math.max(4, Math.min(16.6, Math.min(Math.log2(padW / spanX), Math.log2(padH / spanY))));
     renderMap();
   }
-  function drawOverlayHeatmap(sx, sy) {
-    const CELL = 14;
-    const cols = Math.ceil(viewW / CELL) + 2;
-    const rows = Math.ceil(viewH / CELL) + 2;
-    const grid = new Int32Array(cols * rows);
-    const segs = [];
-    for (const tr of (overlayTripsData || [])) {
+  // 按「经过该路段的行程条数」统计道路热度（约 25m 地理网格，缩放平移不漂色）
+  // 与单次行程完全一致的向心 Catmull-Rom + 路口圆角贝塞尔平滑，逐段按热度着色
+  function buildOverlayHeatModel(trips) {
+    let refLat = 30.0;
+    for (const tr of (trips || [])) {
+      const p0 = tr.points && tr.points[0];
+      const lat = p0 ? Number(p0[0]) : NaN;
+      if (isFinite(lat) && Math.abs(lat) <= 85) { refLat = lat; break; }
+    }
+    const cosLat = Math.max(0.2, Math.cos(refLat * Math.PI / 180));
+    const metersPerUnit = (40075016.686 * cosLat) / 256.0;
+    const cell = 25.0 / metersPerUnit;
+    const raw = new Map();
+    for (const tr of (trips || [])) {
       const pts = tr.points || [];
       if (pts.length < 2) continue;
+      const seen = new Set();
       for (let i = 0; i < pts.length; i++) {
-        const px = sx(lon2bx(pts[i][1]));
-        const py = sy(lat2by(pts[i][0]));
-        const gx = Math.floor(px / CELL) + 1;
-        const gy = Math.floor(py / CELL) + 1;
-        if (gx >= 0 && gx < cols && gy >= 0 && gy < rows) grid[gy * cols + gx]++;
+        const lat = Number(pts[i][0]), lon = Number(pts[i][1]);
+        if (!isFinite(lat) || !isFinite(lon)) continue;
+        const k = Math.floor(lon2bx(lon) / cell) + "," + Math.floor(lat2by(lat) / cell);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        raw.set(k, (raw.get(k) || 0) + 1);
       }
-      const p0 = pts[0];
-      segs.push({ x0: sx(lon2bx(p0[1])), y0: sy(lat2by(p0[0])), pts });
     }
+    // 3x3 加权平滑（中心 4 / 正交 2 / 对角 1），消除相邻网格色块跳变
+    const heat = new Map();
+    for (const entry of raw) {
+      const parts = entry[0].split(",");
+      const gx = +parts[0], gy = +parts[1], c = entry[1];
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const w = (dx === 0 && dy === 0) ? 4 : ((dx === 0 || dy === 0) ? 2 : 1);
+          const nk = (gx + dx) + "," + (gy + dy);
+          heat.set(nk, (heat.get(nk) || 0) + c * w / 16);
+        }
+      }
+    }
+    const vals = [];
+    for (const v of heat.values()) if (v > 0.001) vals.push(v);
+    vals.sort((a, b) => a - b);
+    const p95 = vals.length ? Math.max(0.25, vals[Math.floor(0.95 * (vals.length - 1))]) : 1;
+    const getLevel = (bx, by) => {
+      const k = Math.floor(bx / cell) + "," + Math.floor(by / cell);
+      const v = heat.get(k);
+      if (v == null || v <= 0.001) return -1;
+      return Math.min(4, Math.floor(5 * v / p95));
+    };
+    // 预计算每条行程的平滑样条与逐段热度等级，平移缩放时只需重绘
+    const prepared = [];
+    for (const tr of (trips || [])) {
+      const pts = tr.points || [];
+      if (pts.length < 2) continue;
+      const X = new Array(pts.length), Y = new Array(pts.length);
+      for (let i = 0; i < pts.length; i++) {
+        X[i] = lon2bx(Number(pts[i][1]));
+        Y[i] = lat2by(Number(pts[i][0]));
+      }
+      const c = computeSplineControls(X, Y, Number(pts[0][0]) || refLat);
+      const levels = new Array(pts.length - 1);
+      for (let i = 0; i < pts.length - 1; i++) {
+        const mx = (X[i] + 3 * c.c1x[i] + 3 * c.c2x[i] + X[i + 1]) / 8;
+        const my = (Y[i] + 3 * c.c1y[i] + 3 * c.c2y[i] + Y[i + 1]) / 8;
+        let lv = getLevel(mx, my);
+        if (lv < 0) lv = Math.max(0, getLevel(X[i], Y[i]));
+        levels[i] = lv;
+      }
+      prepared.push({ X, Y, c, levels });
+    }
+    return { cell, p95, getLevel, prepared };
+  }
+
+  function drawOverlayHeatmap(sx, sy) {
+    const model = overlayHeatModel || (overlayHeatModel = buildOverlayHeatModel(overlayTripsData));
+    const prepared = model.prepared;
     ctx.save();
     ctx.lineCap = "round"; ctx.lineJoin = "round";
-    ctx.lineWidth = 1.1;
-    ctx.strokeStyle = mapDark ? "rgba(255,255,255,0.10)" : "rgba(30,41,59,0.12)";
-    for (const s of segs) {
+
+    const baseW = Math.max(5.5, Math.min(8.0, 6.2 + (zoom - 10) * 0.18));
+    const coreW = Math.max(3.4, Math.min(5.6, 4.4 + (zoom - 10) * 0.14));
+
+    // 1. 淡底轨：低热度道路也保持连续，不出现断点
+    ctx.lineWidth = baseW;
+    ctx.strokeStyle = mapDark ? "rgba(148,163,184,0.20)" : "rgba(100,116,139,0.22)";
+    for (const t of prepared) {
       ctx.beginPath();
-      ctx.moveTo(s.x0, s.y0);
-      for (let i = 1; i < s.pts.length; i++) {
-        ctx.lineTo(sx(lon2bx(s.pts[i][1])), sy(lat2by(s.pts[i][0])));
+      ctx.moveTo(sx(t.X[0]), sy(t.Y[0]));
+      for (let i = 0; i < t.c.c1x.length; i++) {
+        ctx.bezierCurveTo(
+          sx(t.c.c1x[i]), sy(t.c.c1y[i]),
+          sx(t.c.c2x[i]), sy(t.c.c2y[i]),
+          sx(t.X[i + 1]), sy(t.Y[i + 1])
+        );
       }
       ctx.stroke();
     }
-    const counts = [];
-    for (let k = 0; k < grid.length; k++) if (grid[k] > 0) counts.push(grid[k]);
-    if (counts.length) {
-      counts.sort((a, b) => a - b);
-      const p95 = counts[Math.floor(0.95 * (counts.length - 1))] || 1;
-      const alpha = [0.40, 0.55, 0.68, 0.80, 0.92];
-      for (let level = 0; level < 5; level++) {
-        ctx.fillStyle = HEAT_COLORS[level];
-        ctx.globalAlpha = alpha[level];
+
+    // 2. 高热度（橙/红）外发光，模拟高德拥堵光晕
+    ctx.lineWidth = coreW + 4.5;
+    ctx.globalAlpha = 0.22;
+    for (const t of prepared) {
+      let i = 0;
+      while (i < t.levels.length) {
+        const lv = t.levels[i];
+        if (lv < 3) { i++; continue; }
         ctx.beginPath();
-        for (let gy = 0; gy < rows; gy++) {
-          for (let gx = 0; gx < cols; gx++) {
-            const c = grid[gy * cols + gx];
-            if (!c) continue;
-            const lv = Math.min(4, Math.floor(5 * c / p95));
-            if (lv !== level) continue;
-            const cx = (gx - 0.5) * CELL, cy = (gy - 0.5) * CELL;
-            const r = CELL * (0.55 + level * 0.06);
-            ctx.moveTo(cx + r, cy);
-            ctx.arc(cx, cy, r, 0, Math.PI * 2);
-          }
+        ctx.moveTo(sx(t.X[i]), sy(t.Y[i]));
+        while (i < t.levels.length && t.levels[i] === lv) {
+          ctx.bezierCurveTo(
+            sx(t.c.c1x[i]), sy(t.c.c1y[i]),
+            sx(t.c.c2x[i]), sy(t.c.c2y[i]),
+            sx(t.X[i + 1]), sy(t.Y[i + 1])
+          );
+          i++;
         }
-        ctx.fill();
+        ctx.strokeStyle = HEAT_COLORS[lv];
+        ctx.stroke();
       }
     }
+
+    // 3. 连续平滑拥堵色带（相邻同色段合并绘制，无圆点）
+    ctx.globalAlpha = 0.94;
+    ctx.lineWidth = coreW;
+    for (const t of prepared) {
+      let i = 0;
+      while (i < t.levels.length) {
+        const lv = Math.max(0, t.levels[i]);
+        ctx.beginPath();
+        ctx.moveTo(sx(t.X[i]), sy(t.Y[i]));
+        while (i < t.levels.length && Math.max(0, t.levels[i]) === lv) {
+          ctx.bezierCurveTo(
+            sx(t.c.c1x[i]), sy(t.c.c1y[i]),
+            sx(t.c.c2x[i]), sy(t.c.c2y[i]),
+            sx(t.X[i + 1]), sy(t.Y[i + 1])
+          );
+          i++;
+        }
+        ctx.strokeStyle = HEAT_COLORS[lv];
+        ctx.stroke();
+      }
+    }
+
     let totalPts = 0;
     for (const tr of (overlayTripsData || [])) totalPts += (tr.points || []).length;
     const label = "轨迹叠加 · " + (overlayTripsData || []).length + " 条行程 · " +
-      totalPts.toLocaleString("zh-CN") + " 点（点击左侧单次行程退出）";
+      totalPts.toLocaleString("zh-CN") + " 点（道路热度，点击左侧单次行程退出）";
     ctx.globalAlpha = 1;
     ctx.font = "600 12px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif";
     const tw = ctx.measureText(label).width;
