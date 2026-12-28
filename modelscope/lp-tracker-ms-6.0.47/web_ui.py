@@ -4782,6 +4782,11 @@ function msToLocal(ms) {
   if (!ms) return "--";
   return new Date(Number(ms) + 8 * 3600000).toISOString().slice(0,16).replace("T"," ");
 }
+function fmtDurMin(min) {
+  const m = Math.max(0, Math.round(Number(min) || 0));
+  const h = Math.floor(m / 60), rest = m % 60;
+  return h > 0 ? (h + "小时" + rest + "分钟") : (rest + "分钟");
+}
 function addDays(day, n) { const d = new Date(day + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0,10); }
 function toast(msg) { $("toast").textContent = msg; $("toast").style.display = "block"; setTimeout(() => $("toast").style.display = "none", 2800); }
 async function api(path, opts) {
@@ -4810,24 +4815,33 @@ async function loadAll() {
 function initRange() {
   const yesterday = addDays(STATS.today, -1);
   $("startDate").max = yesterday; $("endDate").max = yesterday;
-  applyQuick("thisWeek", false);
+  const tw = (STATS.periods || {}).thisWeek;
+  // 周一等本周尚无完整日时，默认展示上一个完整周，避免只显示昨天或空区间
+  applyQuick(tw && tw.start === yesterday ? "lastWeek" : "thisWeek", false);
 }
 function applyQuick(key, rerender = true) {
   if (key === "custom") { $("quickRange").value = "custom"; return; }
   const cfg = (STATS.periods || {})[key]; if (!cfg) return;
+  const yesterday = addDays(STATS.today, -1);
+  const end = cfg.end > yesterday ? yesterday : cfg.end;
+  let start = cfg.start > yesterday ? yesterday : cfg.start;
+  if (start > end) start = end;
   $("quickRange").value = key;
-  $("startDate").value = cfg.start; $("endDate").value = cfg.end;
-  curRange = { start: cfg.start, end: cfg.end, label: cfg.label };
+  $("startDate").value = start; $("endDate").value = end;
+  curRange = { start, end, label: cfg.label };
   hoverIdx = -1;
   if (rerender && STATS) render();
 }
 function applyCustom() {
   if (!STATS) return;
-  const a = $("startDate").value, b = $("endDate").value;
+  let a = $("startDate").value, b = $("endDate").value;
   const yesterday = addDays(STATS.today, -1);
   if (!a || !b) { toast("请选择起止日期"); return; }
-  if (a > b) { toast("开始日期不能晚于结束日期"); return; }
-  if (b >= STATS.today) { $("endDate").value = yesterday; toast("今天未结束，不呈现官方数据"); return; }
+  let adjusted = false;
+  if (a > yesterday) { a = yesterday; $("startDate").value = a; adjusted = true; }
+  if (b > yesterday) { b = yesterday; $("endDate").value = b; adjusted = true; }
+  if (a > b) { b = a; $("endDate").value = b; adjusted = true; }
+  if (adjusted) toast("已校正为不超过昨天且开始日期不晚于结束日期");
   $("quickRange").value = "custom";
   curRange = { start: a, end: b, label: a + " ~ " + b };
   hoverIdx = -1;
@@ -4965,7 +4979,7 @@ function drawTable() {
       const delta = c.delta_kwh;
       const cls = delta == null || Math.abs(delta) < 0.2 ? "ok" : "warn";
       const soc = (c.soc_start != null || c.soc_end != null) ? `${c.soc_start == null ? "--" : n1(c.soc_start)}% → ${c.soc_end == null ? "--" : n1(c.soc_end)}%` : "--";
-      h += `<tr><td>${s} ~ ${e.slice(5)}</td><td>${dur} 分钟</td><td class="${c.charge_type === "QUICK" ? "tag-fast" : "tag-slow"}">${c.charge_type === "QUICK" ? "快充" : c.charge_type === "SLOW" ? "慢充" : esc(c.charge_type)}</td>
+      h += `<tr><td>${s} ~ ${e.slice(5)}</td><td>${fmtDurMin(dur)}</td><td class="${c.charge_type === "QUICK" ? "tag-fast" : "tag-slow"}">${c.charge_type === "QUICK" ? "快充" : c.charge_type === "SLOW" ? "慢充" : esc(c.charge_type)}</td>
         <td class="num">${n2(c.energy_kwh)}</td><td class="num">${c.matched_ledger_energy_kwh == null ? "--" : n2(c.matched_ledger_energy_kwh)}</td>
         <td class="num delta ${cls}">${delta == null ? "--" : (delta >= 0 ? "+" : "") + n2(delta)}</td><td>${soc}</td>
         <td>${c.matched ? '<span class="badge ok">已匹配</span>' : '<span class="badge warn">未匹配</span>'}</td></tr>`;

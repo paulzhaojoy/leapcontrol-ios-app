@@ -18,8 +18,8 @@ from db import TrackerDatabase
 from leap_client import LeapClient, LeapSession
 from poller import BackgroundTrackPoller
 
-TRACKER_SERVICE_VERSION = "6.0.46"
-TRACKER_SERVICE_VERSION_CODE = 6_000_046
+TRACKER_SERVICE_VERSION = "6.0.47"
+TRACKER_SERVICE_VERSION_CODE = 6_000_047
 _OFFICIAL_LOG = logging.getLogger("leapauto-official-stats")
 _CN_TZ = _dt.timezone(_dt.timedelta(hours=8))
 WEB_AUTH_COOKIE_NAME = "lp_tracker_session"
@@ -1002,11 +1002,16 @@ class TrackerService:
         today = self._official_today_cn()
         today_d = _dt.date.fromisoformat(today)
         monday = today_d - _dt.timedelta(days=today_d.weekday())
+        yesterday_d = today_d - _dt.timedelta(days=1)
+        yesterday = yesterday_d.isoformat()
+        # 周一（或本周尚无完整日）时 monday == today > yesterday，start 必须收敛到昨天，
+        # 保证任何快捷区间的起始日都不晚于结束日。
+        this_week_start = min(monday, yesterday_d)
         periods = {
             "thisWeek": {
-                "label": "本周一 ~ 昨天",
-                "start": monday.isoformat(),
-                "end": (today_d - _dt.timedelta(days=1)).isoformat(),
+                "label": "本周一 ~ 昨天" if monday <= yesterday_d else "昨天（本周尚无完整日）",
+                "start": this_week_start.isoformat(),
+                "end": yesterday,
             },
             "lastWeek": {
                 "label": "上周一 ~ 上周日",
@@ -1044,7 +1049,6 @@ class TrackerService:
                     "getLastNweeks100kmECAndRank", "getPlugInLastNweeks100kmEC",
                 ],
             }
-        yesterday = (today_d - _dt.timedelta(days=1)).isoformat()
         raw_daily = self.db.list_official_daily_stats(effective_vin, end_day=yesterday)
         daily = []
         for r in raw_daily:
