@@ -2310,10 +2310,11 @@ class TrackerDatabase:
         max_points: int = 30000,
         min_move_m: float = 5.0,
     ) -> Dict[str, Any]:
-        """多次轨迹叠加专用：只读本地 track_points 表，返回精简 [lat, lon] 数组。
+        """多次轨迹叠加专用：只读本地 track_points 表，返回精简 [lat, lon, speed_kmh] 数组。
 
         不访问零跑官方云接口。先做相邻点空间去重（默认 5 米），再按各行程点数占比分配
-        预算做等间隔降采样，保证返回总点数不超过 max_points（硬顶 30000）。
+        预算做等间隔降采样，保证返回总点数不超过 max_points（硬顶 30000）；保留车速
+        供前端按与单次行程一致的车速色阶叠加着色。
         """
         clean_ids: List[int] = []
         seen = set()
@@ -2336,7 +2337,7 @@ class TrackerDatabase:
             cur = conn.cursor()
             cur.execute(
                 self._sql(
-                    "SELECT trip_id, ts_ms, lat, lon FROM track_points "
+                    "SELECT trip_id, ts_ms, lat, lon, speed_kmh FROM track_points "
                     f"WHERE trip_id IN ({placeholders}) ORDER BY trip_id ASC, ts_ms ASC, id ASC"
                 ),
                 tuple(clean_ids),
@@ -2346,7 +2347,7 @@ class TrackerDatabase:
             return rows
 
         rows = self._run_with_retry(_exec)
-        grouped: Dict[int, List[Tuple[float, float]]] = {}
+        grouped: Dict[int, List[Tuple[float, float, float]]] = {}
         for r in rows:
             try:
                 tid = int(r["trip_id"])
@@ -2356,19 +2357,23 @@ class TrackerDatabase:
                 continue
             if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
                 continue
+            try:
+                spd = max(0.0, float(r.get("speed_kmh") or 0.0))
+            except (TypeError, ValueError):
+                spd = 0.0
             pts = grouped.setdefault(tid, [])
             if pts:
-                plat, plon = pts[-1]
+                plat, plon, _ = pts[-1]
                 if haversine_km(plat, plon, lat, lon) * 1000.0 < min_move_m:
                     continue
-            pts.append((lat, lon))
+            pts.append((lat, lon, spd))
 
         raw_points = sum(len(v) for v in grouped.values())
         if raw_points <= budget:
             trips = [
                 {
                     "trip_id": tid,
-                    "points": [[round(a, 6), round(b, 6)] for a, b in grouped.get(tid, [])],
+                    "points": [[round(a, 6), round(b, 6), round(c, 1)] for a, b, c in grouped.get(tid, [])],
                 }
                 for tid in clean_ids
             ]
@@ -2429,7 +2434,7 @@ class TrackerDatabase:
             trips.append(
                 {
                     "trip_id": tid,
-                    "points": [[round(a, 6), round(b, 6)] for a, b in sampled],
+                    "points": [[round(a, 6), round(b, 6), round(c, 1)] for a, b, c in sampled],
                 }
             )
             total_out += len(sampled)

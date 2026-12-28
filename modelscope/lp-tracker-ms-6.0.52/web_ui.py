@@ -741,7 +741,7 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
       </div>
 
       <!-- 地图左下角紧凑车速图例（与 speedColor 速度色阶一致，可折叠到底边） -->
-      <div id="mapLegend" class="map-legend" aria-label="图例">
+      <div id="mapLegend" class="map-legend" aria-label="车速图例">
         <div class="map-legend-head">
           <span id="mapLegendTitle">车速 (km/h)</span>
           <button id="btnLegendCollapse" class="map-legend-toggle" type="button" title="收起图例" aria-label="收起图例">
@@ -754,13 +754,6 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
           <div class="map-legend-row"><span class="map-legend-bar" style="background:#22c55e;"></span>30 ~ 55</div>
           <div class="map-legend-row"><span class="map-legend-bar" style="background:#16a34a;"></span>55 ~ 95</div>
           <div class="map-legend-row"><span class="map-legend-bar" style="background:#15803d;"></span>&gt; 95</div>
-        </div>
-        <div id="mapLegendHeat" style="display:none;">
-          <div class="map-legend-row"><span class="map-legend-bar" style="background:#22c55e;"></span>低 · 经过少</div>
-          <div class="map-legend-row"><span class="map-legend-bar" style="background:#a3e635;"></span>较低</div>
-          <div class="map-legend-row"><span class="map-legend-bar" style="background:#facc15;"></span>中等</div>
-          <div class="map-legend-row"><span class="map-legend-bar" style="background:#f97316;"></span>较高</div>
-          <div class="map-legend-row"><span class="map-legend-bar" style="background:#ef4444;"></span>高 · 常经过</div>
         </div>
       </div>
       <button id="mapLegendTab" class="map-legend-tab" type="button" title="展开车速图例" aria-label="展开车速图例">
@@ -1010,11 +1003,11 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   </div>
 </div>
 
-<!-- 5c. 多次轨迹叠加弹窗（只读魔搭本地数据库，道路热度色带渲染） -->
+<!-- 5c. 多次轨迹叠加弹窗（只读魔搭本地数据库，按车速着色叠加） -->
 <div id="overlayModal" class="modal-backdrop">
   <div class="modal-box">
     <div class="modal-header">
-      <h3>🗺️ 轨迹叠加 · 道路热度</h3>
+      <h3>🗺️ 轨迹叠加 · 按车速着色</h3>
       <button id="btnOverlayClose" class="detail-close" data-close="overlayModal" type="button">×</button>
     </div>
     <div class="ov-body">
@@ -1105,10 +1098,8 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   const OVERLAY_MAX_TRIPS = 200;
   const OVERLAY_MAX_POINTS = 30000;
   const OVERLAY_BATCH_TRIPS = 20;
-  const HEAT_COLORS = ["#22c55e", "#a3e635", "#facc15", "#f97316", "#ef4444"];
   let overlayActive = false;
   let overlayTripsData = null;
-  let overlayHeatModel = null;
   let overlaySelected = new Set();
   let overlayCancel = false;
   let overlayRequestGen = 0;
@@ -3531,7 +3522,7 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
     const sy = (by) => (by - cBy) * worldScale + halfH;
 
     if (overlayActive && overlayTripsData) {
-      drawOverlayHeatmap(sx, sy);
+      drawOverlayTracks(sx, sy);
       return;
     }
 
@@ -3842,14 +3833,6 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   setMapLegendCollapsed(legendCollapsed);
   $("btnLegendCollapse").addEventListener("click", () => setMapLegendCollapsed(true));
   $("mapLegendTab").addEventListener("click", () => setMapLegendCollapsed(false));
-  const LEGEND_CARET_UP = '<svg width="9" height="5" viewBox="0 0 9 5"><path d="M1 4L4.5 1L8 4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>';
-  function setMapLegendMode(heat) {
-    $("mapLegendTitle").textContent = heat ? "道路热度" : "车速 (km/h)";
-    $("mapLegendSpeed").style.display = heat ? "none" : "block";
-    $("mapLegendHeat").style.display = heat ? "block" : "none";
-    $("mapLegendTab").innerHTML = (heat ? "道路热度图例" : "车速图例") + LEGEND_CARET_UP;
-    $("mapLegend").setAttribute("aria-label", heat ? "道路热度图例" : "车速图例");
-  }
   function syncLegendAboveDock() {
     const dock = $("playbackDock");
     const up = !!(dock && !dock.classList.contains("hidden"));
@@ -4752,7 +4735,7 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   });
   $("btnOfficialStatsClose").addEventListener("click", closeOfficialStatsModal);
 
-  // ==================== 多次轨迹叠加（道路热度色带，纯读魔搭本地数据库） ====================
+  // ==================== 多次轨迹叠加（按车速着色，纯读魔搭本地数据库） ====================
   function overlayDateKey(ms) {
     const d = new Date(Number(ms) || 0);
     return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
@@ -4898,11 +4881,10 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
         await new Promise(r => setTimeout(r, 0));
       }
       if (overlayCancel || gen !== overlayRequestGen) return;
-      showOverlayProgress(chosen.length, chosen.length, accPoints, "正在构建道路热度...");
+      showOverlayProgress(chosen.length, chosen.length, accPoints, "正在渲染叠加轨迹...");
       await new Promise(r => setTimeout(r, 30));
       if (overlayCancel || gen !== overlayRequestGen) return;
       overlayTripsData = results;
-      overlayHeatModel = buildOverlayHeatModel(results);
       overlayActive = true;
       stopPlayback();
       currentPoints = [];
@@ -4912,7 +4894,6 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
       $("mapToast").style.display = accPoints > 0 ? "none" : "block";
       if (accPoints === 0) $("mapToast").textContent = "所选行程暂无轨迹坐标点";
       $("btnOverlay").classList.add("active");
-      setMapLegendMode(true);
       overlayRequestGen++;
       overlayLoading = false;
       $("ovCancelBtn").style.display = "none";
@@ -4940,9 +4921,7 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
     if (!overlayActive && !overlayTripsData) return;
     overlayActive = false;
     overlayTripsData = null;
-    overlayHeatModel = null;
     $("btnOverlay").classList.remove("active");
-    setMapLegendMode(false);
     renderMap();
   }
   function fitOverlayBounds() {
@@ -4967,153 +4946,67 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
     zoom = Math.max(4, Math.min(16.6, Math.min(Math.log2(padW / spanX), Math.log2(padH / spanY))));
     renderMap();
   }
-  // 按「经过该路段的行程条数」统计道路热度（约 25m 地理网格，缩放平移不漂色）
-  // 与单次行程完全一致的向心 Catmull-Rom + 路口圆角贝塞尔平滑，逐段按热度着色
-  function buildOverlayHeatModel(trips) {
-    let refLat = 30.0;
-    for (const tr of (trips || [])) {
-      const p0 = tr.points && tr.points[0];
-      const lat = p0 ? Number(p0[0]) : NaN;
-      if (isFinite(lat) && Math.abs(lat) <= 85) { refLat = lat; break; }
-    }
-    const cosLat = Math.max(0.2, Math.cos(refLat * Math.PI / 180));
-    const metersPerUnit = (40075016.686 * cosLat) / 256.0;
-    const cell = 25.0 / metersPerUnit;
-    const raw = new Map();
-    for (const tr of (trips || [])) {
+  // 多轨迹叠加：每条轨迹沿用单次行程同款向心 Catmull-Rom + 路口圆角贝塞尔平滑与车速 5 档着色
+  function drawOverlayTracks(sx, sy) {
+    const trips = overlayTripsData || [];
+    ctx.save();
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    const railW = Math.max(5.3, Math.min(7.0, 5.8 + (zoom - 10) * 0.15));
+    const coreW = Math.max(3.4, Math.min(4.8, 4.0 + (zoom - 10) * 0.12));
+
+    for (const tr of trips) {
       const pts = tr.points || [];
       if (pts.length < 2) continue;
-      const seen = new Set();
-      for (let i = 0; i < pts.length; i++) {
-        const lat = Number(pts[i][0]), lon = Number(pts[i][1]);
-        if (!isFinite(lat) || !isFinite(lon)) continue;
-        const k = Math.floor(lon2bx(lon) / cell) + "," + Math.floor(lat2by(lat) / cell);
-        if (seen.has(k)) continue;
-        seen.add(k);
-        raw.set(k, (raw.get(k) || 0) + 1);
-      }
-    }
-    // 3x3 加权平滑（中心 4 / 正交 2 / 对角 1），消除相邻网格色块跳变
-    const heat = new Map();
-    for (const entry of raw) {
-      const parts = entry[0].split(",");
-      const gx = +parts[0], gy = +parts[1], c = entry[1];
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          const w = (dx === 0 && dy === 0) ? 4 : ((dx === 0 || dy === 0) ? 2 : 1);
-          const nk = (gx + dx) + "," + (gy + dy);
-          heat.set(nk, (heat.get(nk) || 0) + c * w / 16);
-        }
-      }
-    }
-    const vals = [];
-    for (const v of heat.values()) if (v > 0.001) vals.push(v);
-    vals.sort((a, b) => a - b);
-    const p95 = vals.length ? Math.max(0.25, vals[Math.floor(0.95 * (vals.length - 1))]) : 1;
-    const getLevel = (bx, by) => {
-      const k = Math.floor(bx / cell) + "," + Math.floor(by / cell);
-      const v = heat.get(k);
-      if (v == null || v <= 0.001) return -1;
-      return Math.min(4, Math.floor(5 * v / p95));
-    };
-    // 预计算每条行程的平滑样条与逐段热度等级，平移缩放时只需重绘
-    const prepared = [];
-    for (const tr of (trips || [])) {
-      const pts = tr.points || [];
-      if (pts.length < 2) continue;
-      const X = new Array(pts.length), Y = new Array(pts.length);
+      const X = new Array(pts.length), Y = new Array(pts.length), COLORS = new Array(pts.length);
       for (let i = 0; i < pts.length; i++) {
         X[i] = lon2bx(Number(pts[i][1]));
         Y[i] = lat2by(Number(pts[i][0]));
+        COLORS[i] = speedColor(Number(pts[i][2]) || 0);
       }
-      const c = computeSplineControls(X, Y, Number(pts[0][0]) || refLat);
-      const levels = new Array(pts.length - 1);
-      for (let i = 0; i < pts.length - 1; i++) {
-        const mx = (X[i] + 3 * c.c1x[i] + 3 * c.c2x[i] + X[i + 1]) / 8;
-        const my = (Y[i] + 3 * c.c1y[i] + 3 * c.c2y[i] + Y[i + 1]) / 8;
-        let lv = getLevel(mx, my);
-        if (lv < 0) lv = Math.max(0, getLevel(X[i], Y[i]));
-        levels[i] = lv;
-      }
-      prepared.push({ X, Y, c, levels });
-    }
-    return { cell, p95, getLevel, prepared };
-  }
+      const c = computeSplineControls(X, Y, Number(pts[0][0]) || 30.0);
+      if (!c.c1x.length) continue;
 
-  function drawOverlayHeatmap(sx, sy) {
-    const model = overlayHeatModel || (overlayHeatModel = buildOverlayHeatModel(overlayTripsData));
-    const prepared = model.prepared;
-    ctx.save();
-    ctx.lineCap = "round"; ctx.lineJoin = "round";
-
-    const baseW = Math.max(5.5, Math.min(8.0, 6.2 + (zoom - 10) * 0.18));
-    const coreW = Math.max(3.4, Math.min(5.6, 4.4 + (zoom - 10) * 0.14));
-
-    // 1. 淡底轨：低热度道路也保持连续，不出现断点
-    ctx.lineWidth = baseW;
-    ctx.strokeStyle = mapDark ? "rgba(148,163,184,0.20)" : "rgba(100,116,139,0.22)";
-    for (const t of prepared) {
+      // 深色外描边底衬（与单次行程一致，略细以适配多轨迹叠加）
+      ctx.globalAlpha = 0.60;
+      ctx.lineWidth = railW;
+      ctx.strokeStyle = mapDark ? "rgba(0,0,0,0.55)" : "rgba(25,40,30,0.30)";
       ctx.beginPath();
-      ctx.moveTo(sx(t.X[0]), sy(t.Y[0]));
-      for (let i = 0; i < t.c.c1x.length; i++) {
+      ctx.moveTo(sx(X[0]), sy(Y[0]));
+      for (let i = 0; i < c.c1x.length; i++) {
         ctx.bezierCurveTo(
-          sx(t.c.c1x[i]), sy(t.c.c1y[i]),
-          sx(t.c.c2x[i]), sy(t.c.c2y[i]),
-          sx(t.X[i + 1]), sy(t.Y[i + 1])
+          sx(c.c1x[i]), sy(c.c1y[i]),
+          sx(c.c2x[i]), sy(c.c2y[i]),
+          sx(X[i + 1]), sy(Y[i + 1])
         );
       }
       ctx.stroke();
-    }
 
-    // 2. 高热度（橙/红）外发光，模拟高德拥堵光晕
-    ctx.lineWidth = coreW + 4.5;
-    ctx.globalAlpha = 0.22;
-    for (const t of prepared) {
-      let i = 0;
-      while (i < t.levels.length) {
-        const lv = t.levels[i];
-        if (lv < 3) { i++; continue; }
+      // 按真实车速平滑分段着色（相邻同色段合并绘制）
+      ctx.globalAlpha = 0.92;
+      ctx.lineWidth = coreW;
+      let i = 1;
+      while (i < pts.length) {
+        const batchColor = COLORS[i];
         ctx.beginPath();
-        ctx.moveTo(sx(t.X[i]), sy(t.Y[i]));
-        while (i < t.levels.length && t.levels[i] === lv) {
+        ctx.moveTo(sx(X[i - 1]), sy(Y[i - 1]));
+        while (i < pts.length && COLORS[i] === batchColor) {
+          const seg = i - 1;
           ctx.bezierCurveTo(
-            sx(t.c.c1x[i]), sy(t.c.c1y[i]),
-            sx(t.c.c2x[i]), sy(t.c.c2y[i]),
-            sx(t.X[i + 1]), sy(t.Y[i + 1])
+            sx(c.c1x[seg]), sy(c.c1y[seg]),
+            sx(c.c2x[seg]), sy(c.c2y[seg]),
+            sx(X[i]), sy(Y[i])
           );
           i++;
         }
-        ctx.strokeStyle = HEAT_COLORS[lv];
-        ctx.stroke();
-      }
-    }
-
-    // 3. 连续平滑拥堵色带（相邻同色段合并绘制，无圆点）
-    ctx.globalAlpha = 0.94;
-    ctx.lineWidth = coreW;
-    for (const t of prepared) {
-      let i = 0;
-      while (i < t.levels.length) {
-        const lv = Math.max(0, t.levels[i]);
-        ctx.beginPath();
-        ctx.moveTo(sx(t.X[i]), sy(t.Y[i]));
-        while (i < t.levels.length && Math.max(0, t.levels[i]) === lv) {
-          ctx.bezierCurveTo(
-            sx(t.c.c1x[i]), sy(t.c.c1y[i]),
-            sx(t.c.c2x[i]), sy(t.c.c2y[i]),
-            sx(t.X[i + 1]), sy(t.Y[i + 1])
-          );
-          i++;
-        }
-        ctx.strokeStyle = HEAT_COLORS[lv];
+        ctx.strokeStyle = batchColor;
         ctx.stroke();
       }
     }
 
     let totalPts = 0;
-    for (const tr of (overlayTripsData || [])) totalPts += (tr.points || []).length;
-    const label = "轨迹叠加 · " + (overlayTripsData || []).length + " 条行程 · " +
-      totalPts.toLocaleString("zh-CN") + " 点（道路热度，点击左侧单次行程退出）";
+    for (const tr of trips) totalPts += (tr.points || []).length;
+    const label = "轨迹叠加 · " + trips.length + " 条行程 · " +
+      totalPts.toLocaleString("zh-CN") + " 点（按车速着色，点击左侧单次行程退出）";
     ctx.globalAlpha = 1;
     ctx.font = "600 12px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif";
     const tw = ctx.measureText(label).width;

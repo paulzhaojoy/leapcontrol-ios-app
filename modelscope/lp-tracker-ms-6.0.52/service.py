@@ -18,8 +18,8 @@ from db import TrackerDatabase
 from leap_client import LeapClient, LeapSession
 from poller import BackgroundTrackPoller
 
-TRACKER_SERVICE_VERSION = "6.0.51"
-TRACKER_SERVICE_VERSION_CODE = 6_000_051
+TRACKER_SERVICE_VERSION = "6.0.52"
+TRACKER_SERVICE_VERSION_CODE = 6_000_052
 _OFFICIAL_LOG = logging.getLogger("leapauto-official-stats")
 _CN_TZ = _dt.timezone(_dt.timedelta(hours=8))
 WEB_AUTH_COOKIE_NAME = "lp_tracker_session"
@@ -479,7 +479,7 @@ class TrackerService:
         trip_ids: Optional[List[int]] = None,
         max_points: int = 30000,
     ) -> Dict[str, Any]:
-        """多次轨迹叠加：纯读魔搭本地 track_points 表，返回精简坐标并自动降采样。"""
+        """多次轨迹叠加：纯读魔搭本地 track_points 表，返回精简 [lat, lon, speed_kmh] 并自动降采样。"""
         result = self.db.query_tracks_overlay(trip_ids=trip_ids or [], max_points=max_points)
         result["coord_system"] = "GCJ02"
         return result
