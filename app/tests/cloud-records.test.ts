@@ -12,7 +12,7 @@ import { reconcileCharges, sampledCharges } from '../src/data/cloud/charges.ts';
 import { defaultVehicleEnergy } from '../src/data/vehicleEnergy.ts';
 import { vehicleBatteryPacks } from '../src/data/batteryPacks.ts';
 import { chargeCostTotals, displayedChargeFee, estimateChargeRecord } from '../src/data/tariff.ts';
-import { tripSampleMetrics } from '../src/data/tripSampleMetrics.ts';
+import { cltcTripRangeMetrics, tripSampleMetrics } from '../src/data/tripSampleMetrics.ts';
 import type { Tariff } from '../src/data/types.ts';
 
 const start = Date.UTC(2026, 10, 22, 16);
@@ -131,6 +131,21 @@ test('Trip detail derives range and zero-speed duration from observed samples on
   });
   assert.equal(tripSampleMetrics({ ...trip, rangeEndKm: 306 }, trip.speeds).achievement, null);
   assert.equal(tripSampleMetrics(trip, [{ at: start, value: 0 }]).stoppedMs, null);
+});
+
+test('CLTC range achievement uses only saved 3257 start/end values', () => {
+  const base = { ...deriveTrips([
+    frame(0, { motion: 'driving', speed: 58, odometer: 100, range: 305, rangeBasis: 'live', soc: 61 }),
+    frame(360, { motion: 'parked', speed: 0, odometer: 112, range: 290, rangeBasis: 'live', soc: 58 }),
+  ], 'live')[0], distanceKm: 50 };
+  assert.deepEqual(cltcTripRangeMetrics({ ...base, cltcRangeStartKm: 501, cltcRangeEndKm: 470 }), {
+    start: 501, end: 470, achievement: 50 / 31 * 100,
+  });
+  // 历史行程未落库 CLTC 时，不借用表显续航推算
+  assert.deepEqual(cltcTripRangeMetrics(base), { start: null, end: null, achievement: null });
+  // CLTC 未下降或起止缺失时不计算达成率
+  assert.equal(cltcTripRangeMetrics({ ...base, cltcRangeStartKm: 470, cltcRangeEndKm: 501 }).achievement, null);
+  assert.equal(cltcTripRangeMetrics({ ...base, cltcRangeStartKm: 501 }).achievement, null);
 });
 
 test('Phone trip energy uses a valid positive SOC drop and the selected battery capacity', () => {

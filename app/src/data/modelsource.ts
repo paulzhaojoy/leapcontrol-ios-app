@@ -146,6 +146,15 @@ export function mapModelscopeTrip(raw: Record<string, unknown>, points: Record<s
   const pointRanges = points.map(p => num(p.remaining_range_km)).filter((v): v is number => v != null && v >= 0);
   const rangeStartKm = num(raw.start_range_km) ?? (pointRanges.length ? pointRanges[0] : null);
   const rangeEndKm = num(raw.end_range_km) ?? (pointRanges.length ? pointRanges[pointRanges.length - 1] : null);
+  // CLTC 起止续航只取真实保存的 3257 值（trips 字段，缺时从轨迹点 cltc_range_km 首尾兜底），
+  // 与魔搭 6.0.53/54 同口径，历史未采到时保持 null，不借用表显续航推算。
+  const cltcKm = (v: unknown): number | null => {
+    const n = num(v);
+    return n != null && n > 0 ? n : null;
+  };
+  const cltcPointRanges = points.map(p => cltcKm(p.cltc_range_km)).filter((v): v is number => v != null);
+  const cltcRangeStartKm = cltcKm(raw.start_cltc_range_km) ?? (cltcPointRanges.length ? cltcPointRanges[0] : null);
+  const cltcRangeEndKm = cltcKm(raw.end_cltc_range_km) ?? (cltcPointRanges.length ? cltcPointRanges[cltcPointRanges.length - 1] : null);
   const durationMin = endedAt != null ? Math.max(0, Math.round((endedAt - startedAt) / 60000)) : null;
   const avgSpeedKmh = distanceKm != null && durationMin != null && durationMin > 0
     ? Math.round(distanceKm / (durationMin / 60) * 10) / 10 : num(raw.max_speed_kmh);
@@ -194,6 +203,8 @@ export function mapModelscopeTrip(raw: Record<string, unknown>, points: Record<s
     endOdometerKm: num(raw.end_mileage),
     rangeStartKm,
     rangeEndKm,
+    cltcRangeStartKm,
+    cltcRangeEndKm,
     // ⚠️ 服务端已存但此前 App 未映射的字段
     maxSpeedKmh: num(raw.max_speed_kmh),
     interiorTempSamples,

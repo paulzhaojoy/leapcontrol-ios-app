@@ -3,7 +3,7 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
-> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.54 / build 77**（魔搭服务端 **6.0.54**）。
+> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.55 / build 78**（魔搭服务端 **6.0.54**）。
 
 ## 改了什么
 
@@ -424,7 +424,9 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - v0.1.54 为官方统计与官方充电记录增加 IndexedDB 落盘快照（`offlineCacheFallback`、`networkMode: 'offlineFirst'`、`gcTime: 24h`），冷启动离线仍显示最近一次同步的数据。
 - **魔搭服务端源码与记录**：见 [`modelscope/lp-tracker-ms-6.0.49/`](modelscope/lp-tracker-ms-6.0.49/)（12 文件平铺，直接上传魔搭替换重启），详细版本变更见 [`modelscope/CHANGELOG.md`](modelscope/CHANGELOG.md) 与 [`modelscope/魔搭云端采集部署步骤.md`](modelscope/魔搭云端采集部署步骤.md)。密钥仅配置在魔搭密文变量中，不入库。
 
-### 版本与交付清单（v0.1.40～v0.1.54）
+- **v0.1.55 行程详情同步 CLTC 起止续航与达成率（配合魔搭 6.0.53/6.0.54）**：`Trip` 新增 `cltcRangeStartKm` / `cltcRangeEndKm`，`mapModelscopeTrip()` 映射 `/api/trips` 的 `start_cltc_range_km` / `end_cltc_range_km` 并以轨迹点 `cltc_range_km` 首尾兜底（仅真实保存的 3257 值，历史缺失不借用表显续航推算）；行程详情「行程数据」在原表显续航三项之后新增「CLTC 起始表显续航」「CLTC 结束表显续航」「CLTC 续航达成率」，达成率 = 行驶里程 / (CLTC 起始 − CLTC 结束) × 100%，保留 1 位小数，缺失或未下降显示 `—`；折叠记忆键升级为 `more-metrics-v2`，确保新增行默认展开可见。
+
+### 版本与交付清单（v0.1.40～v0.1.55）
 
 | 版本 | build | 关键改动 |
 | --- | --- | --- |
@@ -440,4 +442,5 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | 0.1.51 | 74 | 我的预约入口、官方 H5 链接与返回导航增强 |
 | 0.1.52 | 75 | 统计卡数据源切魔搭官方库并接入累计快照（魔搭 6.0.44） |
 | 0.1.53 | 76 | 修复今日里程误显示昨日数据、统计卡片无法删除 |
-| **0.1.54** | **77** | **官方统计与官方充电记录落盘离线缓存** |
+| 0.1.54 | 77 | 官方统计与官方充电记录落盘离线缓存 |
+| **0.1.55** | **78** | **行程详情同步 CLTC 起止续航与 CLTC 续航达成率（魔搭 6.0.53/54 口径）** |

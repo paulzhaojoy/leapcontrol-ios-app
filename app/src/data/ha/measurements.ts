@@ -16,6 +16,8 @@ export type Frame = { at: number; data: Reading; changed: Field[]; tripBoundary?
 export type Trip = TripSummary & { route: Point[]; speeds: { at: number; value: number }[]; gap: boolean; group?: 'archive';
   socStart?: number | null; socEnd?: number | null; socSamples?: MetricSample[]; batteryTemperatures?: MetricSample[];
   rangeStartKm?: number | null; rangeEndKm?: number | null; rangeComparable?: boolean; reconstructed?: boolean;
+  /** 魔搭行程落库的 CLTC 起止表显续航（信号 3257，km），与 rangeStartKm/rangeEndKm 分口径，不互相推算。 */
+  cltcRangeStartKm?: number | null; cltcRangeEndKm?: number | null;
   startOdometerKm?: number | null; endOdometerKm?: number | null; lastSampleAt?: number; formerIds?: string[];
   expiresAt?: number; manuallyEnded?: boolean;
   mileageRemainder?: boolean;

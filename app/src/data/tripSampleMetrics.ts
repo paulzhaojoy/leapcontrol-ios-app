@@ -50,3 +50,13 @@ export function tripSampleMetrics(trip: Trip, samples: MetricSample[]) {
   const achievement = consumed === null ? null : trip.distanceKm! / consumed * 100;
   return { highestSpeed, stoppedMs, rangeStart, rangeEnd, achievement };
 }
+
+/** CLTC 起止续航与达成率：只取真实 3257 落库值，历史缺失或 CLTC 未下降时不推算。 */
+export function cltcTripRangeMetrics(trip: Trip) {
+  const valid = (km: number | null | undefined) => km != null && Number.isFinite(km) && km > 0;
+  const start = valid(trip.cltcRangeStartKm) ? trip.cltcRangeStartKm! : null;
+  const end = valid(trip.cltcRangeEndKm) ? trip.cltcRangeEndKm! : null;
+  const consumed = start !== null && end !== null ? start - end : 0;
+  const achievement = consumed > 0 && valid(trip.distanceKm) ? trip.distanceKm! / consumed * 100 : null;
+  return { start, end, achievement };
+}

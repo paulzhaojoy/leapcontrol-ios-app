@@ -129,6 +129,35 @@ test('魔搭行程映射：估算耗电与起止表显续航（含轨迹点兜�
   assert.equal(fallback.rangeEndKm, 1730);
 });
 
+test('魔搭行程映射：CLTC 起止续航只取真实 3257 值，缺时保持 null 不推算', () => {
+  const direct = mapModelscopeTrip({
+    id: 63, status: 'completed', start_time_ms: 1000, end_time_ms: 1_381_000,
+    distance_km: 30, start_range_km: 268, end_range_km: 240,
+    start_cltc_range_km: 501, end_cltc_range_km: 470,
+  })!;
+  assert.equal(direct.cltcRangeStartKm, 501);
+  assert.equal(direct.cltcRangeEndKm, 470);
+
+  const fallback = mapModelscopeTrip({
+    id: 64, status: 'completed', start_time_ms: 1000, end_time_ms: 1_381_000,
+    distance_km: 14, start_range_km: 268, end_range_km: 254,
+  }, [
+    { ts_ms: 1000, lat: 31, lon: 121, remaining_range_km: 268, cltc_range_km: 489 },
+    { ts_ms: 1_381_000, lat: 31.1, lon: 121.1, remaining_range_km: 254, cltc_range_km: 475 },
+  ])!;
+  assert.equal(fallback.cltcRangeStartKm, 489);
+  assert.equal(fallback.cltcRangeEndKm, 475);
+
+  const legacy = mapModelscopeTrip({
+    id: 65, status: 'completed', start_time_ms: 1000, end_time_ms: 1_381_000,
+    distance_km: 14, start_range_km: 268, end_range_km: 254,
+  }, [
+    { ts_ms: 1000, lat: 31, lon: 121, remaining_range_km: 268 },
+  ])!;
+  assert.equal(legacy.cltcRangeStartKm, null);
+  assert.equal(legacy.cltcRangeEndKm, null);
+});
+
 test('魔搭行程映射：最高速度与车内温度采样（⚠️ 字段）正确带出', () => {
   const trip = mapModelscopeTrip({
     id: 51, status: 'completed', start_time_ms: 1000, end_time_ms: 3_600_000,

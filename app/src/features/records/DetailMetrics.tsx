@@ -2,7 +2,7 @@ import { MotionValue } from './MotionValue';
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { TrackSample, Trip } from '../../data/ha/measurements';
-import { tripSampleMetrics } from '../../data/tripSampleMetrics';
+import { cltcTripRangeMetrics, tripSampleMetrics } from '../../data/tripSampleMetrics';
 import { value } from '../../ui/components';
 import { useSavedPageView } from '../../ui/pageNavigation';
 import { Icon, type IconName } from '../../ui/Icon';
@@ -45,6 +45,7 @@ export function RecordFaces({ title, chart, children, face }: {
 
 export function MoreTripMetrics({ trip, samples, footer }: { trip: Trip; samples: TrackSample[]; footer: ReactNode }) {
   const { highestSpeed, stoppedMs, rangeStart, rangeEnd, achievement } = useMemo(() => tripSampleMetrics(trip, samples), [trip, samples]);
+  const { start: cltcStart, end: cltcEnd, achievement: cltcAchievement } = cltcTripRangeMetrics(trip);
   // 魔搭云端存了精确最高速度与车内温度采样；采样曲线算出的速度仅作降级。
   const cloudSpeed = trip.maxSpeedKmh;
   const interior = trip.interiorTempSamples ?? [];
@@ -56,6 +57,11 @@ export function MoreTripMetrics({ trip, samples, footer }: { trip: Trip; samples
       { label: '起始表显续航', icon: 'route', reading: value(rangeStart), unit: 'km' },
       { label: '结束表显续航', icon: 'route', reading: value(rangeEnd), unit: 'km' },
       { label: '续航达成率', icon: 'batterybar', reading: value(achievement, 1), unit: '%' },
+    ],
+    [
+      { label: 'CLTC 起始表显续航', icon: 'route', reading: value(cltcStart), unit: 'km' },
+      { label: 'CLTC 结束表显续航', icon: 'route', reading: value(cltcEnd), unit: 'km' },
+      { label: 'CLTC 续航达成率', icon: 'batterybar', reading: value(cltcAchievement, 1), unit: '%' },
     ],
     [
       { label: '最高速度', icon: 'gauge', reading: value(cloudSpeed ?? highestSpeed), unit: 'km/h' },
@@ -78,7 +84,9 @@ export function ExpandableMetrics({ blocks, footer, defaultOpen = false }: { blo
   const saved = useSavedPageView();
   const count = blocks.length;
   // 补充的云端字段默认展开，避免用户误以为没有；仍尊重用户手动收起/展开的记忆。
-  const [rows, setRows] = useState(saved?.folds['more-metrics'] ? Math.min(count, saved.levels?.['more-metrics'] ?? count) : (defaultOpen ? count : 0));
+  // v0.1.55 新增 CLTC 三项后换用 v2 键，避免旧行数记忆把新行挡在折叠区外。
+  const foldKey = 'more-metrics-v2';
+  const [rows, setRows] = useState(saved?.folds[foldKey] ? Math.min(count, saved.levels?.[foldKey] ?? count) : (defaultOpen ? count : 0));
   const id = useId();
   const content = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -108,7 +116,7 @@ export function ExpandableMetrics({ blocks, footer, defaultOpen = false }: { blo
           style={{ visibility: index >= rows && dragHeight === null ? 'hidden' : undefined }}>{block}</div>)}</div>
     </div>
     {footer}
-    <button type="button" className="trip-metrics-handle" data-page-fold="more-metrics" data-page-level={rows} aria-controls={id} aria-expanded={rows > 0}
+    <button type="button" className="trip-metrics-handle" data-page-fold={foldKey} data-page-level={rows} aria-controls={id} aria-expanded={rows > 0}
       aria-label={`详细数据，已展开 ${rows} 行，共 ${count} 行。${rows === count ? '点击收起' : '点击展开下一行'}`}
       onPointerDown={event => {
         if (!event.isPrimary || event.button !== 0) return;
