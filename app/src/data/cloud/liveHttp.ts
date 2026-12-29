@@ -12,8 +12,8 @@ function parseBody(data: unknown, status: number): Record<string, unknown> {
   if (typeof data === 'string') {
     try {
       const parsed: unknown = JSON.parse(data);
-      return parsed && typeof parsed === 'object' ? { ...parsed, _status: status } : { _raw: true, _status: status };
-    } catch { return { _raw: true, _status: status }; }
+      return parsed && typeof parsed === 'object' ? { ...parsed, _status: status } : { _raw: true, _rawBody: data.slice(0, 120), _status: status };
+    } catch { return { _raw: true, _rawBody: data.slice(0, 120), _status: status }; }
   }
   return data && typeof data === 'object' ? { ...data, _status: status } : { _raw: true, _status: status };
 }
