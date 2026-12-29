@@ -3,7 +3,7 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
-> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.60 / build 83**（魔搭服务端 **6.0.54**）。
+> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.61 / build 84**（魔搭服务端 **6.0.54**）。
 
 ## 改了什么
 
@@ -438,7 +438,18 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - **消息通知**：按脱壳 IPA 还原的 `GET https://msgcenter.leapmotor.cn/msgcenter/v3/noticemsg/selectnoticemsg`（失败回退 v1）接入官方通知列表，客户端复用 `leapmotor-session` 官方账号态与旧版短 MD5 签名（`params + token` 字典序拼接取 MD5[8:24]），参数 `accountid/page/size/begintime/endtime/timespan/nonce/deviceID/signStr`，响应映射 `msgTitle/msgContent/msgStatus/messageID/url/imageUrl/notiType/sendType`；新增「我的 → 消息通知」页面（`/mine/notifications`，分页加载更多、未读标记、401 自动续期重试一次），条目链接可点击：零跑官方域名走 `LeapOfficialPage` 官方 H5 容器，其余 https 外链走系统浏览器（仅允许 http/https）。新增 `notificationsModel` 解析单测。
   - **保养提示卡片**：统计页新增两张小号卡片「下次保养还剩 xx 天」「下次保养还剩 xxkm」，按累计里程（`total_km` / 实时里程兜底）与累计天数（`delivery_days`）计算：首保 3000km 或 3 个月（按 90 天），之后每 10000km 或 1 年（365 天累计，从购车起）；卡片库 `energyCards` 注册 `nextServiceDays`/`nextServiceKm`，默认卡片与 v3→v4 卡片迁移自动补入，旧版用户升级后立即可见。新增 `maintenance` 周期计算单测。
 
-### 版本与交付清单（v0.1.40～v0.1.60）
+- **v0.1.61 蓝牙钥匙健壮性与切后台恢复（9 项改进）**：
+  - **分阶段定时器**：`IOSVehicleKeyConnection` 由单槽超时改为按阶段独立计时（permission/scan/choose/connect/discover/notify/auth/config/command/disable/retry/rescan），某阶段超时不再顶掉其它阶段；进入下一阶段、就绪或关闭时精确取消对应定时器。
+  - **code17 与 code9 分开处理**：code17（加密芯片无应答）只按原 minor 延时 1.2 秒 / 2.4 秒重发，不翻转版本、不清重连凭证、不改写已保存钥匙；仅 code9（参数解析错误）切换协议版本，优先回退云端下发版本（新增 `cloudMinor` 持久化），其次 9↔8 翻转。
+  - **锁事件全阶段接收**：订阅成功后无论 phase 都接收 `AA AC` 帧；认证/配置阶段提前到达的锁事件只记录缓存且不被认证应答里的旧锁状态覆盖，进入 ready 后再广播 `lockStateChanged`。
+  - **更多 AA AC 回包上抛**：未知 messageType 不再静默丢弃，解码为 `statusEvent` 原样上抛并写诊断（车门/测距/BCM 字段级解码待真车样本补齐）；感应区事件与状态回包经 JS 监听并校验 vin/accountId 后在蓝牙卡片显示 12 秒提示。
+  - **重连退避与周期扫描**：失败重连改为 1/2/4/8/16/30 秒指数退避（连上就绪、回前台、重新开启时清零）；后台恢复的长时间扫描每 20 秒重启一次，避免被系统降频或漏广播。
+  - **广播 MD5 UUID 识别**：`VehicleKeyDiscovery` 按官方两种 UUID 模板（VIN/地址的 MD5 派生）匹配广播中的 service UUIDs 与 serviceData key，与原有名称/厂商数据/地址匹配互补。
+  - **写序列跟踪**：发送帧带 tag/seq 记录，`didWriteValueFor` 只认当前未完成分片，继续保留 1.5 秒指令节流。
+  - **诊断日志落盘**：最近 200 条诊断写入 Application Support `LeapMore/bluetooth-key-diagnostic.log`，无活动连接时 `getSession` / `getPassiveKey` 回退展示上次会话日志，进程被系统回收后仍可回溯。
+  - 范围说明：不引入 CarKey / iBeacon，维持现有纯 BLE 方案。
+
+### 版本与交付清单（v0.1.40～v0.1.61）
 
 | 版本 | build | 关键改动 |
 | --- | --- | --- |
@@ -460,4 +471,5 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | 0.1.57 | 80 | 行程起终点同步魔搭已翻译短地名，不再重复反查高德 |
 | 0.1.58 | 81 | 「我的」页新增官方「我的权益」H5 入口 |
 | 0.1.59 | 82 | 「我的」页新增官方「我的维保」H5 入口（CarCalendar） |
-| **0.1.60** | **83** | **官方通知清单接入（我的 → 消息通知）＋统计页两张保养提示卡片** |
+| 0.1.60 | 83 | 官方通知清单接入（我的 → 消息通知）＋统计页两张保养提示卡片 |
+| **0.1.61** | **84** | **蓝牙钥匙 9 项改进：分阶段定时器、code17/code9 分离、锁事件全阶段接收、AA AC 回包上抛、重连退避、周期扫描、MD5 UUID 识别、写序列跟踪、诊断落盘** |

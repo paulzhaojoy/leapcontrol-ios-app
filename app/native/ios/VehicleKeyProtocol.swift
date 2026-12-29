@@ -32,16 +32,45 @@ struct VehicleKeyMaterial: Codable {
 struct VehicleKeyDiscovery {
     private let vin: Data
     private let address: Data?
+    // 官方 LMVBluetoothDataManager 用 MD5 派生的 UUID 从广播校验车辆身份；这里只做不会误配的候选匹配，
+    // 匹配不到仍回退到名称/地址/服务数据与手动选择。
+    private let md5UUIDs: Set<String>
 
     init(vin: String, address: String?) {
         self.vin = Data(vin.utf8)
         let parts = address?.split(separator: ":", omittingEmptySubsequences: false) ?? []
         let bytes = parts.compactMap { $0.count == 2 ? UInt8($0, radix: 16) : nil }
-        self.address = parts.count == 6 && bytes.count == 6 && !bytes.allSatisfy({ $0 == 0 }) &&
+        let parsed = parts.count == 6 && bytes.count == 6 && !bytes.allSatisfy({ $0 == 0 }) &&
             !bytes.allSatisfy({ $0 == 255 }) ? Data(bytes) : nil
+        self.address = parsed
+        var tokens = Set<String>()
+        func add(_ text: String) {
+            let hex = Insecure.MD5.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+            tokens.insert(hex)
+            // 官方两种 UUID 模板：00000000-0000-0000-XXXX-XXXXXXXXXXXX / XXXX-XXXX-XXXX-0000-000000000000。
+            let head = String(hex.prefix(16))
+            let first = String(head.prefix(4))
+            let rest = String(head.dropFirst(4))
+            for value in ["00000000-0000-0000-\(first)-\(rest)",
+                          "\(String(hex.prefix(4)))-\(String(hex.dropFirst(4).prefix(4)))-\(String(hex.dropFirst(8).prefix(4)))-0000-000000000000"] {
+                tokens.insert(value)
+                tokens.insert(value.uppercased())
+            }
+        }
+        if vin.count == 17 {
+            add(vin)
+            add(vin.lowercased())
+        }
+        if let parsed {
+            let hex = parsed.map { String(format: "%02X", $0) }.joined()
+            add(hex)
+            add(hex.lowercased())
+        }
+        self.md5UUIDs = tokens
     }
 
-    func matches(name: String?, manufacturer: Data?, service: Data?) -> Bool {
+    func matches(name: String?, manufacturer: Data?, service: Data?, uuids: [String] = []) -> Bool {
+        if uuids.contains(where: { md5UUIDs.contains($0.uppercased()) }) { return true }
         let payloads = [manufacturer.map { Data($0.dropFirst(2)) }, service].compactMap { $0 }
         let tokens = (name ?? "").uppercased().split { !$0.isLetter && !$0.isNumber }
         if vin.count == 17 && (tokens.contains { Data($0.utf8) == vin } ||
@@ -427,6 +456,8 @@ enum VehicleKeyFrame {
     case rejected(code: UInt8?, raw: Data)
     case lockEvent(VehicleLockAction, active: Bool)
     case areaEvent(crc8: UInt8, area: UInt8)
+    /// 官方 AA AC 中其它 messageType（车门状态/测距/BCM 锁类型等）的原始负载，保留供诊断与后续解析。
+    case statusEvent(type: UInt8, payload: Data)
 }
 
 struct VehicleKeyFrameDecoder {
@@ -474,6 +505,9 @@ struct VehicleKeyFrameDecoder {
                     frames.append(.lockEvent(action, active: true))
                 } else if eventType == 3, size >= 2 {
                     frames.append(.areaEvent(crc8: buffer[payload], area: buffer[payload + 1]))
+                } else {
+                    // 其它 AA AC 类型不再静默丢弃，按原始负载上抛，避免后续抓包时无从排查。
+                    frames.append(.statusEvent(type: eventType, payload: Data(buffer[payload..<end])))
                 }
             }
             start = end

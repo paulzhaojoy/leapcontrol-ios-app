@@ -42,6 +42,8 @@ const driver = registerPlugin<{
   openControl(options: Identity & { feature: 'remote' }): Promise<void>;
   addListener(event: 'sessionChanged' | 'lockStateChanged', listener: () => void): Promise<PluginListenerHandle>;
   addListener(event: 'keyCandidates', listener: (result: { sessionId: string; candidates: KeyCandidate[] }) => void): Promise<PluginListenerHandle>;
+  addListener(event: 'areaEvent', listener: (result: { vin: string; accountId: string; area: number; crc8: string; phase: string }) => void): Promise<PluginListenerHandle>;
+  addListener(event: 'statusEvent', listener: (result: { vin: string; accountId: string; type: number; hex: string; phase: string }) => void): Promise<PluginListenerHandle>;
 }>('VehicleBluetooth');
 function matches(session: VehicleSession | null, vehicle: Identity) {
   return session?.connected === true && session.authenticated === true && session.vin === vehicle.vin &&
@@ -69,10 +71,12 @@ export function useVehicleBluetooth() {
   const [key, setKey] = useState<(Identity & KeyRuntime) | null>(null);
   const [candidates, setCandidates] = useState<KeyCandidate[]>([]);
   const [keyDiagnostic, setKeyDiagnostic] = useState('');
+  const [keyEvent, setKeyEvent] = useState('');
   const mounted = useRef(false);
   const revision = useRef(0);
   const connecting = useRef<{ id: string; abort: AbortController }>();
   const keyLink = useRef('');
+  const eventTimer = useRef<number>();
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
@@ -82,6 +86,15 @@ export function useVehicleBluetooth() {
     setSession(null);
     setKey(null);
     setCandidates([]);
+    setKeyEvent('');
+    window.clearTimeout(eventTimer.current);
+    const showKeyEvent = (text: string) => {
+      setKeyEvent(text);
+      window.clearTimeout(eventTimer.current);
+      eventTimer.current = window.setTimeout(() => {
+        if (active) setKeyEvent(current => current === text ? '' : current);
+      }, 12000);
+    };
     const refresh = () => {
       if (!active) return;
       const current = ++revision.current;
@@ -97,9 +110,20 @@ export function useVehicleBluetooth() {
       }).catch(() => {});
     };
     const listeners = native ? [driver.addListener('sessionChanged', refresh), driver.addListener('lockStateChanged', refresh)] : [];
-    if (keyLive && ios) listeners.push(driver.addListener('keyCandidates', result => {
-      if (active && connecting.current?.id === result.sessionId && !connecting.current.abort.signal.aborted) setCandidates(result.candidates);
-    }));
+    if (keyLive && ios) {
+      listeners.push(driver.addListener('keyCandidates', result => {
+        if (active && connecting.current?.id === result.sessionId && !connecting.current.abort.signal.aborted) setCandidates(result.candidates);
+      }));
+      // 车端感应区/状态回包此前只留在原生诊断里，这里上抛到界面做即时反馈（12 秒后自动消失）。
+      listeners.push(driver.addListener('areaEvent', result => {
+        if (!active || result.vin !== vin || result.accountId !== accountId) return;
+        showKeyEvent(`感应区事件：area=${result.area}（${result.phase}）`);
+      }));
+      listeners.push(driver.addListener('statusEvent', result => {
+        if (!active || result.vin !== vin || result.accountId !== accountId) return;
+        showKeyEvent(`车端状态回包：type=${result.type} ${result.hex}`);
+      }));
+    }
     for (const listener of listeners) void listener.catch(() => {});
     refresh();
     document.addEventListener('visibilitychange', refresh);
@@ -107,6 +131,7 @@ export function useVehicleBluetooth() {
       ++revision.current;
       active = false;
       document.removeEventListener('visibilitychange', refresh);
+      window.clearTimeout(eventTimer.current);
       for (const listener of listeners) void listener.then(handle => handle.remove()).catch(() => {});
       const operation = connecting.current;
       connecting.current = undefined;
@@ -292,7 +317,7 @@ export function useVehicleBluetooth() {
   }
   return { allowed, demo, live, shared, keyIssue, keyLive, keySession, connected, supports, connect, openRemote,
     enrollKey, connectKey, disableKey, setKeyZone, keyConfig, selectKeyDevice, cancelKeyConnection, candidates, setLock,
-    keyDiagnostic,
+    keyDiagnostic, keyEvent,
     locked: keySession ? verified?.locked ?? null : null,
     label: demo ? '演示模式' : connected ? '蓝牙已连接' :
       keyConfig?.pending ? keyConfig.running === false ? '等待蓝牙就绪' : '等待靠近车辆' : '蓝牙未连接',
