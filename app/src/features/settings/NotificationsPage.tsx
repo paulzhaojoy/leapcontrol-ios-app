@@ -43,6 +43,8 @@ export function NotificationsPage() {
   const total = query.data?.pages[0]?.total ?? items.length;
   const unread = items.filter(item => !item.isReaded).length;
   const loginExpired = query.error instanceof Error && query.error.message === 'login';
+  const errorDetail = query.error instanceof Error && query.error.message.startsWith('unavailable:')
+    ? query.error.message.slice('unavailable:'.length) : '';
 
   async function openLink(item: OfficialNotification) {
     const url = officialNotificationURL(item.url);
@@ -68,7 +70,7 @@ export function NotificationsPage() {
       {query.isLoading && <Hint>正在读取官方通知…</Hint>}
       {query.isError && <Hint kind="warn">{loginExpired
         ? '零跑账号登录态已失效，请重新登录后再查看通知。'
-        : '暂时无法读取官方通知，请稍后重试。'}</Hint>}
+        : <>暂时无法读取官方通知，请稍后重试。{errorDetail && <span className="tiny muted">（{errorDetail}）</span>}</>}</Hint>}
       {!query.isLoading && !query.isError && items.length === 0 && <Hint>暂无官方通知。</Hint>}
       {items.length > 0 && <div className="list-card notifications-list">
         {items.map((item, index) => {

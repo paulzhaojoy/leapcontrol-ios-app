@@ -4,28 +4,43 @@ import { sortAndConcat } from './liveCrypto';
 import { requestJson } from './liveHttp';
 import { parseNotificationPage, type NotificationPage } from './notificationsModel';
 
+// 官方 AppConfigFiles.bundle/DomainNameConfigFile_PublishEnv.plist 中 messageCenterServerHost 的正式域名。
 const HOST = 'https://msgcenter.leapmotor.cn/';
 // 官方列表接口：优先 v3，条件不满足时回退 v1（与 IPA 中 cmp+csel 选路一致）。
 const LIST_PATHS = ['msgcenter/v3/noticemsg/selectnoticemsg', 'msgcenter/v1/noticemsg/selectnoticemsg'] as const;
-const WINDOW_MS = 2 * 365 * 86_400_000;
+// 官方 /app-community/app-common-config/get-config 下发 messageLimitDay=360；按 360 天窗口取数。
+const WINDOW_MS = 360 * 86_400_000;
+const AUTH_CODES = new Set([401, 45, 302002004, 302010202, 302010219]);
 
 function nonce() {
   return String(1_000_000 + crypto.getRandomValues(new Uint32Array(1))[0]! % 9_000_000);
 }
 
 function officialHeaders(token: string, deviceId: string): Record<string, string> {
+  // 对齐官方 iOS 请求头构造（APPPlatform=iOS、C-VERSIONS=APP、XFX-CDN-VRS=v4）。
   return {
     'XFX-CDN-CROSS-NODE': token,
+    'XFX-CDN-VRS': 'v4',
     'C-VERSIONS': 'APP',
-    APPPlatform: 'ios',
+    APPPlatform: 'iOS',
     APPVersion: '1.22.77',
     APPImei: deviceId,
     'Content-Type': 'application/json;charset=UTF-8',
   };
 }
 
+function businessCode(reply: Record<string, unknown>) {
+  for (const key of ['code', 'result']) {
+    const value = Number(reply[key]);
+    if (Number.isInteger(value) && value !== 200 && value !== 0) return value;
+  }
+  return null;
+}
+
 function isLoginFailure(reply: Record<string, unknown>) {
-  return Number(reply._status) === 401 || Number(reply.code) === 401 || Number(reply.code) === 45 || Number(reply.result) === 401;
+  const status = Number(reply._status);
+  const code = businessCode(reply);
+  return status === 401 || (code !== null && AUTH_CODES.has(code));
 }
 
 async function fetchPage(token: string, accountId: string, deviceId: string, page: number, size: number): Promise<NotificationPage> {
@@ -43,19 +58,23 @@ async function fetchPage(token: string, accountId: string, deviceId: string, pag
   };
   const signStr = md5(sortAndConcat({ ...params, token })).slice(8, 24);
   const query = new URLSearchParams({ ...params, signStr }).toString();
-  let lastError: unknown = new Error('unavailable');
+  const details: string[] = [];
   for (const path of LIST_PATHS) {
+    const tag = path.includes('/v3/') ? 'v3' : 'v1';
     try {
       const reply = await requestJson('GET', HOST + path + '?' + query, { headers: officialHeaders(token, deviceId), timeoutMs: 15000 });
       if (isLoginFailure(reply)) throw new Error('login');
-      if (Number(reply._status) !== 200) throw new Error('unavailable');
+      const status = Number(reply._status);
+      if (status !== 200) throw new Error(`http-${Number.isFinite(status) ? status : '?'}`);
+      const code = businessCode(reply);
+      if (code !== null) throw new Error(`code-${code}`);
       return parseNotificationPage(reply, page, size);
     } catch (error) {
       if (error instanceof Error && error.message === 'login') throw error;
-      lastError = error;
+      details.push(`${tag}:${error instanceof Error && error.message ? error.message : 'unavailable'}`);
     }
   }
-  throw lastError instanceof Error ? lastError : new Error('unavailable');
+  throw new Error(`unavailable:${details.join(' / ')}`);
 }
 
 /** 读取当前登录账号的官方消息中心通知列表。401 时自动续期账号态并重试一次。 */

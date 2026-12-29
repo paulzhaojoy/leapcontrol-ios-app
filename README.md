@@ -3,7 +3,7 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
-> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.61 / build 84**（魔搭服务端 **6.0.54**）。
+> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.62 / build 85**（魔搭服务端 **6.0.54**）。
 
 ## 改了什么
 
@@ -449,7 +449,11 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - **诊断日志落盘**：最近 200 条诊断写入 Application Support `LeapMore/bluetooth-key-diagnostic.log`，无活动连接时 `getSession` / `getPassiveKey` 回退展示上次会话日志，进程被系统回收后仍可回溯。
   - 范围说明：不引入 CarKey / iBeacon，维持现有纯 BLE 方案。
 
-### 版本与交付清单（v0.1.40～v0.1.61）
+- **v0.1.62 官方通知接口请求头对齐与错误诊断**：
+  - 按官方 IPA 的 `DomainNameConfigFile_PublishEnv.plist`（`messageCenterServerHost=msgcenter.leapmotor.cn`）与 iOS 请求头构造修正：`APPPlatform` 改为 `iOS`（原小写 `ios`），补上 `XFX-CDN-VRS: v4`，`begintime` 时间窗对齐官方 `messageLimitDay=360` 天。
+  - 通知接口增加业务 `code`/`result` 校验与登录态失效码识别（401/45/302002004/302010202/302010219 自动续期重试）；读取失败时页面提示附带 v3/v1 的 HTTP 或业务码，便于定位服务端拒绝原因。
+
+### 版本与交付清单（v0.1.40～v0.1.62）
 
 | 版本 | build | 关键改动 |
 | --- | --- | --- |
@@ -472,4 +476,5 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | 0.1.58 | 81 | 「我的」页新增官方「我的权益」H5 入口 |
 | 0.1.59 | 82 | 「我的」页新增官方「我的维保」H5 入口（CarCalendar） |
 | 0.1.60 | 83 | 官方通知清单接入（我的 → 消息通知）＋统计页两张保养提示卡片 |
-| **0.1.61** | **84** | **蓝牙钥匙 9 项改进：分阶段定时器、code17/code9 分离、锁事件全阶段接收、AA AC 回包上抛、重连退避、周期扫描、MD5 UUID 识别、写序列跟踪、诊断落盘** |
+| 0.1.61 | 84 | 蓝牙钥匙 9 项改进：分阶段定时器、code17/code9 分离、锁事件全阶段接收、AA AC 回包上抛、重连退避、周期扫描、MD5 UUID 识别、写序列跟踪、诊断落盘 |
+| **0.1.62** | **85** | **官方通知接口 iOS 请求头对齐（APPPlatform=iOS、XFX-CDN-VRS=v4）、360 天时间窗、业务错误码诊断** |
