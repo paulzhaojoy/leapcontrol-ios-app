@@ -14,7 +14,7 @@ import { Icon } from '../../ui/Icon';
 import { MileageNotice } from './Energy';
 import { localDay } from '../../data/ha/measurements';
 import { haTripTrack } from '../../data/ha/ledger';
-import { modelScopeConfig, setModelScopeConfig, modelScopeHealth, syncModelScopeCredentials } from '../../data/modelsource';
+import { cloudPlaceText, modelScopeConfig, setModelScopeConfig, modelScopeHealth, syncModelScopeCredentials } from '../../data/modelsource';
 import { demoActiveCharge } from '../../data/demo';
 import type { Charge, TrackSample, Trip } from '../../data/ha/measurements';
 import { recordPeriods, periodStart, periodTitles, type RecordPeriod } from '../../data/recordPeriod';
@@ -164,7 +164,11 @@ export function RecordsPage({ tab, active, view, changeView, readings }: {
   function tripPlaces(row: Trip) {
     if (tripView === 'simple' || !m.canSee('location') || !row.endedAt) return;
     if (m.simulated && row.route.length) return [demoPlace(row), demoPlace(row, true)] as const;
-    if (!cachedAddress || m.simulated) return;
+    if (m.simulated) return;
+    // 魔搭已翻译的起终点短地名优先，列表无需再查手机端地址缓存
+    const start = cloudPlaceText(row.startLocation), end = cloudPlaceText(row.endLocation);
+    if (start && end) return [start, end] as const;
+    if (!cachedAddress) return;
     const track = row.id.startsWith('ha-trip-')
       ? client.getQueryData<TrackSample[]>(tripTrackKey(m, row.id.slice(8), false)) : undefined;
     const first = track?.[0]?.position ?? row.route[0];
@@ -570,8 +574,13 @@ function TripDetailContent({ trip, loading = false, restoringSession = false, ac
     : []) : [], [showRoute, samples]);
   const first = route[0], last = route.at(-1);
   const resolveEndpoints = showRoute && !m.simulated && !active && trip?.endedAt != null;
-  const firstAddress = useAmapAddress(resolveEndpoints ? first : null).data;
-  const lastAddress = useAmapAddress(resolveEndpoints ? last : null).data;
+  // 魔搭已翻译起终点地名时直接展示，不再向高德重复反查；仅缺失端才用本机兜底
+  const cloudFirstAddress = cloudPlaceText(trip?.startLocation);
+  const cloudLastAddress = cloudPlaceText(trip?.endLocation);
+  const fallbackFirstAddress = useAmapAddress(resolveEndpoints && !cloudFirstAddress ? first : null).data;
+  const fallbackLastAddress = useAmapAddress(resolveEndpoints && !cloudLastAddress ? last : null).data;
+  const firstAddress = cloudFirstAddress || fallbackFirstAddress;
+  const lastAddress = cloudLastAddress || fallbackLastAddress;
   const routePending = !first && (loading || track.isFetching || !!haId && m.ha.identifying);
   const displayMap = restoringSession || showRoute;
   const liveTrip = trip?.source === 'live';

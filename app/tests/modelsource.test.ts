@@ -215,6 +215,22 @@ test('驻车掉电映射：时长/SOC/电量/温度正确转换，缺字段不�
   assert.equal(mapParkedDrain({ id: 5 }), null); // 缺时间直接丢弃
 });
 
+test('魔搭行程映射：同步已翻译起终点短地名，透传坐标文本不算已翻译', () => {
+  const trip = mapModelscopeTrip({
+    id: 91, status: 'completed', start_time_ms: 1000, end_time_ms: 2000,
+    start_location: '世纪公园地下车库', end_location: '张江高科园区',
+  })!;
+  assert.equal(trip.startLocation, '世纪公园地下车库');
+  assert.equal(trip.endLocation, '张江高科园区');
+
+  const coord = mapModelscopeTrip({
+    id: 92, status: 'completed', start_time_ms: 1000, end_time_ms: 2000,
+    start_location: '121.54321,31.23456', end_location: '   ',
+  })!;
+  assert.equal(coord.startLocation, null);
+  assert.equal(coord.endLocation, null);
+});
+
 test('官方统计离线兜底：请求失败读本地快照，无快照时抛出原错误', async () => {
   const snapshot = { vin: 'LSV123', today: '2026-12-27', daily: [{ day: '2026-12-26', mileage_km: 97, energy_kwh: 14.2, drive_ec: 12, ac_ec: 2.2, other_ec: 0, status: 'ok' }], summary: null };
   const cached = await offlineCacheFallback('modelscope-cache-v1:official-stats:LSV123', new Error('offline'),

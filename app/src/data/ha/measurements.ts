@@ -18,6 +18,8 @@ export type Trip = TripSummary & { route: Point[]; speeds: { at: number; value: 
   rangeStartKm?: number | null; rangeEndKm?: number | null; rangeComparable?: boolean; reconstructed?: boolean;
   /** 魔搭行程落库的 CLTC 起止表显续航（信号 3257，km），与 rangeStartKm/rangeEndKm 分口径，不互相推算。 */
   cltcRangeStartKm?: number | null; cltcRangeEndKm?: number | null;
+  /** 魔搭已翻译的起终点短地名（trips.start_location / end_location），有值时手机端不再反查高德。 */
+  startLocation?: string | null; endLocation?: string | null;
   startOdometerKm?: number | null; endOdometerKm?: number | null; lastSampleAt?: number; formerIds?: string[];
   expiresAt?: number; manuallyEnded?: boolean;
   mileageRemainder?: boolean;

@@ -124,6 +124,13 @@ function msPoint(raw: Record<string, unknown>): Point | null {
   };
 }
 
+/** 魔搭下发的地名：仅接受非坐标文本，未配高德 Key 时的「经度,纬度」透传不算已翻译。 */
+export function cloudPlaceText(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const text = v.trim();
+  return text && !/^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$/.test(text) ? text : null;
+}
+
 /** 魔搭 trip -> 零控 Trip（route 由 /api/tracks 填充，缺省时用起终点两点） */
 export function mapModelscopeTrip(raw: Record<string, unknown>, points: Record<string, unknown>[] = []): Trip | null {
   const id = num(raw.id);
@@ -205,6 +212,8 @@ export function mapModelscopeTrip(raw: Record<string, unknown>, points: Record<s
     rangeEndKm,
     cltcRangeStartKm,
     cltcRangeEndKm,
+    startLocation: cloudPlaceText(raw.start_location),
+    endLocation: cloudPlaceText(raw.end_location),
     // ⚠️ 服务端已存但此前 App 未映射的字段
     maxSpeedKmh: num(raw.max_speed_kmh),
     interiorTempSamples,
