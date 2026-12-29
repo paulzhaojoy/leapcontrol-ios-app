@@ -3,7 +3,7 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
-> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.59 / build 82**（魔搭服务端 **6.0.54**）。
+> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.60 / build 83**（魔搭服务端 **6.0.54**）。
 
 ## 改了什么
 
@@ -434,7 +434,11 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 
 - **v0.1.59 「我的维保」官方 H5 入口**：按线上 `htmlUrlStr` 的 `CarCalendar` 接入 `https://lptestdrive.leapmotor.com/service-order-list?APPFullScreen=true&isCloseWebview=true&active=0`，在「我的 → 车辆」分组新增入口（与「预约维保」下单入口并列，本项展示维保服务工单/记录），复用现有 `LeapOfficialPage` 官方壳桥接容器（与「我的预约」同一 SPA 与身份注入）。
 
-### 版本与交付清单（v0.1.40～v0.1.59）
+- **v0.1.60 官方通知清单 + 统计页保养提示卡片**：
+  - **消息通知**：按脱壳 IPA 还原的 `GET https://msgcenter.leapmotor.cn/msgcenter/v3/noticemsg/selectnoticemsg`（失败回退 v1）接入官方通知列表，客户端复用 `leapmotor-session` 官方账号态与旧版短 MD5 签名（`params + token` 字典序拼接取 MD5[8:24]），参数 `accountid/page/size/begintime/endtime/timespan/nonce/deviceID/signStr`，响应映射 `msgTitle/msgContent/msgStatus/messageID/url/imageUrl/notiType/sendType`；新增「我的 → 消息通知」页面（`/mine/notifications`，分页加载更多、未读标记、401 自动续期重试一次），条目链接可点击：零跑官方域名走 `LeapOfficialPage` 官方 H5 容器，其余 https 外链走系统浏览器（仅允许 http/https）。新增 `notificationsModel` 解析单测。
+  - **保养提示卡片**：统计页新增两张小号卡片「下次保养还剩 xx 天」「下次保养还剩 xxkm」，按累计里程（`total_km` / 实时里程兜底）与累计天数（`delivery_days`）计算：首保 3000km 或 3 个月（按 90 天），之后每 10000km 或 1 年（365 天累计，从购车起）；卡片库 `energyCards` 注册 `nextServiceDays`/`nextServiceKm`，默认卡片与 v3→v4 卡片迁移自动补入，旧版用户升级后立即可见。新增 `maintenance` 周期计算单测。
+
+### 版本与交付清单（v0.1.40～v0.1.60）
 
 | 版本 | build | 关键改动 |
 | --- | --- | --- |
@@ -455,4 +459,5 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | 0.1.56 | 79 | 行程详情「结束电量」改为魔搭同口径「SOC 消耗」（含能量回收标记） |
 | 0.1.57 | 80 | 行程起终点同步魔搭已翻译短地名，不再重复反查高德 |
 | 0.1.58 | 81 | 「我的」页新增官方「我的权益」H5 入口 |
-| **0.1.59** | **82** | **「我的」页新增官方「我的维保」H5 入口（CarCalendar）** |
+| 0.1.59 | 82 | 「我的」页新增官方「我的维保」H5 入口（CarCalendar） |
+| **0.1.60** | **83** | **官方通知清单接入（我的 → 消息通知）＋统计页两张保养提示卡片** |

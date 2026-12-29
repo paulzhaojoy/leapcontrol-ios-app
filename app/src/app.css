@@ -1075,3 +1075,5 @@ html[data-theme="dark"] .cabin-stage::before { opacity: .9; }
 .scene-picker [data-sky=day] { background: linear-gradient(#b0cee9,#eef3f9); }
 .scene-picker [data-sky=night] { background: radial-gradient(circle at 73% 28%, #fbf9de 5%,transparent 6%),linear-gradient(#0b1424,#334967); }
 .scene-picker [data-sky=auto] { background: linear-gradient(120deg,#c6daef 48%,#26384e 49%); }
+
+.notifications-list .list-row .t small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

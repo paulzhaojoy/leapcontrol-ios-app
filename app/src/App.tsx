@@ -19,6 +19,7 @@ import { RewardPage } from './features/settings/RewardSheet';
 import { AccountProfile } from './features/settings/AccountProfile';
 import { AboutPage, AppUpdateNotice, AppUpdateProvider } from './features/settings/AppUpdates';
 import { AmapSettings, AppAppearance, BackgroundGuide, CachePage, Experiments, Mine, PrivacyPage, OperationPin, StateIdentitySettings, States } from './features/settings/pages';
+import { NotificationsPage } from './features/settings/NotificationsPage';
 import { PublishWidget, WidgetAction, WidgetControl, WidgetPreview } from './features/vehicle/Widgets';
 import { CommandProvider, useCommands } from './features/vehicle/commands';
 import { PublishQuickControls, QuickAction, QuickControlSettings } from './features/vehicle/QuickControls';
@@ -45,7 +46,7 @@ const tabs = [
 const recordTabRoute = ['/records?tab=trips', '/records?tab=charges', '/records?tab=parked', '/records?tab=health'] as const;
 const tabLabels = tabs.map(([, label]) => label);
 const tabIcons = tabs.map(([, , icon]) => <Icon key={icon} name={icon} size={23} />);
-const mineRoutes = ['/mine', '/mine/appearance', '/mine/experiments', '/mine/profile', '/mine/privacy', '/mine/cache', '/mine/about', '/mine/reward', '/amap'];
+const mineRoutes = ['/mine', '/mine/appearance', '/mine/experiments', '/mine/profile', '/mine/privacy', '/mine/cache', '/mine/about', '/mine/reward', '/mine/notifications', '/amap'];
 const watchSize = (callback: () => void) => {
   const list = matchMedia('(max-width: 340px)');
   list.addEventListener('change', callback);
@@ -324,6 +325,7 @@ function Screen() {
         <Route path="/mine/about" element={<AboutPage simulateUpdate={m.demo && m.debug.updateAvailable} />} />
         <Route path="/mine/reward" element={<RewardPage />} />
         <Route path="/mine/appearance" element={<AppAppearance androidGlass={androidGlass} setAndroidGlass={setAndroidGlass} />} />
+        <Route path="/mine/notifications" element={<NotificationsPage />} />
         <Route path="/vehicle-manage/energy" element={<VehicleEnergy key={m.vehicleId} />} />
         <Route path="/vehicle-manage/nickname" element={<VehicleName key={m.vehicleId} />} />
         <Route path="/vehicle-manage" element={<VehicleList manage />} />

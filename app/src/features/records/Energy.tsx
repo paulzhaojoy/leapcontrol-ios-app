@@ -22,6 +22,7 @@ import { DriveMap } from './DriveMap';
 import { CompositionRing, CompositionReadings, EnergyCompositionCard, sumOfficialParts } from './EnergyComposition';
 import { Trend } from './Trend';
 import { useCardReorder } from './useCardReorder';
+import { maintenanceRemaining } from './maintenance';
 
 const cloudEnergyQueries = new Set(['energy', 'mileage-summary', 'mileage-days']);
 const todayCards = new Set<Card>(['dayKm', 'dayKwh', 'dayKmWide', 'dayKwhWide']);
@@ -35,7 +36,7 @@ export function EnergyPage({ active }: { active: boolean }) {
   const [byVehicle, updateCards] = useSetting<Record<string, SavedCards>>('energyCards', {});
   const cards = restoreCards(byVehicle[m.vehicleId]);
   const hasCost = cards.includes('cost');
-  const setCards = (next: Card[]) => updateCards(current => ({ ...current, [m.vehicleId]: { version: 3, cards: next } }));
+  const setCards = (next: Card[]) => updateCards(current => ({ ...current, [m.vehicleId]: { version: 4, cards: next } }));
   function closeCostLink() {
     const next = new URLSearchParams(search);
     next.delete('section');
@@ -231,6 +232,8 @@ export function EnergyPage({ active }: { active: boolean }) {
   const lifetimeLoading = officialLoading;
   const lifetimeDays = m.simulated ? 436 : officialSummary?.delivery_days;
   const lifetimeKm = m.simulated ? m.current.odometer : officialSummary?.total_km ?? m.current.odometer;
+  // 保养提示：从购车起按累计里程与累计天数计算，首保 3000km 或 3 个月，后续每 10000km 或 1 年。
+  const service = maintenanceRemaining(lifetimeKm, lifetimeDays);
   const recordedKwh = tripTotals.energy;
   const labelFor = (key: Card) => key === 'efficiency' && fuel ? '平均油耗' : energyCards[key].label;
   const editLabel = (key: Card) => {
@@ -298,6 +301,14 @@ export function EnergyPage({ active }: { active: boolean }) {
       {percentile && <RankBar percentile={percentile} />}
     </MetricCard>;
     if (key === 'totalDays') return <MetricCard icon="calendar" label={info.label} pending={lifetimeLoading && lifetimeDays == null} reading={statNumber(lifetimeDays, 0)} unit="天" note="交付以来" />;
+    if (key === 'nextServiceDays' || key === 'nextServiceKm') {
+      const byDays = key === 'nextServiceDays';
+      const remaining = byDays ? service.days : service.km;
+      return <MetricCard icon={info.icon} label="下次保养还剩" pending={lifetimeLoading && remaining == null}
+        reading={statNumber(remaining, 0)} unit={byDays ? '天' : 'km'}
+        note={remaining == null ? lifetimeLoading ? '正在读取…' : '缺少累计里程或天数'
+          : remaining === 0 ? '已到保养周期' : byDays ? '3 个月 / 之后每 1 年' : '3000km / 之后每 10000km'} />;
+    }
     if (key === 'totalKm') return <MetricCard icon="gauge" label={info.label} pending={lifetimeLoading && lifetimeKm == null} reading={statNumber(lifetimeKm, 0)} unit="km" note="车辆总里程" />;
     if (key === 'totalKwh') return <MetricCard icon="battery" label={info.label} pending={lifetimeLoading} reading={statNumber(lifetimeKwh ?? recordedKwh)} unit="kWh"
       note={!lifetimeLoading && lifetimeKwh == null && recordedKwh !== null ? '已记录行程' : '交付以来'} />;

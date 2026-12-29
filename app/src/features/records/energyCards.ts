@@ -16,6 +16,8 @@ export const energyCards = {
   totalKm: { label: '累计里程', icon: 'gauge', size: 'small' },
   totalKwh: { label: '累计能耗', icon: 'battery', size: 'small' },
   totalDays: { label: '累计天数', icon: 'calendar', size: 'small' },
+  nextServiceDays: { label: '保养剩余天数', icon: 'calendar', size: 'small' },
+  nextServiceKm: { label: '保养剩余里程', icon: 'gauge', size: 'small' },
   rank: { label: '近 6 周能耗排名', icon: 'trophy', size: 'small' },
 
   dayKmWide: { label: '今日里程', icon: 'route', size: 'wide', period: 'day', metric: 'km' },
@@ -38,7 +40,7 @@ export type EnergyCard = keyof typeof energyCards;
 export const cardGroupOptions = [['small', '小号 1×1'], ['wide', '横向 1×3'], ['chart', '图表与明细']] as const;
 export const catalogOrder = Object.keys(energyCards) as EnergyCard[];
 
-export const initialCards: EnergyCard[] = ['monthKm', 'weekKm', 'efficiency', 'rank', 'trend', 'totalDays', 'totalKm', 'totalKwh', 'breakdown', 'cost', 'officialCharges'];
+export const initialCards: EnergyCard[] = ['monthKm', 'weekKm', 'efficiency', 'rank', 'trend', 'totalDays', 'totalKm', 'nextServiceDays', 'nextServiceKm', 'totalKwh', 'breakdown', 'cost', 'officialCharges'];
 export type SavedCards = string[] | { version?: number; cards: string[] };
 
 export function restoreCards(saved?: SavedCards): EnergyCard[] {
@@ -57,12 +59,18 @@ export function restoreCards(saved?: SavedCards): EnergyCard[] {
     const cost = migrated.indexOf('cost');
     migrated.splice(cost >= 0 ? cost + 1 : migrated.length, 0, 'officialCharges');
   }
+  if (version < 4) {
+    const missing = (['nextServiceDays', 'nextServiceKm'] as const).filter(key => !migrated.includes(key));
+    const kmIndex = migrated.indexOf('totalKm');
+    const at = kmIndex >= 0 ? kmIndex + 1 : migrated.length;
+    migrated.splice(at, 0, ...missing);
+  }
   return [...new Set(migrated)];
 }
 
 export function statTone(card: EnergyCard) {
-  if (['rank', 'totalDays', 'breakdown', 'breakdownRing'].includes(card)) return 'purple';
-  if (['totalKm', 'weekRangeAchievement', 'sinceChargeKm', 'trend', 'officialCharges'].includes(card)) return 'blue';
+  if (['rank', 'totalDays', 'nextServiceDays', 'breakdown', 'breakdownRing'].includes(card)) return 'purple';
+  if (['totalKm', 'nextServiceKm', 'weekRangeAchievement', 'sinceChargeKm', 'trend', 'officialCharges'].includes(card)) return 'blue';
   if (card.includes('Kwh') || card === 'efficiency' || card === 'cost') return 'orange';
   return 'green';
 }

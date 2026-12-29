@@ -262,6 +262,7 @@ export function Mine({ showBack = true }: { showBack?: boolean }) {
       {officialPage.available && m.mode === 'cloud' && !m.expired && <Row list icon="trophy" title="我的权益" sub="零跑官方权益"
         onClick={() => void officialPage.open({ url: myEquityURL, title: '我的权益' })
           .catch(() => m.setToast('无法打开我的权益，请重新登录零跑账号。'))} />}
+      {m.mode === 'cloud' && !m.expired && <Row list icon="bell" title="消息通知" sub="零跑官方通知列表" to="/mine/notifications" keepOrigin />}
     </Section>
     <Section title="应用设置">
       <Row list icon="sun" title="应用外观" right={themeModes[m.theme]} to="/mine/appearance" keepOrigin />
