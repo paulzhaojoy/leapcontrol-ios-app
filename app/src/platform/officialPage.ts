@@ -17,3 +17,5 @@ export const signInURL = 'https://user-growth.leapmotor.com/sign-in?APPFullScree
 export const myReservationsURL = 'https://lptestdrive.leapmotor.com/my-reservation-list?platform=app&APPFullScreen=true';
 // 官方 htmlUrlStr.json 中 MyEquity 的入口（我的权益）
 export const myEquityURL = 'https://apptec.leapmotor.com/lpv/equity.html?source=app&APPFullScreen=true';
+// 官方 htmlUrlStr.json 中 CarCalendar 的入口（我的维保，服务工单/保养记录）
+export const myMaintenanceURL = 'https://lptestdrive.leapmotor.com/service-order-list?APPFullScreen=true&isCloseWebview=true&active=0';
