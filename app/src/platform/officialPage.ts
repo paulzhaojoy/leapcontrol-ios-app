@@ -15,3 +15,5 @@ export const myEnergyURL = 'https://apptec.leapmotor.cn/lpv/my-energy.html?LPClo
 export const signInURL = 'https://user-growth.leapmotor.com/sign-in?APPFullScreen=true';
 // 官方 htmlUrlStr.json 中 MyAppoint 的入口，包含售前试驾与售后维保预约
 export const myReservationsURL = 'https://lptestdrive.leapmotor.com/my-reservation-list?platform=app&APPFullScreen=true';
+// 官方 htmlUrlStr.json 中 MyEquity 的入口（我的权益）
+export const myEquityURL = 'https://apptec.leapmotor.com/lpv/equity.html?source=app&APPFullScreen=true';

@@ -3,7 +3,7 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
-> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.57 / build 80**（魔搭服务端 **6.0.54**）。
+> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.58 / build 81**（魔搭服务端 **6.0.54**）。
 
 ## 改了什么
 
@@ -430,7 +430,9 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 
 - **v0.1.57 行程起终点直接同步魔搭已翻译地名，避免重复反查高德**：`Trip` 新增 `startLocation` / `endLocation`，`mapModelscopeTrip()` 映射 `/api/trips` 的 `start_location` / `end_location`（`cloudPlaceText()` 过滤「经度,纬度」透传文本）；行程详情与行程列表均改为魔搭地名优先，仅当对应端缺失时才回退到手机端高德/Apple 反查缓存。充电位置此前已同步 `ext.location_text`，无需再翻译。
 
-### 版本与交付清单（v0.1.40～v0.1.57）
+- **v0.1.58 「我的权益」官方 H5 入口**：按线上 `htmlUrlStr` 的 `MyEquity` 接入 `https://apptec.leapmotor.com/lpv/equity.html?source=app&APPFullScreen=true`，在「我的 → 车辆」分组新增入口，走现有 `LeapOfficialPage` 官方壳桥接容器。
+
+### 版本与交付清单（v0.1.40～v0.1.58）
 
 | 版本 | build | 关键改动 |
 | --- | --- | --- |
@@ -449,4 +451,5 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | 0.1.54 | 77 | 官方统计与官方充电记录落盘离线缓存 |
 | 0.1.55 | 78 | 行程详情同步 CLTC 起止续航与 CLTC 续航达成率（魔搭 6.0.53/54 口径） |
 | 0.1.56 | 79 | 行程详情「结束电量」改为魔搭同口径「SOC 消耗」（含能量回收标记） |
-| **0.1.57** | **80** | **行程起终点同步魔搭已翻译短地名，不再重复反查高德** |
+| 0.1.57 | 80 | 行程起终点同步魔搭已翻译短地名，不再重复反查高德 |
+| **0.1.58** | **81** | **「我的」页新增官方「我的权益」H5 入口** |
