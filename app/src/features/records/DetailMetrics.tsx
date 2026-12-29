@@ -2,7 +2,7 @@ import { MotionValue } from './MotionValue';
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { TrackSample, Trip } from '../../data/ha/measurements';
-import { cltcTripRangeMetrics, tripSampleMetrics } from '../../data/tripSampleMetrics';
+import { cltcTripRangeMetrics, tripSampleMetrics, tripSocUsedText } from '../../data/tripSampleMetrics';
 import { value } from '../../ui/components';
 import { useSavedPageView } from '../../ui/pageNavigation';
 import { Icon, type IconName } from '../../ui/Icon';
@@ -67,7 +67,7 @@ export function MoreTripMetrics({ trip, samples, footer }: { trip: Trip; samples
       { label: '最高速度', icon: 'gauge', reading: value(cloudSpeed ?? highestSpeed), unit: 'km/h' },
       { label: '静止等待', icon: 'pause', reading: value(
         trip.idleWaitSec != null ? trip.idleWaitSec / 60 : (stoppedMs == null ? null : stoppedMs / 60_000), 1), unit: '分钟' },
-      { label: '结束电量', icon: 'battery', reading: value(trip.socEnd, 1), unit: '%' },
+      { label: 'SOC 消耗', icon: 'battery', reading: tripSocUsedText(trip.socStart, trip.socEnd) },
     ],
   ];
   if (interiorTemps.length) {

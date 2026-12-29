@@ -12,7 +12,7 @@ import { reconcileCharges, sampledCharges } from '../src/data/cloud/charges.ts';
 import { defaultVehicleEnergy } from '../src/data/vehicleEnergy.ts';
 import { vehicleBatteryPacks } from '../src/data/batteryPacks.ts';
 import { chargeCostTotals, displayedChargeFee, estimateChargeRecord } from '../src/data/tariff.ts';
-import { cltcTripRangeMetrics, tripSampleMetrics } from '../src/data/tripSampleMetrics.ts';
+import { cltcTripRangeMetrics, tripSampleMetrics, tripSocUsedText } from '../src/data/tripSampleMetrics.ts';
 import type { Tariff } from '../src/data/types.ts';
 
 const start = Date.UTC(2026, 10, 22, 16);
@@ -131,6 +131,14 @@ test('Trip detail derives range and zero-speed duration from observed samples on
   });
   assert.equal(tripSampleMetrics({ ...trip, rangeEndKm: 306 }, trip.speeds).achievement, null);
   assert.equal(tripSampleMetrics(trip, [{ at: start, value: 0 }]).stoppedMs, null);
+});
+
+test('Trip SOC used matches ModelScope detail wording including regeneration', () => {
+  assert.equal(tripSocUsedText(65.7, 61.2), '4.5%');
+  assert.equal(tripSocUsedText(80, 80), '0.0%');
+  assert.equal(tripSocUsedText(60.2, 62.5), '+2.3%(回收)');
+  assert.equal(tripSocUsedText(60, null), '—');
+  assert.equal(tripSocUsedText(null, 60), '—');
 });
 
 test('CLTC range achievement uses only saved 3257 start/end values', () => {

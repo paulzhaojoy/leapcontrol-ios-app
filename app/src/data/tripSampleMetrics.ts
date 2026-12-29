@@ -51,6 +51,16 @@ export function tripSampleMetrics(trip: Trip, samples: MetricSample[]) {
   return { highestSpeed, stoppedMs, rangeStart, rangeEnd, achievement };
 }
 
+/** 与魔搭行程详情「SOC 消耗」同口径：起止 SOC 各取 1 位小数后求差，回收显示 +x.x%(回收)。 */
+export function tripSocUsedText(startSoc: number | null | undefined, endSoc: number | null | undefined): string {
+  const r1 = (v: number | null | undefined) =>
+    v == null || !Number.isFinite(v) ? null : Math.round((Math.max(0, Math.min(100, v)) + Number.EPSILON) * 10) / 10;
+  const s = r1(startSoc), e = r1(endSoc);
+  if (s === null || e === null) return '—';
+  const diff = Math.round((s - e) * 10) / 10;
+  return diff >= 0 ? diff.toFixed(1) + '%' : '+' + Math.abs(diff).toFixed(1) + '%(回收)';
+}
+
 /** CLTC 起止续航与达成率：只取真实 3257 落库值，历史缺失或 CLTC 未下降时不推算。 */
 export function cltcTripRangeMetrics(trip: Trip) {
   const valid = (km: number | null | undefined) => km != null && Number.isFinite(km) && km > 0;
