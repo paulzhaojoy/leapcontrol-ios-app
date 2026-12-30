@@ -231,6 +231,9 @@ html[data-theme=dark] .amap-tiles .demo-roads { --map-land: #e8edf1; --map-park:
 }
 .trip-sheet-body > * { flex: none; }
 .trip-sheet-body .record-detail-stop { margin-top: 0; }
+/* 沉浸式浮层内行程数据全部展开，取消折叠小挡板并去掉为其预留的底部空隙 */
+.trip-immersive .record-stack { padding-bottom: 0; }
+.trip-immersive .record-face .trip-info { padding-bottom: 12px; }
 @media (prefers-reduced-motion: reduce) {
   .trip-sheet, .trip-sheet-action svg { transition: none; }
 }

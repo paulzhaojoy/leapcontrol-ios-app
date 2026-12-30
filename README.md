@@ -3,7 +3,7 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
-> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.71 / build 94**（魔搭服务端 **6.0.54**）。
+> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.72 / build 95**（魔搭服务端 **6.0.54**）。
 
 ## 改了什么
 
@@ -498,7 +498,13 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - 侧滑保护：`.trip-map-playback` 加入 `useSwipeBack` 的 protectedControls，避免拖动进度条或倍速时误触返回。
   - 验证：typecheck、build 通过；`pnpm test` 全量 204 项中 201 通过，剩余 3 项为既有的 `harmony-release-paths` Windows 环境失败（与 v0.1.70 一致，本轮未新增单测）。
 
-### 版本与交付清单（v0.1.40～v0.1.71）
+- **v0.1.72 修复行程详情浮层内上下滑动带动整屏；取消行程数据折叠小挡板**：
+  - 整屏滑动根因：`ui/usePageScroll.ts` 的页面下拉回弹监听挂在 `.view.app-view` 上，沉浸式详情外层是 `overflow:hidden` 的不可滚动容器，纯上下滑动会被判定为“到边界下拉”，给 `.app-scroll-content > .page` 写入 `--page-pull` 把地图与浮层整页向上/下平移；斜向或先横滑会先触发 `resetPull`，因此只有斜滑/先左右滑后上下滑才正常。
+  - 修复：`usePageScroll` 的 `touchstart` / `touchmove` 排除 `.trip-detail-immersive`（沉浸式地图 + 浮层整个区域），不再对整页施加回弹位移；浮层内改由 `.trip-sheet-body` 自身原生滚动承载，`touch-action: pan-y`、`overscroll-behavior: contain` 保持。
+  - 行程数据全部展开（`DetailMetrics.tsx`、`detail.css`）：`MoreTripMetrics` 在沉浸式浮层（`showAll`）下直接平铺全部指标行，不再渲染 `ExpandableMetrics` 的拖动显隐小挡板（`trip-metrics-handle`）与固定高度裁剪；同时去掉 `.record-stack` 的底部预留空隙并给数据卡片补 12px 底部内边距；非沉浸式标准详情页保持原有的折叠交互。
+  - 验证：typecheck、build 通过；`pnpm test` 全量 204 项中 201 通过，3 项既有 `harmony-release-paths` Windows 环境失败。
+
+### 版本与交付清单（v0.1.40～v0.1.72）
 
 | 版本 | build | 关键改动 |
 | --- | --- | --- |
@@ -532,3 +538,4 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | **0.1.69** | **92** | **通知页新增服务/车辆通知与点击已读；官方 H5 补 sr=app、身份字段与桥接修复「下载App」提示及返回失效** |
 | **0.1.70** | **93** | **行程详情全屏固定地图 + 回放倍速悬浮条 + 三档可拖拽曲线/明细浮层；充电管理充电中新增预计剩余时间（车辆上报优先、功率估算兜底）** |
 | **0.1.71** | **94** | **行程详情回放控件改右侧窄竖条（与地图同层，浮层上滑盖住）；浮层精简为把手 / 65% 两档；行程数据全部指标行默认展开，优化浮层滚动流畅度** |
+| **0.1.72** | **95** | **修复行程详情 65% 浮层上下滑动带动整屏；取消行程数据拖动显隐小挡板，直接平铺全部数据行** |

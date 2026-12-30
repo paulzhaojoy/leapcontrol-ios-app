@@ -36,7 +36,7 @@ export function usePageScroll(ref: RefObject<HTMLDivElement>, page: string, { hi
       if (run < -18) { setHidden(false); run = 0; }
     }
     function start(event: TouchEvent) {
-      if (motion.matches || event.touches.length !== 1 || (event.target as Element).closest('.amap-drag, .appearance-controls, dialog, input, textarea, select, [data-dragging]')) {
+      if (motion.matches || event.touches.length !== 1 || (event.target as Element).closest('.amap-drag, .appearance-controls, .trip-detail-immersive, dialog, input, textarea, select, [data-dragging]')) {
         resetPull(); return;
       }
       const point = event.touches[0];
@@ -47,7 +47,7 @@ export function usePageScroll(ref: RefObject<HTMLDivElement>, page: string, { hi
       const point = event.touches[0];
       const dy = point.clientY - touch.y;
       if (Math.abs(point.clientX - touch.x) > Math.max(8, Math.abs(dy))) { resetPull(); return; }
-      if ((event.target as Element).closest('[data-dragging]')) { resetPull(); return; }
+      if ((event.target as Element).closest('.trip-detail-immersive, [data-dragging]')) { resetPull(); return; }
       const distance = point.clientY - touch.anchor;
       const canPull = distance > 0 && viewport!.scrollTop <= 1 || distance < 0 &&
         viewport!.scrollHeight - viewport!.clientHeight - viewport!.scrollTop <= 1;
