@@ -492,7 +492,7 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - 验证：typecheck、build 通过；单测新增充电预估 6 项，全量 204 项中 201 通过，剩余 3 项为既有的 `harmony-release-paths` Windows 环境失败；浏览器端旧详情布局断言（占位高度、offset 对齐等）待真机/后续跑 browser 测试核对。
 
 - **v0.1.71 行程详情回放控件改为地图右侧窄竖条，浮层精简为把手 / 65% 两档，行程数据默认全部展开**：
-  - 回放竖条（`TripPlayback.tsx`、`detail.css`、`pages.tsx`）：`TripPlaybackOverlay` 移入 `.trip-map-stage` 与地图同层，固定在右侧、定位/图层按钮下方，不再随浮层档位移动或收缩；仅保留播放/暂停（图标缩至 14px）、竖向进度条（旋转 90°）、×15 / ×30 / ×60 三档倍速（每档按「×」在上、数字在下的两行竖排），去掉 ×5 与车速读数；浮层上滑后位于更高层级（z-index 10）直接盖住回放竖条区域。
+  - 回放竖条（`TripPlayback.tsx`、`detail.css`、`pages.tsx`）：`TripPlaybackOverlay` 移入 `.trip-map-stage` 与地图同层，固定在右侧（纵向落在 35% 以下、65% 浮层覆盖区内），不再随浮层档位移动或收缩；仅保留播放/暂停（图标缩至 14px）、竖向进度条（旋转 90°）、×15 / ×30 / ×60 三档倍速（每档按「×」在上、数字在下的两行竖排），去掉 ×5 与车速读数；浮层上滑后位于更高层级（z-index 10）完整盖住回放竖条区域。
   - 浮层两档（`pages.tsx`、`detail.css`）：去掉 90% 全展档，仅保留把手（露出 68px）↔ 65% 展开；`TripSheet` 浮层高度固定 65%，拖动跟手、松手按速度阈值（±0.35px/ms）或过半位置吸附，点击把手切换，提示文案为「上滑查看 / 下滑收起」。内容顺序改为曲线（四轨合并图）→ 行程数据 → 起终点；滚动容器 `touch-action: pan-y`、`overscroll-behavior: contain`、保留原生惯性，移除浮层常驻 `will-change: transform` 并减轻阴影，缓解展开后内容滑动卡顿与底部显示不全。
   - 行程数据默认全部展开（`DetailMetrics.tsx`）：`MoreTripMetrics` / `ExpandableMetrics` 新增 `showAll` 参数，沉浸式浮层下忽略旧折叠行数记忆，默认展示全部指标行（仍可手动拖动收起），不再压成 3×2 紧凑格。
   - 侧滑保护：`.trip-map-playback` 加入 `useSwipeBack` 的 protectedControls，避免拖动进度条或倍速时误触返回。
