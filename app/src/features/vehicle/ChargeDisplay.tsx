@@ -3,17 +3,21 @@ import type { PointerEvent, ReactNode } from 'react';
 import { Sheet, stamp, Switch, value } from '../../ui/components';
 import { Icon } from '../../ui/Icon';
 import { demoChargeMetrics } from '../../data/demo';
+import { chargeEstimate, chargeEstimateDuration } from '../../data/chargeEstimate';
 import { useModelContext } from '../context';
 
 function minutes(start: number, end: number) {
   return Math.max(0, Math.round((end - start) / 60000));
 }
 
-export function ChargeDisplay({ action }: { action?: ReactNode }) {
+export function ChargeDisplay({ action, limit = null }: { action?: ReactNode; limit?: number | null }) {
   const m = useModelContext();
   const { batteryTemperature: temp, power, soc, electricRange, charging, at } = m.current;
   const level = Math.min(100, Math.max(0, soc ?? 0));
   const live = charging === 'charging';
+  const fresh = m.scenario === 'normal' && !m.expired;
+  const estimate = live && fresh ? chargeEstimate({ remainingChargeMinutes: m.current.remainingChargeMinutes, soc, power }, limit, m.energySettings.capacityKwh) : null;
+  const { hours, minutes: remainder } = chargeEstimateDuration(estimate?.minutes ?? 0);
   const demo = m.simulated && m.canSee('mileage') && soc != null && live
     ? demoChargeMetrics(soc, m.energySettings.capacityKwh ?? undefined) : null;
   const recording = (m.usesPhone && m.cloudRecords.activeCharge) || (m.usesHA && m.ha.activeCharge);
@@ -51,6 +55,20 @@ export function ChargeDisplay({ action }: { action?: ReactNode }) {
             <div><dt>本次充入</dt><dd>{reading(added, 'kWh', 2)}</dd></div>
           </>}
         </dl>
+        {live && <div className="uc-estimate">
+          <div>
+            <span>预计还需</span>
+            <strong>{estimate?.minutes ? <>
+              {hours > 0 && <>{hours}<small>小时</small></>}
+              {remainder > 0 && <>{remainder}<small>分钟</small></>}
+            </> : estimate ? '已达上限' : '—'}</strong>
+          </div>
+          <div>
+            {estimate?.target != null && <b>充至 {estimate.target}%</b>}
+            <span className={estimate?.source === 'vehicle' ? 'uc-estimate-tag' : undefined}>{!fresh ? '等待车况更新' : !estimate ? '暂时无法估算' :
+              estimate.source === 'vehicle' ? '车辆上报' : estimate.source === 'power' ? '按当前功率估算' : '等待车辆结束充电'}</span>
+          </div>
+        </div>}
       </div>
     </section>
     {action}

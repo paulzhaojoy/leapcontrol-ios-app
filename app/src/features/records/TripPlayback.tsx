@@ -111,3 +111,39 @@ export function TripPlayback({ samples, ctrl }: {
     </div>
   </div>;
 }
+
+function speedAt(samples: TrackSample[], at: number | null): number | null {
+  if (at == null) return null;
+  for (let i = samples.length - 1; i >= 0; i--) {
+    const sample = samples[i];
+    if (sample.at <= at && sample.value != null) return sample.value;
+  }
+  return null;
+}
+
+/** 悬浮在全屏地图上的回放控制条：播放/暂停、进度、当前车速与倍速按钮。 */
+export function TripPlaybackOverlay({ samples, ctrl }: {
+  samples: TrackSample[]; ctrl: TripPlaybackControl;
+}) {
+  const { playing, at, rate, start, end, total, setRate, toggle, seek } = ctrl;
+  const progress = at == null ? 0 : clamp(Math.round((at - start) / total * 1000), 0, 1000);
+  const speed = useMemo(() => speedAt(samples, at), [samples, at]);
+  return <div className="trip-map-playback" data-playing={playing}>
+    <div className="trip-map-play-main">
+      <button type="button" className="trip-playback-play" onClick={toggle}
+        aria-label={playing ? '暂停回放' : '播放回放'}>
+        <Icon name={playing ? 'pause' : 'play'} size={17} />
+      </button>
+      <input type="range" className="trip-map-play-range" min={0} max={1000} value={progress} aria-label="回放进度"
+        onChange={event => seek(start + Number(event.target.value) / 1000 * total)} />
+      <time className="trip-map-play-time num">{clock(at ?? start)}</time>
+    </div>
+    <div className="trip-map-play-sub">
+      <span className="trip-map-play-speed num"><b>{value(speed, 0)}</b><small>km/h</small></span>
+      <div className="trip-playback-rates" role="group" aria-label="回放倍速">
+        {RATES.map(item => <button type="button" key={item} data-on={rate === item}
+          aria-pressed={rate === item} onClick={() => setRate(item)}>×{item}</button>)}
+      </div>
+    </div>
+  </div>;
+}

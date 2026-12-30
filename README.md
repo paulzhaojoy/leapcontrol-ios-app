@@ -3,7 +3,7 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
-> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.69 / build 92**（魔搭服务端 **6.0.54**）。
+> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.70 / build 93**（魔搭服务端 **6.0.54**）。
 
 ## 改了什么
 
@@ -485,7 +485,13 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - `reservation-bridge.js` 补齐 `LMShareURLtoChannel / LMSaveBase64Bitmap / LMJumpShortEssayEdit / LMCheckUserHadAgreePrivacy / LPCanVideoAutoPlay / LMGetStaticWebUrl / LMGetCarList / LPMDownloadFile / LMLoadtStaticWebFailed` 等桥接，`LMGetID2` 触发 `window.LMRtnStr` 身份回调，`LMPushToURL` 返回 JSON 字符串兼容官方 `LMPushToURLNew` 轮询。
   - 验证：typecheck、build 通过；单测新增服务列表、车辆列表、已读字段/北京时间用例 3 项，全量 198 项中 195 通过，剩余 3 项为既有的 `harmony-release-paths` Windows 环境失败。
 
-### 版本与交付清单（v0.1.40～v0.1.69）
+- **v0.1.70 行程详情全屏地图 + 三档可拖拽数据浮层；充电管理新增预计剩余时间（对齐 LeapMore 0.2.3）**：
+  - 行程详情（有里程与定位权限时）：改为全屏固定地图 + 顶部悬浮头部 + 地图上层悬浮回放条（播放/暂停、进度、当前时间与实时车速、倍速 ×5/×15/×30/×60）；底部滑块浮层三档吸附「把手 → 半展 65% → 全展 90%」，拖动实时跟手、按速度或就近吸附，点击把手循环切换；把手保留标题、上滑提示与单行摘要；浮层内承载四轨曲线（速度/功率/电量/电池温）、起终点、行程数据与行程分段；无定位权限或无记录时保持原滚动布局。
+  - 地图 `AmapView.fitRoute` 新增 `fitInsets`（顶 96 / 底 198），全屏态自动把路线收进头部与浮层之间的可见区；回放条三档始终悬浮最上层，全展时落到浮层把手下沿并给内容留出避让高度；`.trip-sheet` 纳入侧滑返回保护，避免浮层内拖动误触发返回。
+  - 充电管理：新增纯函数 `data/chargeEstimate.ts`（车辆上报 `1200` 信号映射的 `remainingChargeMinutes` 有效时优先，`0/0xffff/null` 视为无效回退功率估算；已达上限返回 0 分钟；`1177×1178` 已是电池侧功率不再叠加充电效率）；`context.tsx` 的 `current` 透传 `remainingChargeMinutes`；`ChargeDisplay` 在原有展示（SOC、续航、电池温；未充电时不显示该区块）基础上，仅充电中（`charging === 'charging'`）追加 `uc-estimate`：左侧「预计还需 X小时Y分钟 / 已达上限 / —」，右侧「充至 N%（当前充电上限）」与来源标注（车辆上报 / 按当前功率估算 / 等待车辆结束充电 / 等待车况更新 / 暂时无法估算），「车辆上报」用主题强调色胶囊高亮；`ChargingControls` 传入当前充电上限 `storedLimit`。
+  - 验证：typecheck、build 通过；单测新增充电预估 6 项，全量 204 项中 201 通过，剩余 3 项为既有的 `harmony-release-paths` Windows 环境失败；浏览器端旧详情布局断言（占位高度、offset 对齐等）待真机/后续跑 browser 测试核对。
+
+### 版本与交付清单（v0.1.40～v0.1.70）
 
 | 版本 | build | 关键改动 |
 | --- | --- | --- |
@@ -517,3 +523,4 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | **0.1.67** | **90** | **通知接口移除 JSON Content-Type 修复 result:-2；车辆页解锁/上锁拆分为两个按钮** |
 | **0.1.68** | **91** | **通知失败诊断带异常原文与响应结构兼容解析；「我的」页实验功能改名每日签到并移到车辆外观下方** |
 | **0.1.69** | **92** | **通知页新增服务/车辆通知与点击已读；官方 H5 补 sr=app、身份字段与桥接修复「下载App」提示及返回失效** |
+| **0.1.70** | **93** | **行程详情全屏固定地图 + 回放倍速悬浮条 + 三档可拖拽曲线/明细浮层；充电管理充电中新增预计剩余时间（车辆上报优先、功率估算兜底）** |

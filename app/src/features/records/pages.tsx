@@ -30,7 +30,7 @@ import { AmapView, useMapStyle } from '../vehicle/AmapView';
 import { mapPoint } from '../vehicle/Location';
 import { useAmapAddress, useCachedAddressLookup } from '../vehicle/amapServices';
 import { Timeline, tripTimeline } from './Timeline';
-import { TripPlayback, useTripPlayback } from './TripPlayback';
+import { TripPlayback, TripPlaybackOverlay, useTripPlayback } from './TripPlayback';
 import { PlaybackTelemetry } from './PlaybackTelemetry';
 import { DetailMetrics, MoreTripMetrics, ExpandableMetrics, RecordFaces, useRecordFace } from './DetailMetrics';
 import { VirtualRecordRows } from './VirtualRecordRows';
@@ -42,6 +42,8 @@ import { HealthSnapshotsContent } from './HealthSnapshots';
 const types = { ac: '交流 · 慢充', dc: '直流 · 快充', mixed: '多种类型', unknown: '类型未知' };
 const socText = (soc: number | null | undefined) => soc == null ? '—' : value(soc, 1) + '%';
 const recordMapHeight = 'var(--record-map-height)';
+// 全屏地图的路线适配要避开顶部悬浮头部与底部浮层（含地图回放条）。
+const immersiveMapInsets = { top: 96, bottom: 198 };
 
 function Badge({ source }: { source: string }) {
   return <span className={'src-badge src-' + (source === 'ha' ? 'ha' : 'phone')}>{source === 'ha' ? 'HA' : source === 'live' ? '零跑云' : '手机'}</span>;
@@ -533,6 +535,15 @@ export function TripDetail({ restoringSession = false }: { restoringSession?: bo
   const swipe = useRef<{ x: number; y: number }>();
   const key = JSON.stringify([m.profileScope, m.tripScope, id]);
   const open = !loading && !detailActive && trip && m.canSee('mileage') && m.canSee('location') ? () => setExporting(key) : undefined;
+  // 有定位授权时行程详情为全屏地图 + 可上下拖拽的数据浮层；其余情况保留标准滚动页。
+  const immersive = m.canSee('mileage') && m.canSee('location') && (!!trip || loading);
+  if (immersive) return <>
+    {open && exporting === key && trip && <ExportTrack key={key} trip={trip} close={() => setExporting(undefined)} />}
+    <div className="page no-nav record-detail trip-detail-immersive">
+      <DetailHeader row={trip} loading={loading} active={detailActive} onExport={open} />
+      <TripDetailContent key={id} trip={trip} loading={loading} restoringSession={restoringSession} active={detailActive} speed={live ? live.speedKmh : undefined} animateRoute immersive />
+    </div>
+  </>;
   return <><DetailHeader row={trip} loading={loading} active={detailActive} onExport={open} />
     {open && exporting === key && trip && <ExportTrack key={key} trip={trip} close={() => setExporting(undefined)} />}
     <div className="page no-nav record-detail" onTouchStart={event => {
@@ -549,11 +560,92 @@ export function TripDetail({ restoringSession = false }: { restoringSession?: bo
     </div></>;
 }
 
-function TripDetailContent({ trip, loading = false, restoringSession = false, active = false, speed, animateRoute = false }: {
-  trip?: Trip; loading?: boolean; restoringSession?: boolean; active?: boolean; speed?: number | null; animateRoute?: boolean;
+type SheetStage = 0 | 1 | 2;
+const SHEET_HALF_FRACTION = 0.65;
+
+function TripSheet({ children, summary, stage, onStage }: {
+  children: ReactNode; summary?: ReactNode; stage: SheetStage; onStage: (stage: SheetStage) => void;
+}) {
+  const [dragY, setDragY] = useState<number | null>(null);
+  const sheet = useRef<HTMLElement>(null);
+  const probe = useRef<HTMLSpanElement>(null);
+  const drag = useRef<{ id: number; startY: number; offset: number; moved: boolean; stage: SheetStage; lastY: number; lastAt: number; velocity: number }>();
+  const dragged = useRef(false);
+  // 三档吸附位置：0 把手（68px 露出）、1 半展 65%、2 全展 90%。
+  function metrics() {
+    const el = sheet.current;
+    const hostH = el?.parentElement?.clientHeight ?? 0;
+    const sheetH = el?.offsetHeight ?? 0;
+    const peekH = probe.current?.offsetHeight ?? 68;
+    const max = Math.max(0, sheetH - peekH);
+    return { max, offsets: [max, Math.max(0, sheetH - hostH * SHEET_HALF_FRACTION), 0] as [number, number, number] };
+  }
+  function settle(next: SheetStage) {
+    dragged.current = true;
+    window.setTimeout(() => { dragged.current = false; }, 0);
+    setDragY(null);
+    onStage(next);
+  }
+  function release(pointerId: number, clientY: number, cancel = false) {
+    const d = drag.current;
+    if (!d || d.id !== pointerId) return;
+    drag.current = undefined;
+    const { max, offsets } = metrics();
+    const target = Math.min(max, Math.max(0, d.offset + clientY - d.startY));
+    if (!d.moved) { setDragY(null); return; }
+    if (cancel) { settle(d.stage); return; }
+    let next: SheetStage = d.stage;
+    if (d.velocity < -0.35) next = Math.min(2, d.stage + 1) as SheetStage;
+    else if (d.velocity > 0.35) next = Math.max(0, d.stage - 1) as SheetStage;
+    else next = offsets.reduce((best, offset, index) => Math.abs(offset - target) < Math.abs(offsets[best] - target) ? index : best, 0) as SheetStage;
+    settle(next);
+  }
+  const action = stage === 2 ? '下滑收起' : stage === 1 ? '继续上滑展开' : '上滑查看';
+  return <section ref={sheet} className="trip-sheet" data-stage={stage} data-dragging={dragY !== null || undefined}
+    style={dragY !== null ? { transform: `translateY(${dragY}px)` } : undefined}>
+    <span ref={probe} className="trip-sheet-probe" aria-hidden="true" />
+    <button type="button" className="trip-sheet-handle" data-no-swipe-back aria-expanded={stage > 0}
+      aria-label={stage === 2 ? '收起曲线与详细数据' : stage === 1 ? '展开全部曲线与详细数据' : '上滑查看曲线与详细数据'}
+      onPointerDown={event => {
+        if (!event.isPrimary || event.button !== 0 || drag.current) return;
+        dragged.current = false;
+        drag.current = { id: event.pointerId, startY: event.clientY, offset: metrics().offsets[stage], moved: false,
+          stage, lastY: event.clientY, lastAt: event.timeStamp, velocity: 0 };
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={event => {
+        const d = drag.current;
+        if (!d || d.id !== event.pointerId) return;
+        const dy = event.clientY - d.startY;
+        if (!d.moved && Math.abs(dy) < 4) return;
+        d.moved = true;
+        const dt = event.timeStamp - d.lastAt;
+        if (dt > 0) d.velocity = (event.clientY - d.lastY) / dt;
+        d.lastY = event.clientY;
+        d.lastAt = event.timeStamp;
+        setDragY(Math.min(metrics().max, Math.max(0, d.offset + dy)));
+      }}
+      onPointerUp={event => release(event.pointerId, event.clientY)}
+      onPointerCancel={event => release(event.pointerId, event.clientY, true)}
+      onLostPointerCapture={event => { if (drag.current?.id === event.pointerId) release(event.pointerId, event.clientY, true); }}
+      onClick={() => { if (!dragged.current) onStage((stage === 2 ? 0 : stage + 1) as SheetStage); }}>
+      <span className="trip-sheet-grabber" aria-hidden="true" />
+      <span className="trip-sheet-head">
+        <span className="trip-sheet-title"><Icon name="chart" size={16} />曲线与详细数据</span>
+        <span className="trip-sheet-action">{action}<Icon name="chevrond" size={14} /></span>
+      </span>
+      {summary && <span className="trip-sheet-summary">{summary}</span>}
+    </button>
+    <div className="trip-sheet-body">{children}</div>
+  </section>;
+}
+
+function TripDetailContent({ trip, loading = false, restoringSession = false, active = false, speed, animateRoute = false, immersive = false }: {
+  trip?: Trip; loading?: boolean; restoringSession?: boolean; active?: boolean; speed?: number | null; animateRoute?: boolean; immersive?: boolean;
 }) {
   const m = useModelContext();
   const [selectedAt, selectSample] = useState<number | null>(null);
+  const [sheetStage, setSheetStage] = useState<SheetStage>(0);
   const face = useRecordFace();
   const showRoute = m.canSee('location');
   const haId = trip?.id.startsWith('ha-trip-') ? trip.id.slice(8) : '';
@@ -593,26 +685,18 @@ function TripDetailContent({ trip, loading = false, restoringSession = false, ac
         <time>{clock(point?.at)}</time></div>;
     })}
   </div>;
-  return <div className="record-detail-content">
+  const notices = <>
       {trip?.id.startsWith('ms-') && trip.endedAt == null && <div className="record-detail-stop">
         <StopModelScopeTripButton className="btn danger" />
       </div>}
       {trip?.reconstructed && <Hint>{trip.mileageRemainder ? '本段为 App 后台记录中尚未被 HA 行程覆盖的里程。' : '本段里程来自两次总里程表读数之差。'}起止时间为观测范围，实际驾驶时间未知。</Hint>}
-      {displayMap && (first ? <AmapView lat={active && last ? last.lat : first.lat} lon={active && last ? last.lon : first.lon} height={recordMapHeight} route={route} live={active} illustrated={m.simulated}
-        animateRoute={animateRoute && !active} selectedAt={playbackReady ? null : selectedAt}
-        playbackAt={playbackReady ? playback.at : undefined}
-        onRouteSelect={at => {
-          // 回放态下拖轨迹直接驱动播放时间，读数与曲线随之同步。
-          if (playbackReady) { playback.seek(at); return; }
-          selectSample(at);
-        }} /> :
-        <div className="amap-view trip-map-placeholder" style={{ height: recordMapHeight }} role="status"><Icon name="map" size={22} />
-          {loading ? '正在读取行程…' : routePending ? '正在读取 HA 轨迹…' : '暂无可用轨迹'}
-        </div>)}
+    </>;
+  const telemetry = playbackReady ? <PlaybackTelemetry samples={samples} at={playback.at ?? samples[0].at} onSeek={playback.seek} /> : null;
+  const playbackPanels = <>
       {playbackReady && <TripPlayback samples={samples} ctrl={playback} />}
-      {playbackReady && <PlaybackTelemetry samples={samples} at={playback.at ?? samples[0].at} onSeek={playback.seek} />}
-      {!displayMap && <Hint icon="shield">车辆定位未授权。</Hint>}
-      {routeDetails}
+      {telemetry}
+    </>;
+  const recordData = <>
       <RecordFaces face={face} title="行程数据">
       <div className="trip-info trip-info-expandable" aria-busy={loading}><DetailMetrics items={[
         { icon: 'route', label: '里程', reading: value(trip?.distanceKm, 1), unit: 'km' },
@@ -632,6 +716,41 @@ function TripDetailContent({ trip, loading = false, restoringSession = false, ac
       {trip?.source === 'live' && trip.energyKwh === null && (m.energySettings.capacityKwh === null ?
         <Hint>设置电池可用容量后，可按行程起止电量估算耗电。 <ChildPageLink className="link" to="/vehicle-manage/energy">设置容量</ChildPageLink></Hint> :
         <Hint>需要记录到行程起止电量下降才能估算耗电。</Hint>)}
+    </>;
+  function mapView(height: string) {
+    return first ? <AmapView lat={active && last ? last.lat : first.lat} lon={active && last ? last.lon : first.lon} height={height} route={route} live={active} illustrated={m.simulated}
+      animateRoute={animateRoute && !active} selectedAt={playbackReady ? null : selectedAt}
+      playbackAt={playbackReady ? playback.at : undefined}
+      fitInsets={immersive ? immersiveMapInsets : undefined}
+      onRouteSelect={at => {
+        // 回放态下拖轨迹直接驱动播放时间，读数与曲线随之同步。
+        if (playbackReady) { playback.seek(at); return; }
+        selectSample(at);
+      }} /> :
+      <div className="amap-view trip-map-placeholder" style={{ height }} role="status"><Icon name="map" size={22} />
+        {loading ? '正在读取行程…' : routePending ? '正在读取 HA 轨迹…' : '暂无可用轨迹'}
+      </div>;
+  }
+  if (immersive) return <div className="record-detail-content trip-immersive" data-sheet-stage={sheetStage} data-playback={playbackReady || undefined}>
+      <div className="trip-map-stage">
+        {mapView('100%')}
+      </div>
+      {playbackReady && <TripPlaybackOverlay samples={samples} ctrl={playback} />}
+      <TripSheet stage={sheetStage} onStage={setSheetStage}
+        summary={trip ? <>{value(trip.distanceKm, 1)} km · {value(trip.durationMin)} 分钟 · 速度 / 功率 / 电量 / 电池温曲线</> : '上滑查看行程曲线与明细'}>
+        {notices}
+        {telemetry}
+        {routeDetails}
+        {recordData}
+      </TripSheet>
+    </div>;
+  return <div className="record-detail-content">
+      {notices}
+      {displayMap && mapView(recordMapHeight)}
+      {playbackPanels}
+      {!displayMap && <Hint icon="shield">车辆定位未授权。</Hint>}
+      {routeDetails}
+      {recordData}
     </div>;
 }
 

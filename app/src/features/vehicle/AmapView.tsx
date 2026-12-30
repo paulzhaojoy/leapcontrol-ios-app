@@ -38,17 +38,22 @@ const defaultLocationZoom = 16.35;
 const detailRouteZoomOffset = .35;
 const reducedMotionQuery = '(prefers-reduced-motion: reduce)';
 
-function fitRoute(route: { lat: number; lon: number }[], w: number, h: number, { padX = 47, padY = 36, zoomOffset = 0 } = {}) {
+function fitRoute(route: { lat: number; lon: number }[], w: number, h: number, { padX = 47, padY = 36, zoomOffset = 0, insetTop = 0, insetBottom = 0 } = {}) {
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
   for (const point of route) {
     const { x, y } = project(point.lat, point.lon, 0);
     left = Math.min(left, x); right = Math.max(right, x);
     top = Math.min(top, y); bottom = Math.max(bottom, y);
   }
-  const scale = Math.min(Math.max(1, w - 2 * padX) / Math.max(1e-8, right - left), Math.max(1, h - 2 * padY) / Math.max(1e-8, bottom - top));
+  // 全屏地图上头部与控制条会遮住上下边缘，把可用区域收进 insets 内并让路线中心落在可见区中心。
+  const availH = Math.max(1, h - insetTop - insetBottom);
+  const scale = Math.min(Math.max(1, w - 2 * padX) / Math.max(1e-8, right - left), Math.max(1, availH - 2 * padY) / Math.max(1e-8, bottom - top));
   const fitZoom = Math.log2(scale);
   const zoom = Math.max(3, Math.min(17, fitZoom, Math.floor(fitZoom) + zoomOffset));
-  return { center: unproject((left + right) / 2, (top + bottom) / 2, 0), zoom };
+  const world = 2 ** zoom;
+  const shiftY = (insetTop - insetBottom) / 2;
+  const [lat, lon] = unproject((left + right) / 2 * world, (top + bottom) / 2 * world - shiftY, zoom);
+  return { center: [lat, lon] as [number, number], zoom };
 }
 
 function MapTile({ tile, style }: { tile: ReturnType<typeof mapTiles>[number]; style: CSSProperties }) {
@@ -105,11 +110,11 @@ export type FavoriteMarker = { place: Favorite; point: { lat: number; lon: numbe
 // Store local coordinates relative to the first point. Subtracting the
 // origin before handing values to SVG avoids float precision loss at high zoom.
 const routeZoom = 18;
-export const AmapView = memo(function AmapView({ lat, lon, height = 240, marker = 'car', name = marker === 'charge' ? '' : '车辆位置', live = false, preview = false, illustrated: demo = false, favorites, locationTarget, onLocateVehicle, route, animateRoute = false, selectedAt, onRouteSelect, playbackAt, playbackFollow = false, fitSignal = 0 }: {
+export const AmapView = memo(function AmapView({ lat, lon, height = 240, marker = 'car', name = marker === 'charge' ? '' : '车辆位置', live = false, preview = false, illustrated: demo = false, favorites, locationTarget, onLocateVehicle, route, animateRoute = false, selectedAt, onRouteSelect, playbackAt, playbackFollow = false, fitSignal = 0, fitInsets }: {
   lat: number; lon: number; height?: CSSProperties['height']; name?: string; live?: boolean; preview?: boolean; illustrated?: boolean;
   favorites?: FavoriteMarker[]; locationTarget?: FavoriteMarker | 'vehicle'; onLocateVehicle?: () => void;
   marker?: 'car' | 'charge'; route?: RoutePoint[]; animateRoute?: boolean; selectedAt?: number | null; onRouteSelect?: (at: number | null) => void;
-  playbackAt?: number | null; playbackFollow?: boolean; fitSignal?: number;
+  playbackAt?: number | null; playbackFollow?: boolean; fitSignal?: number; fitInsets?: { top?: number; bottom?: number };
 }) {
   const box = useRef<HTMLDivElement | null>(null);
   const pointers = useRef(new Map<number, ScreenPoint>());
@@ -157,9 +162,9 @@ export const AmapView = memo(function AmapView({ lat, lon, height = 240, marker 
   const focused = locationTarget === 'vehicle' ? undefined : locationTarget;
   const pins = focused && !favorites?.some(pin => pin.place === focused.place) ? [...(favorites ?? []), focused] : favorites;
   const fit = useMemo(() => !live && route?.length
-    ? fitRoute(route, size.w, size.h, { zoomOffset: detailRouteZoomOffset })
+    ? fitRoute(route, size.w, size.h, { zoomOffset: detailRouteZoomOffset, insetTop: fitInsets?.top, insetBottom: fitInsets?.bottom })
     : !locationTarget && favorites?.length ? fitRoute([{ lat, lon }, ...favorites.map(pin => pin.point)],
-      size.w, size.h, { padX: 72, padY: 56, zoomOffset: .35 }) : null, [live, route, size.w, size.h, favorites, locationTarget, lat, lon]);
+      size.w, size.h, { padX: 72, padY: 56, zoomOffset: .35 }) : null, [live, route, size.w, size.h, favorites, locationTarget, lat, lon, fitInsets]);
   useLayoutEffect(() => {
     if (!favorites) return;
     setFollow(true);

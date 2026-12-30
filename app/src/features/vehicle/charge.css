@@ -69,6 +69,22 @@ html[data-platform=android] .charging-status[data-fill=partial] .uc-liquid::afte
 .uc-metrics dt { color: var(--uc-pool-text); font-size: 12px; line-height: 18px; }
 .uc-metrics dd { margin: 2px 0 0; color: var(--uc-pool-ink); font: 530 clamp(21px,5.9vw,25px)/1.23 "Helvetica Neue",Arial,sans-serif; letter-spacing: -.035em; white-space: nowrap; }
 .uc-metrics small { font-size: 12px; letter-spacing: 0; font-weight: 440; color: var(--uc-pool-text); }
+/* 预计剩余充电时间：车辆上报优先，否则按当前功率估算 */
+.uc-estimate {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px;
+  margin-top: 16px; padding-top: 13px; border-top: 1px solid color-mix(in srgb, var(--uc-pool-ink) 13%, transparent);
+  color: var(--uc-pool-text); font-size: 12px; line-height: 18px;
+}
+.uc-estimate > div { display: grid; gap: 2px; }
+.uc-estimate > div:last-child { margin-left: auto; text-align: right; }
+.uc-estimate strong { color: var(--uc-pool-ink); font: 540 23px/1.22 var(--numeric); white-space: nowrap; }
+.uc-estimate small { margin: 0 7px 0 3px; font: 450 13px/1.25 var(--font, sans-serif); }
+.uc-estimate b { font-size: 14px; font-weight: 550; color: var(--uc-pool-ink); }
+/* 车辆上报是更准确的来源，用主题强调色胶囊与估算来源区分 */
+.uc-estimate .uc-estimate-tag {
+  justify-self: end; align-self: end; padding: 1px 8px; border-radius: 999px;
+  background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 550; line-height: 18px; white-space: nowrap;
+}
 .uc-dial {
   position: relative; width: min(100%,248px); margin: 0 auto -1px; aspect-ratio: 1;
   touch-action: none; cursor: grab; user-select: none; border-radius: 50%;

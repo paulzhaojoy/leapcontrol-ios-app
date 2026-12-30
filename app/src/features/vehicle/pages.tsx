@@ -219,7 +219,7 @@ function ChargingControls() {
       <Icon name="refresh" size={20} /></button>} />
     <div className="page no-nav charging-settings">
       <ControlNotice />
-      <ChargeDisplay action={simulated && model.debug.chargeUnlocked && model.canSee('control') ?
+      <ChargeDisplay limit={storedLimit} action={simulated && model.debug.chargeUnlocked && model.canSee('control') ?
         <button type="button" className="btn secondary charge-status-action" disabled>充电枪已解锁</button> :
         action && <button type="button" className="btn secondary charge-status-action"
         disabled={!!c.reason(kind)} onClick={controlCharging}><Icon name={action.icon} size={17} />{action.title}</button>} />
