@@ -187,7 +187,7 @@ html[data-theme=dark] .amap-tiles .demo-roads { --map-land: #e8edf1; --map-park:
 .trip-map-play-range-wrap { position: relative; flex: none; width: 26px; height: 92px; }
 .trip-map-play-range {
   position: absolute; left: 50%; top: 50%; width: 92px; height: 26px; margin: 0;
-  transform: translate(-50%, -50%) rotate(-90deg); accent-color: var(--success); cursor: pointer; touch-action: none;
+  transform: translate(-50%, -50%) rotate(90deg); accent-color: var(--success); cursor: pointer; touch-action: none;
 }
 .trip-map-play-rates { display: flex; flex-direction: column; gap: 4px; width: 100%; }
 .trip-map-play-rates button {

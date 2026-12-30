@@ -121,7 +121,9 @@ export function TripPlaybackOverlay({ ctrl }: { ctrl: TripPlaybackControl }) {
   return <div className="trip-map-playback" data-playing={playing}>
     <button type="button" className="trip-playback-play" onClick={toggle}
       aria-label={playing ? '暂停回放' : '播放回放'}>
-      <Icon name={playing ? 'pause' : 'play'} size={14} />
+      {playing
+        ? <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><rect x="2.1" y="1.5" width="2.8" height="9" rx="1" fill="currentColor" /><rect x="7.1" y="1.5" width="2.8" height="9" rx="1" fill="currentColor" /></svg>
+        : <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.4 1.4 9.6 6 2.4 10.6Z" fill="currentColor" /></svg>}
     </button>
     <div className="trip-map-play-range-wrap">
       <input type="range" className="trip-map-play-range" min={0} max={1000} value={progress} aria-label="回放进度"
