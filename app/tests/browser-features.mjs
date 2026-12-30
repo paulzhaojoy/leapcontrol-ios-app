@@ -285,6 +285,9 @@ try {
   await click('新建预设');
   assert.equal(await b.run("document.querySelectorAll('[aria-label=备车空调预设] button').length"), 4);
   await click('风挡除霜');
+  assert.equal(await b.run(`document.querySelector('.prep-editor [aria-label="空气循环"] [aria-pressed="true"]').textContent`), '内循环');
+  await click('外循环', '[aria-label="空气循环"] button');
+  assert.equal(await b.run(`document.querySelector('.prep-editor [aria-label="空气循环"] [aria-pressed="true"]').textContent`), '外循环');
   await fill('预设名称', '测试出发');
   await b.click('.prep-editor button.row');
   await match(/附近地点/);
@@ -299,7 +302,7 @@ try {
   assert.equal(await b.run(`document.querySelector('.prep-editor [aria-label="后视镜加热"]').getAttribute('aria-checked')`), 'true');
   await click('保存预设');
   await click('测试出发');
-  await match(/测试出发 · 家、风挡除霜、主驾座椅加热 2 档、方向盘加热、后视镜加热/);
+  await match(/测试出发 · 家、风挡除霜 · 外循环、主驾座椅加热 2 档、方向盘加热、后视镜加热/);
   await click('确认发送');
   await match(/车端已确认/);
   await wait(1000);

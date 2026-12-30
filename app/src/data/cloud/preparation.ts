@@ -6,11 +6,16 @@ import { availableClimatePresets, findClimatePreset, manualClimateModes } from '
 import type { ManualClimateMode, PreparationClimate } from './climatePresets';
 import { climateModes, encodeRemote, preparationHeatSummary, preparationSeatTargets, RemoteCommandError, type PreparationSeat } from './remote.ts';
 
+export type PreparationCircle = 'in' | 'out';
 export type PreparationPreset = {
   id: string; name: string; destination: Destination | null;
-  climate: boolean; climatePreset?: PreparationClimate; manualMode?: ManualClimateMode; temperature: number; fan: number;
+  climate: boolean; climatePreset?: PreparationClimate; manualMode?: ManualClimateMode; circle?: PreparationCircle;
+  temperature: number; fan: number;
   seatSettings?: PreparationSeat[]; seat?: 'none' | 'heat' | 'vent'; seatPositions?: SeatPosition[]; steering: boolean; mirrors: boolean;
 };
+export function defaultPreparationCircle(preset: Pick<PreparationPreset, 'climatePreset'>): PreparationCircle {
+  return findClimatePreset(preset.climatePreset) && preset.climatePreset !== 'vent' ? 'in' : 'out';
+}
 export type PreparationContent = Record<string, unknown>;
 export type PreparationPlan = {
   set_id: string; start_time: string; days: number[] | null; enable: boolean;
@@ -69,11 +74,13 @@ export function preparationContent(preset: PreparationPreset, vehicle: Vehicle):
       latitude: String(dest.lat), longitude: String(dest.lon), linenum: '0' };
   }
   if (preset.climate) {
+    if (preset.circle !== undefined && preset.circle !== 'in' && preset.circle !== 'out') throw new RemoteCommandError('请选择有效的空气循环模式。');
+    const circle = preset.circle ?? defaultPreparationCircle(preset);
     const selected = findClimatePreset(preset.climatePreset);
     if (selected) {
       const settings = selected[2];
       const { state } = encodeRemote({ kind: 'climate', on: true, preset: true, ...settings });
-      content.air_condition = { ...state as object, enable: true, windlevel: String(settings.fan) };
+      content.air_condition = { ...state as object, enable: true, windlevel: String(settings.fan), circle };
     } else {
       if (!Number.isInteger(preset.temperature) || preset.temperature < 16 || preset.temperature > 32 ||
           !Number.isInteger(preset.fan) || preset.fan < 1 || preset.fan > 9) throw new RemoteCommandError('请选择有效的空调温度与风量。');
@@ -82,7 +89,7 @@ export function preparationContent(preset: PreparationPreset, vehicle: Vehicle):
       const manual = control === 'manual' && manualClimateModes.find(([key]) => key === preset.manualMode);
       const mode = manual ? climateModes[manual[0]] : auto || vehicle.carType === 'T03' ? 'nohotcold' : '';
       content.air_condition = { enable: true, operate: auto ? 'auto' : 'manual', mode,
-        temperature: String(preset.temperature), windlevel: String(auto ? climateFanLevel(vehicle, preset.fan) : preset.fan), circle: 'out' };
+        temperature: String(preset.temperature), windlevel: String(auto ? climateFanLevel(vehicle, preset.fan) : preset.fan), circle };
     }
   }
   const targets = presetSeats(preset);
@@ -137,13 +144,15 @@ export function editablePreparation(plan: PreparationPlan, vehicle: Vehicle): Pr
   if (!targets) return;
   const dest = nav && typeof nav.addressname === 'string' && typeof nav.address === 'string'
     ? { name: nav.addressname, address: nav.address, poiId: String(nav.addresskey ?? ''), lat: Number(nav.latitude), lon: Number(nav.longitude) } : null;
+  const circle: PreparationCircle | undefined = air?.circle === 'in' || air?.circle === 'out' ? air.circle : undefined;
   const preset = air && availableClimatePresets(vehicle).find(([, , settings]) => {
     const { state } = encodeRemote({ kind: 'climate', on: true, preset: true, ...settings });
-    return sameRecord(air, { ...state as object, enable: true, windlevel: String(settings.fan) });
+    const expected = { ...state as object, enable: true, windlevel: String(settings.fan) };
+    return sameRecord(air, circle ? { ...expected, circle } : expected);
   });
   const manual = !preset && air?.operate === 'manual' ? manualClimateModes.find(([key]) => climateModes[key] === air.mode) : undefined;
   const draft: PreparationPreset = { id: 'custom', name: plan.name || '自定义备车', destination: dest,
-    climate: !!air, climatePreset: preset?.[2].mode, manualMode: manual?.[0],
+    climate: !!air, climatePreset: preset?.[2].mode, manualMode: manual?.[0], circle,
     temperature: Number(air?.temperature ?? 24), fan: Number(air?.windlevel ?? climateFanLevel(vehicle)),
     seatSettings: targets,
     steering: !!content.steeringWheelHeatCtrl, mirrors: !!content.rearMirrorHeating };

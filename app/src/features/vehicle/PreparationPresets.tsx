@@ -2,13 +2,13 @@ import { climateFanControl, climateFanLevel, seats, seatInfo, validClimate } fro
 import { useState } from 'react';
 import { FanSlider, TemperatureSlider } from './ClimateSliders';
 import { availableClimatePresets, findClimatePreset, climatePresetIcon, manualClimateModes } from '../../data/cloud/climatePresets';
-import { permitsPreparationAction, presetSeats } from '../../data/cloud/preparation';
+import { defaultPreparationCircle, permitsPreparationAction, presetSeats } from '../../data/cloud/preparation';
 import type { PreparationPreset } from '../../data/cloud/preparation';
 import type { Vehicle } from '../../data/types';
 import { useModelContext } from '../context';
 import { Icon } from '../../ui/Icon';
 import { Picker } from '../../ui/Picker';
-import { Row, Sheet, Switch } from '../../ui/components';
+import { Row, Seg, Sheet, Switch } from '../../ui/components';
 import { PlaceSearchSheet } from './PlaceSearchSheet';
 import { resolveDestination } from './navigationDestination';
 
@@ -33,7 +33,8 @@ export function presetSummary(p: PreparationPreset, vehicle: Vehicle | undefined
   const fan = climateFanControl(vehicle);
   const mode = fan === 'manual' && manualClimateModes.find(([key]) => key === p.manualMode);
   const setting = [(mode ? mode[1] : '空调') + ' ' + p.temperature + '℃', fan === 'auto' ? '自动风量' : fan === 'manual' && '风量 ' + p.fan + ' 档'].filter(Boolean).join(' · ');
-  return [p.destination?.name, p.climate && (findClimatePreset(p.climatePreset)?.[0] ?? setting),
+  const air = (findClimatePreset(p.climatePreset)?.[0] ?? setting) + ' · ' + ((p.circle ?? defaultPreparationCircle(p)) === 'in' ? '内循环' : '外循环');
+  return [p.destination?.name, p.climate && air,
     ...presetSeats(p).map(s => seatInfo(s.position).label + '座椅' + (s.feature === 'heat' ? '加热' : '通风') + ' ' + s.level + ' 档'), p.steering && '方向盘加热', p.mirrors && '后视镜加热'].filter(Boolean).join('、');
 }
 
@@ -56,8 +57,9 @@ export function PreparationFields({ draft, patch, scheduled = false }: {
   const selected = presets.find(p => p[2].mode === draft.climatePreset);
   const temperature = selected?.[2].temp ?? draft.temperature;
   const fanLevel = climateFanLevel(m.vehicle, selected?.[2].fan ?? draft.fan);
+  const circle = draft.circle ?? defaultPreparationCircle(draft);
   function adjust(update: Partial<PreparationPreset>) {
-    patch({ climatePreset: undefined, temperature, fan: fanLevel, ...update });
+    patch({ climatePreset: undefined, temperature, fan: fanLevel, circle, ...update });
   }
   const wheel = supports(320), mirrors = supports(440);
   return <>
@@ -77,9 +79,12 @@ export function PreparationFields({ draft, patch, scheduled = false }: {
                 onClick={() => adjust({ manualMode: draft.manualMode === mode && !selected ? undefined : mode })}>
                 <i><Icon name={icon} size={21} /></i><span>{label}</span></button>)}
             {presets.map(p => <button type="button" key={p[2].mode} aria-pressed={selected === p}
-              onClick={() => patch({ climatePreset: selected === p ? undefined : p[2].mode })}>
+              onClick={() => patch({ climatePreset: selected === p ? undefined : p[2].mode, circle: undefined })}>
               <i><Icon name={climatePresetIcon(p)} size={21} /></i><span>{p[0]}</span></button>)}
           </div>
+          <div className="cRow prep-circle"><Icon name="airRecirculate" size={18} /><span className="cL">空气循环</span>
+            <Seg label="空气循环" options={[['in', '内循环'], ['out', '外循环']]} current={circle}
+              choose={next => patch({ circle: next })} /></div>
         </div>}
       </div>}
       {availableSeats.length > 0 && <section className="prep-group prep-seats" aria-label="座椅设置">

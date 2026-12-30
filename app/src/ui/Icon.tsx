@@ -85,6 +85,7 @@ const icons = {
     whirl: '<path d="M3 12c0-5 4-9 9-9 3 0 5 1 6 3M21 12c0 5-4 9-9 9-3 0-5-1-6-3"/><path d="M7 12c0-3 2-5 5-5 2 0 4 1 4 3s-2 3-4 3-5 2-5 4 2 3 4 3"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19"/>',
     wind: '<path d="M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h7"/>',
+    airRecirculate: '<rect x="3.5" y="5" width="17" height="14" rx="3.5"/><path d="M7 9.5h9.2m-2.3-2.2 2.3 2.2-2.3 2.2M17 14.5H7.8m2.3-2.2-2.3 2.2 2.3 2.2"/>',
     defrost: '<path d="M12 3v8M8 7l4-4 4 4M7 21c-2 0-3-2-3-4s1-3 3-3M12 21c-2 0-3-2-3-4s1-3 3-3M17 21c-2 0-3-2-3-4s1-3 3-3"/>',
     seat: '<path d="M8 4v9l-1.5 7h11L16 13V4"/><path d="M8 13h8M11 4v5"/>',
     steering: '<circle cx="12" cy="12" r="8.6"/>' + wheelSpokes,

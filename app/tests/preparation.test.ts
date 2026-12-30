@@ -116,6 +116,33 @@ test('scheduled controls retain known manual modes, seats and heaters when reope
   assert.equal(editablePreparation({ ...plan, datacontent: preparationContent({ ...preset, climatePreset: 'cool' }, vehicle) }, vehicle)?.climatePreset, 'cool');
 });
 
+test('preparation air conditioning keeps explicit inside or outside circulation for custom modes and presets', () => {
+  const manual: Vehicle = { ...vehicle, abilities: ['21','32'], abilitySource: 'abilities' };
+  for (const circle of ['in', 'out'] as const) {
+    for (const manualMode of ['heat', 'cool', 'vent'] as const) {
+      const draft: PreparationPreset = { ...preset, manualMode, circle };
+      const data = preparationContent(draft, manual);
+      assert.equal((data.air_condition as Record<string, unknown>).circle, circle);
+      const restored = editablePreparation({ ...plan, datacontent: data }, manual)!;
+      assert.equal(restored.circle, circle);
+      assert.equal(restored.manualMode, manualMode);
+      assert.deepEqual(preparationContent(restored, manual), data);
+    }
+    for (const [, , settings] of climatePresets.filter(([, , s]) => s.mode !== 'def')) {
+      const draft: PreparationPreset = { ...preset, climatePreset: settings.mode, circle };
+      const data = preparationContent(draft, vehicle);
+      assert.equal((data.air_condition as Record<string, unknown>).circle, circle);
+      const restored = editablePreparation({ ...plan, datacontent: data }, vehicle)!;
+      assert.equal(restored.circle, circle);
+      assert.equal(restored.climatePreset, settings.mode);
+      assert.deepEqual(preparationContent(restored, vehicle), data);
+    }
+  }
+  assert.equal((preparationContent({ ...preset, climatePreset: 'cool' }, vehicle).air_condition as Record<string, unknown>).circle, 'in');
+  assert.equal((preparationContent({ ...preset, climatePreset: 'vent' }, vehicle).air_condition as Record<string, unknown>).circle, 'out');
+  assert.throws(() => preparationContent({ ...preset, circle: 'middle' as never }, vehicle), /空气循环/);
+});
+
 test('each scheduled seat round-trips its own mode and level, including mixed rows and skipped seats', () => {
   for (const level of [1, 2, 3]) {
     const seatSettings = [

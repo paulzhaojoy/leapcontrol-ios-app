@@ -835,6 +835,8 @@ html[data-theme="dark"] { color-scheme: dark; }
 .prep-air-controls { padding: 0 0 10px; }
 .prep-air-controls .climate-quick i { height: 42px; width: 42px; }
 .prep-air-controls .climate-quick:empty { display: none; }
+.prep-air-controls .prep-circle { gap: 8px; margin-top: 2px; border-top: 1px solid var(--line); }
+.prep-air-controls .prep-circle .seg { flex: none; }
 .prep-seats h3 { margin: 10px 0 0; font-size: 14px; }
 .prep-seats .cRow { padding-block: 4px; }
 .prep-seats .choice-trigger { min-width: 88px; min-height: 44px; border: 0; background: transparent; }
