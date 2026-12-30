@@ -5,18 +5,22 @@ import { tripSampleGap } from '../../data/tripSampleMetrics.ts';
 // Keep the source coordinates: the interactive map has already converted WGS84.
 export function withTrackSamples(trip: Trip, track?: TrackSample[], temperatures?: MetricSample[]): Trip {
   const batteryTemperatures = temperatures ?? trip.batteryTemperatures;
-  if (!track?.length) return { ...trip, batteryTemperatures };
-  const route: Point[] = [], speeds: Trip['speeds'] = [], socSamples: MetricSample[] = [];
+  const telemetryPowers = (trip.telemetry ?? []).flatMap(sample =>
+    sample.power != null && Number.isFinite(sample.power) ? [{ at: sample.at, value: sample.power }] : []);
+  if (!track?.length) return { ...trip, batteryTemperatures, powerSamples: trip.powerSamples?.length ? trip.powerSamples : telemetryPowers };
+  const route: Point[] = [], speeds: Trip['speeds'] = [], socSamples: MetricSample[] = [], powerSamples: MetricSample[] = [];
   let missingPosition = false;
-  for (const { at, position, value, soc } of track) {
+  for (const { at, position, value, soc, power } of track) {
     if (position) {
       route.push(missingPosition ? { ...position, gapBefore: true } : position);
       missingPosition = false;
     } else missingPosition = true;
     if (value != null) speeds.push({ at, value });
     if (soc != null) socSamples.push({ at, value: soc });
+    if (power != null && Number.isFinite(power)) powerSamples.push({ at, value: power });
   }
-  return { ...trip, route, speeds, socSamples: [...(trip.socSamples ?? []), ...socSamples], batteryTemperatures };
+  return { ...trip, route, speeds, socSamples: [...(trip.socSamples ?? []), ...socSamples],
+    powerSamples: powerSamples.length ? powerSamples : (trip.powerSamples?.length ? trip.powerSamples : telemetryPowers), batteryTemperatures };
 }
 
 function sampleTime(trip: Trip, at: number) {
@@ -55,6 +59,7 @@ function prepare(trip: Trip) {
     }
   }
   const temperature = readings(trip, trip.batteryTemperatures);
+  const power = readings(trip, trip.powerSamples);
   const points: Point[] = [];
   let broken = false;
   for (const point of trip.route) {
@@ -72,7 +77,7 @@ function prepare(trip: Trip) {
     if (!gap) distanceKm += step;
     return { point, gap, distanceKm, speed: speed.get(point.at) ?? null };
   });
-  return { route, speed, soc, temperature };
+  return { route, speed, soc, temperature, power };
 }
 
 export type TrackData = ReturnType<typeof prepare>;

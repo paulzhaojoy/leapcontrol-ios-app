@@ -42,24 +42,47 @@ export const nativeSettings = registerPlugin<{
   saveText(options: { name: string; text: string }): Promise<{ saved: boolean }>;
   saveCsv(options: { name: string; text: string }): Promise<{ saved: boolean }>;
   saveTripFile(options: { name: string; token: string; bytes: number }): Promise<{ saved: boolean }>;
+  saveTripPhoto(options: { name: string; token: string; bytes: number }): Promise<{ saved: boolean; reason?: 'denied' | 'failed' }>;
 }>('LeapSettings');
 
 const trackFileName = /^leapmore-track-[0-9]{8}-[0-9]{6}\.(?:csv|png)$/;
 const pngHeader = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82];
+
+export const tripPhotoAlbum = Capacitor.getPlatform() === 'ios';
+
+export async function openAppSettings(): Promise<void> {
+  await nativeSettings.open({ target: 'settings' });
+}
+
+export type TripPhotoResult = { saved: boolean; reason?: 'denied' | 'failed' };
 
 export async function saveRecordsCsv(name: string, text: string): Promise<boolean> {
   if (!name.endsWith('.csv')) throw new Error('CSV 文件名无效');
   return saveTextFile(name, text);
 }
 
-export async function saveTripImage(name: string, png: Blob): Promise<boolean> {
+async function validateTripPng(name: string, png: Blob) {
   if (!trackFileName.test(name) || !name.endsWith('.png') || png.type !== 'image/png' || png.size < 45) {
     throw new Error('行程图片名称或格式无效');
   }
   const header = new Uint8Array(await png.slice(0, pngHeader.length).arrayBuffer());
   if (!pngHeader.every((v, i) => header[i] === v)) throw new Error('行程图片格式无效');
+}
+
+export async function saveTripImage(name: string, png: Blob): Promise<boolean> {
+  await validateTripPng(name, png);
   if (nativeTripExport()) return saveNativeTrip(name, png);
   return download(name, png);
+}
+
+export async function saveTripPhoto(name: string, png: Blob): Promise<TripPhotoResult> {
+  await validateTripPng(name, png);
+  if (!tripPhotoAlbum || !Capacitor.isPluginAvailable('LeapSettings')) return { saved: await saveTripImage(name, png) };
+  try {
+    return await withNativeTrip(name, png, options => nativeSettings.saveTripPhoto(options));
+  } catch {
+    return { saved: false, reason: 'failed' };
+  }
 }
 
 function nativeTripExport() {
@@ -69,6 +92,11 @@ function nativeTripExport() {
 // Never put the full route or screenshot in a picker call. Android saves that
 // call in the activity state, which is shared with the rest of the app.
 async function saveNativeTrip(name: string, blob: Blob): Promise<boolean> {
+  return withNativeTrip(name, blob, async options => (await nativeSettings.saveTripFile(options)).saved);
+}
+
+async function withNativeTrip<T>(name: string, blob: Blob,
+  send: (options: { name: string; token: string; bytes: number }) => Promise<T>): Promise<T> {
   const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
   const file = { directory: Directory.Cache, path: 'leapmore-export-' + token + name.slice(-4) };
   const chunkSize = 192 * 1024;
@@ -87,7 +115,7 @@ async function saveNativeTrip(name: string, blob: Blob): Promise<boolean> {
       if (offset === 0) await Filesystem.writeFile({ ...file, data });
       else await Filesystem.appendFile({ ...file, data });
     }
-    return (await nativeSettings.saveTripFile({ name, token, bytes: blob.size })).saved;
+    return await send({ name, token, bytes: blob.size });
   } finally {
     await Filesystem.deleteFile(file).catch(() => {});
   }

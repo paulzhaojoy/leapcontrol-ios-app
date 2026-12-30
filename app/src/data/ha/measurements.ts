@@ -14,7 +14,7 @@ export type TrackSample = MetricSample & {
 export type Reading = Partial<Record<Field, number | string | null>> & { position?: Point | null; rangeBasis?: string };
 export type Frame = { at: number; data: Reading; changed: Field[]; tripBoundary?: 'interrupted' | 'ended' | 'parked' | 'manual'; tripStartedAt?: number; chargeBoundary?: true; chargeOnly?: true; pollIntervalMs?: number };
 export type Trip = TripSummary & { route: Point[]; speeds: { at: number; value: number }[]; gap: boolean; group?: 'archive';
-  socStart?: number | null; socEnd?: number | null; socSamples?: MetricSample[]; batteryTemperatures?: MetricSample[];
+  socStart?: number | null; socEnd?: number | null; socSamples?: MetricSample[]; powerSamples?: MetricSample[]; batteryTemperatures?: MetricSample[];
   rangeStartKm?: number | null; rangeEndKm?: number | null; rangeComparable?: boolean; reconstructed?: boolean;
   /** 魔搭行程落库的 CLTC 起止表显续航（信号 3257，km），与 rangeStartKm/rangeEndKm 分口径，不互相推算。 */
   cltcRangeStartKm?: number | null; cltcRangeEndKm?: number | null;

@@ -4,6 +4,7 @@ import CryptoKit
 import Foundation
 import LocalAuthentication
 import Network
+import Photos
 import Security
 import UIKit
 import WidgetKit
@@ -409,7 +410,7 @@ final class LeapWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
 final class LeapSettingsPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegate, CBCentralManagerDelegate {
     let identifier = "LeapSettingsPlugin"
     let jsName = "LeapSettings"
-    let pluginMethods: [CAPPluginMethod] = ["open", "openAmap", "saveCsv", "saveText", "saveRewardImage", "saveTripFile", "getAppIcon", "setAppIcon", "setEdgeBackEnabled", "checkBluetooth"].map {
+    let pluginMethods: [CAPPluginMethod] = ["open", "openAmap", "saveCsv", "saveText", "saveRewardImage", "saveTripFile", "savePhoto", "getAppIcon", "setAppIcon", "setEdgeBackEnabled", "checkBluetooth"].map {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
     private var pendingExport: (call: CAPPluginCall, folder: URL)?
@@ -549,18 +550,59 @@ final class LeapSettingsPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDel
         }
         let source = cache.appendingPathComponent("leapmore-export-" + token + String(name.suffix(4)))
         exportFile(call, name: name) { file in
-            let attributes = try source.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey, .fileSizeKey])
-            guard attributes.isSymbolicLink != true, attributes.isRegularFile == true,
-                  attributes.fileSize == bytes else { throw CocoaError(.fileReadCorruptFile) }
-            if name.hasSuffix(".png") {
-                let handle = try FileHandle(forReadingFrom: source)
-                defer { try? handle.close() }
-                let header = Data([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82])
-                guard bytes >= 45, try handle.read(upToCount: header.count) == header else {
-                    throw CocoaError(.fileReadCorruptFile)
+            try LeapSettingsPlugin.verifyTripSource(source, bytes: bytes, png: name.hasSuffix(".png"))
+            try FileManager.default.copyItem(at: source, to: file)
+        }
+    }
+
+    @objc func savePhoto(_ call: CAPPluginCall) {
+        guard let name = call.getString("name"),
+              name.range(of: #"\Aleapmore-track-[0-9]{8}-[0-9]{6}\.png\z"#, options: .regularExpression) != nil,
+              let token = call.getString("token"),
+              token.range(of: #"\A[0-9a-f]{32}\z"#, options: .regularExpression) != nil,
+              let bytes = call.getInt("bytes"), bytes > 0,
+              let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
+            call.reject("行程图片参数无效")
+            return
+        }
+        let source = cache.appendingPathComponent("leapmore-export-" + token + String(name.suffix(4)))
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                try LeapSettingsPlugin.verifyTripSource(source, bytes: bytes, png: true)
+            } catch {
+                call.reject("行程图片格式无效")
+                return
+            }
+            PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+                guard status == .authorized || status == .limited else {
+                    DispatchQueue.main.async {
+                        let denied = status == .denied || status == .restricted
+                        call.resolve(["saved": false, "reason": denied ? "denied" : "failed"])
+                    }
+                    return
+                }
+                PHPhotoLibrary.shared().performChanges {
+                    _ = PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: source)
+                } completionHandler: { success, _ in
+                    DispatchQueue.main.async {
+                        call.resolve(success ? ["saved": true] : ["saved": false, "reason": "failed"])
+                    }
                 }
             }
-            try FileManager.default.copyItem(at: source, to: file)
+        }
+    }
+
+    private static func verifyTripSource(_ source: URL, bytes: Int, png: Bool) throws {
+        let attributes = try source.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey, .fileSizeKey])
+        guard attributes.isSymbolicLink != true, attributes.isRegularFile == true,
+              attributes.fileSize == bytes else { throw CocoaError(.fileReadCorruptFile) }
+        if png {
+            let handle = try FileHandle(forReadingFrom: source)
+            defer { try? handle.close() }
+            let header = Data([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82])
+            guard bytes >= 45, try handle.read(upToCount: header.count) == header else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
         }
     }
 

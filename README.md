@@ -3,7 +3,7 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
-> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.73 / build 96**（魔搭服务端 **6.0.54**）。
+> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.74 / build 97**（魔搭服务端 **6.0.54**）。
 
 ## 改了什么
 
@@ -509,7 +509,12 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - 播放/暂停图标（`TripPlayback.tsx`）：不再使用带描边、包围盒偏右的通用 `Icon`，改为内联纯填充 SVG（播放三角形水平包围盒居中于 12×12 视框、暂停双竖条对称），在 14px 尺寸下居中且更清晰。
   - 验证：typecheck、build 通过；`pnpm test` 全量 204 项中 201 通过，3 项既有 `harmony-release-paths` Windows 环境失败。
 
-### 版本与交付清单（v0.1.40～v0.1.73）
+- **v0.1.74 轨迹长图保存到相册（iOS）；长图补齐起终点、全部行程数据与四轨曲线**：
+  - 保存到相册（`native/ios/LeapPlugins.swift`、`scripts/ios-project.rb`、`platform/settings.ts`、`ExportTrack.tsx`）：`LeapSettings` 新增 `savePhoto`，复用缓存分块写入与 PNG 校验，`PHPhotoLibrary.requestAuthorization(for: .addOnly)` 仅申请「添加照片」权限后 `creationRequestForAssetFromImage(atFileURL:)` 写入系统相册，返回 `{ saved, reason?: 'denied' | 'failed' }`；`ios-project.rb` 注入 `NSPhotoLibraryAddUsageDescription`。导出弹窗选 PNG 时长图主按钮在 iOS 改为「保存到相册」（Android/网页保持原导出），去掉保存到文件备选；成功关闭弹窗提示「已保存到相册」；相册权限被拒时不关闭弹窗，显示「未允许添加照片」并主按钮切为「去设置」（`open({ target: 'settings' })`），返回后可再次保存；底图失败保留「导出不含底图的长图」回退。
+  - 长图版式（`trackPoster.ts`、`trackExport.ts`、`data/ha/measurements.ts`）：地图卡去掉底部时间条（高度收紧为 674），速度色带图例补充「速度」标签；新增独立「起点 / 终点」卡（云地名优先，缺失回落坐标，显示时间/地点名，进行中显示「最新定位」）；新增「行程数据」卡（3 列关键指标：平均速度、耗电、百公里电耗、最高速度、SOC 消耗、静止等待；两列明细行：预估费用、采样比例、表显起止续航与达成率、CLTC 起止续航与达成率、车内最低/最高温、起点电量，缺失项自动省略）；轨迹曲线扩展为四轨「速度 → 功率 → 电量 → 电池温」，顺序与配色对齐 App 内曲线（速度 `#286bb5`、功率 `#228360`、电量 `#8b5cf6`、电池温 `#d98200`），功率轨读轨迹采样中的 `power`（`withTrackSamples`/`Trips` 新增 `powerSamples`，缺失时回退 `trip.telemetry`），无采样的轨自动隐藏并收缩长图高度；新增页脚（轨迹点数与生成时间）；画布高度按内容动态计算。
+  - 验证：typecheck、build 通过；`pnpm test` 全量 204 项中 201 通过，3 项既有 `harmony-release-paths` Windows 环境失败（轨迹导出 7 项单测全部通过）；另用桩 Canvas 跑通 `trackImage` 全流程，核对行程数据卡片与四轨字段输出。Codemagic 需重新出包真机验证相册权限弹窗、保存成功/拒绝提示、长图各分区显示与四轨曲线。
+
+### 版本与交付清单（v0.1.40～v0.1.74）
 
 | 版本 | build | 关键改动 |
 | --- | --- | --- |
@@ -545,3 +550,4 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | **0.1.71** | **94** | **行程详情回放控件改右侧窄竖条（与地图同层，浮层上滑盖住）；浮层精简为把手 / 65% 两档；行程数据全部指标行默认展开，优化浮层滚动流畅度** |
 | **0.1.72** | **95** | **修复行程详情 65% 浮层上下滑动带动整屏；取消行程数据拖动显隐小挡板，直接平铺全部数据行** |
 | **0.1.73** | **96** | **行程详情回放竖条细节修正：竖向进度改为从上往下；播放/暂停图标改为居中纯填充 SVG** |
+| **0.1.74** | **97** | **轨迹长图 iOS 保存到相册（仅添加权限、拒绝可去设置）；长图新增起终点卡、全部行程数据卡、四轨曲线（含功率轨）与速度色带图例** |
