@@ -95,7 +95,7 @@ export function parseNotificationItem(value: unknown): OfficialNotification | nu
   };
 }
 
-const LIST_KEYS = ['list', 'records', 'rows', 'data', 'items', 'noticelist', 'msglist', 'datalist', 'messages', 'notices', 'noticearray', 'servicenotice'];
+const LIST_KEYS = ['list', 'records', 'rows', 'data', 'items', 'msg', 'msgs', 'noticelist', 'msglist', 'datalist', 'messages', 'notices', 'noticearray', 'servicenotice'];
 const TOTAL_KEYS = ['total', 'totalcount', 'count', 'totalnum', 'countnum', 'recordcount', 'totalsize', 'totalrecord'];
 
 function normalizeKey(key: string) {
@@ -161,6 +161,7 @@ export function parseNotificationPage(reply: Record<string, unknown>, page = 1, 
     const record = asRecord(payload);
     rows = findRows(record);
     if (!rows && payload === undefined) rows = findRows(reply);
+    if (!rows && payload === null) rows = [];
     total = findTotal(record);
     if (total === undefined) total = findTotal(reply);
   }
@@ -212,6 +213,7 @@ export function parseCarNotificationPage(reply: Record<string, unknown>, page = 
     const record = asRecord(payload);
     rows = findRows(record);
     if (!rows && payload === undefined) rows = findRows(reply);
+    if (!rows && payload === null) rows = [];
     total = findTotal(record);
     if (total === undefined) total = findTotal(reply);
   }

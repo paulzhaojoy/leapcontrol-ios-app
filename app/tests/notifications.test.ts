@@ -68,6 +68,35 @@ test('parses official service notification list under serviceNotice key', () => 
   assert.equal(page.items[0].sendTime, 1730000000000);
 });
 
+test('parses official service notification pages using msg key including empty tail pages', () => {
+  const first = parseNotificationPage({
+    result: 0, message: '请求成功',
+    data: { pagenum: 1, total: 126, pages: 7, pagesize: 0, msg: [
+      { id: 'svc-1', msgTitle: '服务通知一', msgContent: '保养预约', msgStatus: '0' },
+      { id: 'svc-2', msgTitle: '服务通知二', msgContent: '充电权益', msgStatus: '1' },
+    ] },
+  }, 1, 20);
+  assert.equal(first.items.length, 2);
+  assert.equal(first.items[0].id, 'svc-1');
+  assert.equal(first.items[1].isReaded, true);
+  const tail = parseNotificationPage({
+    result: 0, message: '请求成功',
+    data: { pagenum: 2, total: 126, pages: 7, pagesize: 0, msg: [] },
+  }, 2, 20);
+  assert.equal(tail.items.length, 0);
+  assert.equal(tail.total, 126);
+  assert.equal(tail.page, 2);
+});
+
+test('treats null data on a successful response as an empty page', () => {
+  const notice = parseNotificationPage({ code: 0, data: null }, 1, 20);
+  assert.equal(notice.items.length, 0);
+  assert.equal(notice.total, 0);
+  const car = parseCarNotificationPage({ result: 200, data: null }, 1, 20);
+  assert.equal(car.items.length, 0);
+  assert.equal(car.total, 0);
+});
+
 test('parses official car notification page (data array + count, LMVCarNotificationModel fields)', () => {
   const page = parseCarNotificationPage({
     result: 200,

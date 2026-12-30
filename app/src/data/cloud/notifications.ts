@@ -15,7 +15,8 @@ const LIST_PATHS = ['msgcenter/v3/noticemsg/selectnoticemsg', 'msgcenter/v1/noti
 // 官方服务通知列表（LPMServiceMessageCenterData +requestPagingMessageCurrentPage:pageSize:completeBlock:）。
 const SERVICE_LIST_PATH = 'msgcenter/v3/noticemsg/select-service-notice-msg';
 // 官方已读接口：普通通知 msgcenter/v3/shared/setmessagestatus；服务通知 msgcenter/v3/noticemsg/set-service-message-status。
-const NOTICE_READ_PATH = 'msgcenter/v3/shared/setmessagestatus';
+// 普通通知已读接口：IPA 中字面量为 v3/shared/setmessagestatus，同时兼容带 msgcenter/ 前缀的网关路径。
+const NOTICE_READ_PATHS = ['msgcenter/v3/shared/setmessagestatus', 'v3/shared/setmessagestatus'] as const;
 const SERVICE_READ_PATH = 'msgcenter/v3/noticemsg/set-service-message-status';
 const SERVICE_READ_ALL_PATH = 'msgcenter/v3/noticemsg/mark-read-service-msg';
 // 官方 /app-community/app-common-config/get-config 下发 messageLimitDay=360；先按 360 天，500 时收窄窗口重试。
@@ -226,7 +227,7 @@ export async function fetchOfficialServiceNotifications(page = 1, size = 20, rej
     fetchPage(session.account.token, session.account.userId, session.deviceId, page, size, 'service'));
 }
 
-async function postMsgcenter(path: string, fields: Record<string, string>, token: string, accountId: string, deviceId: string): Promise<void> {
+async function postMsgcenter(paths: string | readonly string[], fields: Record<string, string>, token: string, accountId: string, deviceId: string): Promise<void> {
   const now = Date.now();
   const queryParams: Record<string, string> = {
     accountid: accountId, timespan: String(now), nonce: nonce(), deviceID: deviceId, ...fields,
@@ -235,21 +236,25 @@ async function postMsgcenter(path: string, fields: Record<string, string>, token
   const body = new URLSearchParams({ accountid: accountId, ...fields }).toString();
   const variants = headerVariants(token, deviceId);
   const details: string[] = [];
-  for (const variant of variants) {
-    let reply: Record<string, unknown>;
-    try {
-      reply = await requestJson('POST', HOST + path + '?' + query, { headers: variant.headers, body, timeoutMs: 15000 });
-    } catch (error) {
-      details.push(describeFailure({}, error));
-      continue;
+  for (const path of Array.isArray(paths) ? paths : [paths]) {
+    const cleanPath = path.replace(/^\/+/, '');
+    for (const variant of variants) {
+      let reply: Record<string, unknown>;
+      try {
+        reply = await requestJson('POST', HOST + cleanPath + '?' + query, { headers: variant.headers, body, timeoutMs: 15000 });
+      } catch (error) {
+        details.push(describeFailure({}, error));
+        continue;
+      }
+      if (isLoginFailure(reply) || Number(reply.result) === 3 || Number(reply.code) === 3) throw new Error('login');
+      // 必须 HTTP 200 且业务码为成功（0/200 或缺省）；仅 HTTP 200 但业务码失败时继续尝试其他路径/请求头。
+      if (isParseableSuccess(reply)) {
+        preferredHeader = variant.tag;
+        return;
+      }
+      details.push(describeFailure(reply, null));
+      if (Number(reply._status) === 404 || Number(reply._status) === 405) break;
     }
-    if (isLoginFailure(reply) || Number(reply.result) === 3 || Number(reply.code) === 3) throw new Error('login');
-    if (Number(reply._status) === 200 && reply._raw !== true) {
-      preferredHeader = variant.tag;
-      // 已读接口在重复点击时可能返回非 200 业务码（例如已读/无变更），HTTP 200 即视为已接受。
-      return;
-    }
-    details.push(describeFailure(reply, null));
   }
   throw new Error(`unavailable:${details.slice(-2).join(' / ')}`);
 }
@@ -258,7 +263,7 @@ async function postMsgcenter(path: string, fields: Record<string, string>, token
 export async function markOfficialNotificationRead(messageID: string, rejectedToken?: string): Promise<void> {
   if (!messageID) return;
   return withAccountSession(rejectedToken, session =>
-    postMsgcenter(NOTICE_READ_PATH, normalNotificationReadFields(messageID, session.account.userId),
+    postMsgcenter(NOTICE_READ_PATHS, normalNotificationReadFields(messageID, session.account.userId),
       session.account.token, session.account.userId, session.deviceId));
 }
 

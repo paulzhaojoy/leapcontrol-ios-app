@@ -3,7 +3,7 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
-> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.76 / build 99**（魔搭服务端 **6.0.54**）。
+> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.77 / build 100**（魔搭服务端 **6.0.54**）。
 
 ## 改了什么
 
@@ -527,7 +527,14 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - 电池温度（`trackExport.ts`）：`withTrackSamples` 合并 `trip.batteryTemperatures`、参数 `temperatures`、`trip.telemetry[].batteryTemp`、轨迹点 `batteryTemp` 四路来源按时间排序去重，不再因 `temperatures=[]` 丢失温度轨。
   - 验证：typecheck、build 通过；`pnpm test` 全量 204 项中 201 通过，3 项既有 `harmony-release-paths` Windows 环境失败（同步更新投影中心断言 y=1021）；无头浏览器渲染长图预览核对版式、功率负值刻度与电池温度轨。
 
-### 版本与交付清单（v0.1.40～v0.1.76）
+
+- **v0.1.77 消息通知四项修复：服务页签总数/加载更多、车辆消息读取、已读状态持久化**：
+  - 服务页签「共 126 条」与「加载更多」报错（`notificationsModel.ts`、`NotificationsPage.tsx`）：服务通知实际列表字段为 `msg`，第 2 页响应 `{"data":{"pagenum":2,"total":126,"msg":[],"pagesize":0,"pages":7}}` 因 `msg` 不在列表键中触发 `parse-invalid`。`LIST_KEYS` 增加 `msg/msgs`，成功响应 `data:null` 也按空页解析；分页改为「返回条数不足一页即无更多数据」，不再单看与实际条数不符的 `total`（服务页签实际只有 2 条时不再显示「共 126 条」与「加载更多」），列表底部只在还有下一页时显示「已加载 N 条」，否则显示「共 N 条，其中 M 条未读」；加载更多失败只提示分页错误，不再清掉已加载列表。
+  - 车辆页签无法读取官方消息（`carNotifications.ts`）：请求按 IPA 的 `GET v3/api/push/record/query?pageNum&pageSize` 补齐当前车辆 VIN 与车型签名头（失败再退回不带 VIN 的账号级签名），兼容 `code:100 / 未找到数据` 及 `data:null` 为空列表，解析失败附带响应摘要；最终失败统一包装为 `unavailable:car:...` 并在页面显示具体错误（kind/HTTP 状态/业务码），不再只显示泛化提示。
+  - 点击通知后重新进入仍显示未读（`NotificationsPage.tsx`、`notifications.ts`）：①点击行时先乐观更新并落盘本地已读记录（`leapcontrol:notifications-read:<scope>`，按页签保存最多 400 条），重新进入页面/应用仍保持已读；②带链接的通知先等待已读接口最多 2 秒再跳转，避免页面切换/进入后台中断请求；③未确认成功的已读写入待同步队列（`leapcontrol:notifications-pending:<scope>`），下次进入页面自动补报；④普通通知已读路径兼容 IPA 字面量 `v3/shared/setmessagestatus` 与 `msgcenter/v3/shared/setmessagestatus`，并要求 HTTP 200 且业务码成功才算已读上报成功（404/405 立即切换下一路径）。
+  - 验证：typecheck、build 通过；`pnpm test` 全量 206 项中 203 通过（新增服务通知 `msg` 列表/空尾页与 `data:null` 空页解析测试 2 项），3 项既有 `harmony-release-paths` Windows 环境失败；待 Codemagic 出包真机验证服务页签条数与无多余加载更多、车辆页签显示落锁/充电等消息、点击通知后从「我的」重进仍为已读。
+
+### 版本与交付清单（v0.1.40～v0.1.77）
 
 | 版本 | build | 关键改动 |
 | --- | --- | --- |
@@ -566,3 +573,4 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | **0.1.74** | **97** | **轨迹长图 iOS 保存到相册（仅添加权限、拒绝可去设置）；长图新增起终点卡、全部行程数据卡、四轨曲线（含功率轨）与速度色带图例** |
 | **0.1.75** | **98** | **修复保存相册方法名不匹配导致无权限弹窗且总是失败；回放竖条播放/暂停图标改为绝对定位居中** |
 | **0.1.76** | **99** | **长图版式调整：地图加高一倍、去掉点数/页脚/Logo 卡、行程数据两列化（删起点电量）、速度/功率标题标最高最低（保留功率负号）、补齐电池温度曲线** |
+| **0.1.77** | **100** | **消息通知修复：服务页签按实际条数显示且不再加载更多报错；车辆消息补齐 VIN 签名与错误明细；已读状态本地持久化、跳转前等待上报并自动补报** |
