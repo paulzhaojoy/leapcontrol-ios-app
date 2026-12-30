@@ -3,7 +3,7 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
-> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.70 / build 93**（魔搭服务端 **6.0.54**）。
+> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.71 / build 94**（魔搭服务端 **6.0.54**）。
 
 ## 改了什么
 
@@ -491,7 +491,14 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - 充电管理：新增纯函数 `data/chargeEstimate.ts`（车辆上报 `1200` 信号映射的 `remainingChargeMinutes` 有效时优先，`0/0xffff/null` 视为无效回退功率估算；已达上限返回 0 分钟；`1177×1178` 已是电池侧功率不再叠加充电效率）；`context.tsx` 的 `current` 透传 `remainingChargeMinutes`；`ChargeDisplay` 在原有展示（SOC、续航、电池温；未充电时不显示该区块）基础上，仅充电中（`charging === 'charging'`）追加 `uc-estimate`：左侧「预计还需 X小时Y分钟 / 已达上限 / —」，右侧「充至 N%（当前充电上限）」与来源标注（车辆上报 / 按当前功率估算 / 等待车辆结束充电 / 等待车况更新 / 暂时无法估算），「车辆上报」用主题强调色胶囊高亮；`ChargingControls` 传入当前充电上限 `storedLimit`。
   - 验证：typecheck、build 通过；单测新增充电预估 6 项，全量 204 项中 201 通过，剩余 3 项为既有的 `harmony-release-paths` Windows 环境失败；浏览器端旧详情布局断言（占位高度、offset 对齐等）待真机/后续跑 browser 测试核对。
 
-### 版本与交付清单（v0.1.40～v0.1.70）
+- **v0.1.71 行程详情回放控件改为地图右侧窄竖条，浮层精简为把手 / 65% 两档，行程数据默认全部展开**：
+  - 回放竖条（`TripPlayback.tsx`、`detail.css`、`pages.tsx`）：`TripPlaybackOverlay` 移入 `.trip-map-stage` 与地图同层，固定在右侧、定位/图层按钮下方，不再随浮层档位移动或收缩；仅保留播放/暂停（图标缩至 14px）、竖向进度条（旋转 90°）、×15 / ×30 / ×60 三档倍速（每档按「×」在上、数字在下的两行竖排），去掉 ×5 与车速读数；浮层上滑后位于更高层级（z-index 10）直接盖住回放竖条区域。
+  - 浮层两档（`pages.tsx`、`detail.css`）：去掉 90% 全展档，仅保留把手（露出 68px）↔ 65% 展开；`TripSheet` 浮层高度固定 65%，拖动跟手、松手按速度阈值（±0.35px/ms）或过半位置吸附，点击把手切换，提示文案为「上滑查看 / 下滑收起」。内容顺序改为曲线（四轨合并图）→ 行程数据 → 起终点；滚动容器 `touch-action: pan-y`、`overscroll-behavior: contain`、保留原生惯性，移除浮层常驻 `will-change: transform` 并减轻阴影，缓解展开后内容滑动卡顿与底部显示不全。
+  - 行程数据默认全部展开（`DetailMetrics.tsx`）：`MoreTripMetrics` / `ExpandableMetrics` 新增 `showAll` 参数，沉浸式浮层下忽略旧折叠行数记忆，默认展示全部指标行（仍可手动拖动收起），不再压成 3×2 紧凑格。
+  - 侧滑保护：`.trip-map-playback` 加入 `useSwipeBack` 的 protectedControls，避免拖动进度条或倍速时误触返回。
+  - 验证：typecheck、build 通过；`pnpm test` 全量 204 项中 201 通过，剩余 3 项为既有的 `harmony-release-paths` Windows 环境失败（与 v0.1.70 一致，本轮未新增单测）。
+
+### 版本与交付清单（v0.1.40～v0.1.71）
 
 | 版本 | build | 关键改动 |
 | --- | --- | --- |
@@ -524,3 +531,4 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | **0.1.68** | **91** | **通知失败诊断带异常原文与响应结构兼容解析；「我的」页实验功能改名每日签到并移到车辆外观下方** |
 | **0.1.69** | **92** | **通知页新增服务/车辆通知与点击已读；官方 H5 补 sr=app、身份字段与桥接修复「下载App」提示及返回失效** |
 | **0.1.70** | **93** | **行程详情全屏固定地图 + 回放倍速悬浮条 + 三档可拖拽曲线/明细浮层；充电管理充电中新增预计剩余时间（车辆上报优先、功率估算兜底）** |
+| **0.1.71** | **94** | **行程详情回放控件改右侧窄竖条（与地图同层，浮层上滑盖住）；浮层精简为把手 / 65% 两档；行程数据全部指标行默认展开，优化浮层滚动流畅度** |

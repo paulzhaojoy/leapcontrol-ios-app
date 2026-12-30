@@ -43,7 +43,7 @@ export function RecordFaces({ title, chart, children, face }: {
   </div>;
 }
 
-export function MoreTripMetrics({ trip, samples, footer }: { trip: Trip; samples: TrackSample[]; footer: ReactNode }) {
+export function MoreTripMetrics({ trip, samples, footer, showAll }: { trip: Trip; samples: TrackSample[]; footer: ReactNode; showAll?: boolean }) {
   const { highestSpeed, stoppedMs, rangeStart, rangeEnd, achievement } = useMemo(() => tripSampleMetrics(trip, samples), [trip, samples]);
   const { start: cltcStart, end: cltcEnd, achievement: cltcAchievement } = cltcTripRangeMetrics(trip);
   // 魔搭云端存了精确最高速度与车内温度采样；采样曲线算出的速度仅作降级。
@@ -77,16 +77,17 @@ export function MoreTripMetrics({ trip, samples, footer }: { trip: Trip; samples
       { label: '起点电量', icon: 'battery', reading: value(trip.socStart, 1), unit: '%' },
     ]);
   }
-  return <ExpandableMetrics blocks={groups.map((items, i) => <DetailMetrics key={i} items={items} />)} footer={footer} defaultOpen />;
+  return <ExpandableMetrics blocks={groups.map((items, i) => <DetailMetrics key={i} items={items} />)} footer={footer} defaultOpen showAll={showAll} />;
 }
 
-export function ExpandableMetrics({ blocks, footer, defaultOpen = false }: { blocks: ReactNode[]; footer?: ReactNode; defaultOpen?: boolean }) {
+export function ExpandableMetrics({ blocks, footer, defaultOpen = false, showAll = false }: { blocks: ReactNode[]; footer?: ReactNode; defaultOpen?: boolean; showAll?: boolean }) {
   const saved = useSavedPageView();
   const count = blocks.length;
   // 补充的云端字段默认展开，避免用户误以为没有；仍尊重用户手动收起/展开的记忆。
   // v0.1.55 新增 CLTC 三项后换用 v2 键，避免旧行数记忆把新行挡在折叠区外。
   const foldKey = 'more-metrics-v2';
-  const [rows, setRows] = useState(saved?.folds[foldKey] ? Math.min(count, saved.levels?.[foldKey] ?? count) : (defaultOpen ? count : 0));
+  // 沉浸式浮层里行程数据行数多，默认全部展开且不受旧记忆影响，仍可手动收起。
+  const [rows, setRows] = useState(showAll ? count : saved?.folds[foldKey] ? Math.min(count, saved.levels?.[foldKey] ?? count) : (defaultOpen ? count : 0));
   const id = useId();
   const content = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);

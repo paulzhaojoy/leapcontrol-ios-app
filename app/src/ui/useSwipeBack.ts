@@ -5,7 +5,7 @@ import { pageNavigationEvent } from './pageNavigation';
 import { capturePage } from './pageSnapshot';
 import './pageTransition.css';
 
-const protectedControls = 'input, select, textarea, dialog, [role="slider"], [contenteditable], [data-no-swipe-back], .amap-view, .trip-sheet, .sample-timeline, .energy-plot, .model-orbit, .paint-picker, .wrap-editor, .trip-metrics-handle';
+const protectedControls = 'input, select, textarea, dialog, [role="slider"], [contenteditable], [data-no-swipe-back], .amap-view, .trip-map-playback, .trip-sheet, .sample-timeline, .energy-plot, .model-orbit, .paint-picker, .wrap-editor, .trip-metrics-handle';
 const excluded = `a, button:not(.location-favorites button), label, [role="button"], ${protectedControls}`;
 const modalOpen = () => !!document.querySelector('dialog[open]');
 

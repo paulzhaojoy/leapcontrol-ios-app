@@ -143,7 +143,8 @@ html[data-theme=dark] .amap-tiles .demo-roads { --map-land: #e8edf1; --map-park:
   @keyframes face-appear { from { opacity: .55; transform: translateY(5px) scale(.985); } }
 }
 
-/* ---------- 行程详情：全屏地图 + 可上下拖拽的数据浮层 ---------- */
+
+/* ---------- 行程详情：全屏地图 + 右侧竖向回放控件 + 65% 可拖拽浮层 ---------- */
 .app-screen[data-route="trips"] > .view:has(.trip-detail-immersive) { overflow: hidden; padding-bottom: 0; }
 .app-screen[data-route="trips"] > .view:has(.trip-detail-immersive) > .app-scroll-content { height: 100%; }
 .page.no-nav.record-detail.trip-detail-immersive {
@@ -158,57 +159,55 @@ html[data-theme=dark] .amap-tiles .demo-roads { --map-land: #e8edf1; --map-park:
 .record-detail-content.trip-immersive {
   --trip-sheet-handle-h: 68px;
   --trip-sheet-peek: calc(var(--trip-sheet-handle-h) + env(safe-area-inset-bottom, 0px));
-  --trip-playback-h: 89px;
   position: relative; height: 100%; min-height: 0; overflow: hidden;
 }
-.record-detail-content.trip-immersive[data-sheet-stage="0"] { --trip-sheet-visible: var(--trip-sheet-peek); }
-.record-detail-content.trip-immersive[data-sheet-stage="1"] { --trip-sheet-visible: 65%; }
-.record-detail-content.trip-immersive[data-sheet-stage="2"] { --trip-sheet-visible: 90%; }
 .record-detail-content.trip-immersive > * + * { margin-top: 0; }
-.trip-immersive .trip-map-stage { position: absolute; inset: 0; z-index: 1; overflow: hidden; background: var(--card-2); }
+.trip-immersive .trip-map-stage { position: absolute; inset: 0; z-index: 1; overflow: hidden; background: var(--card-2); touch-action: none; }
 .trip-immersive .trip-map-stage .amap-view { width: 100%; height: 100%; border-radius: 0; }
 .trip-immersive .trip-map-placeholder { height: 100%; border-radius: 0; }
 .trip-immersive .trip-map-stage .amap-ctl { top: calc(var(--safe-top) + 88px); right: 10px; gap: 2px; }
 .trip-immersive .trip-map-stage .amap-ctl > button { width: var(--tap-size); height: var(--tap-size); }
 .trip-immersive .trip-map-stage .amap-ctl > button::before { border-radius: 50%; box-shadow: 0 3px 12px rgba(16, 33, 56, .24); }
 .trip-immersive .trip-map-stage .amap-tools-panel { right: calc(var(--tap-size) + 8px); top: 0; }
-.trip-immersive .trip-map-stage :is(.amap-attrib, .amap-speed-legend) { bottom: calc(var(--trip-sheet-visible, var(--trip-sheet-peek)) + 10px); }
-.trip-immersive[data-playback] .trip-map-stage :is(.amap-attrib, .amap-speed-legend) { bottom: calc(var(--trip-sheet-visible, var(--trip-sheet-peek)) + 112px); }
+.trip-immersive .trip-map-stage :is(.amap-attrib, .amap-speed-legend) { bottom: calc(var(--trip-sheet-peek) + 10px); }
 
-/* 悬浮在地图上的回放控制条：三档浮层切换时始终浮在最上层 */
+/* 地图右侧固定竖条回放控件：与地图同一层级，浮层上滑后直接盖住它，不移动不收缩 */
 .trip-map-playback {
-  position: absolute; z-index: 15; left: 12px; right: 12px;
-  bottom: calc(var(--trip-sheet-visible, var(--trip-sheet-peek)) + 12px);
-  transition: bottom 320ms var(--ease-drawer);
-  display: grid; gap: 6px; padding: 9px 11px 10px;
-  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent); border-radius: 20px;
+  position: absolute; z-index: 4; right: 10px; top: calc(var(--safe-top) + 186px);
+  width: 46px; padding: 6px 5px;
+  display: flex; flex-direction: column; align-items: center; gap: 7px;
+  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent); border-radius: 19px;
   background: var(--card);
   background: color-mix(in srgb, var(--card) 86%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(1.25); backdrop-filter: blur(14px) saturate(1.25);
-  box-shadow: 0 8px 26px rgba(13, 30, 50, .22);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2); backdrop-filter: blur(12px) saturate(1.2);
+  box-shadow: 0 6px 20px rgba(13, 30, 50, .2);
 }
-.trip-map-play-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.trip-map-play-main .trip-playback-play { width: 34px; height: 34px; }
-.trip-map-play-range { flex: 1; min-width: 0; accent-color: var(--success); cursor: pointer; }
-.trip-map-play-time { flex: none; min-width: 40px; text-align: right; font-size: 12px; font-weight: 550; color: var(--text); font-variant-numeric: tabular-nums; }
-.trip-map-play-sub { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.trip-map-play-speed { display: inline-flex; align-items: baseline; gap: 4px; font-size: 11px; color: var(--text2); }
-.trip-map-play-speed b { font-size: 15px; font-weight: 600; color: var(--text); letter-spacing: -.3px; }
-.trip-map-play-sub .trip-playback-rates { margin-left: auto; }
-.trip-map-play-sub .trip-playback-rates button { min-width: 36px; height: 28px; background: var(--card-2); background: color-mix(in srgb, var(--card-2) 82%, transparent); }
+.trip-map-playback .trip-playback-play { flex: none; width: 28px; height: 28px; }
+.trip-map-playback .trip-playback-play svg { width: 14px; height: 14px; }
+.trip-map-play-range-wrap { position: relative; flex: none; width: 26px; height: 92px; }
+.trip-map-play-range {
+  position: absolute; left: 50%; top: 50%; width: 92px; height: 26px; margin: 0;
+  transform: translate(-50%, -50%) rotate(-90deg); accent-color: var(--success); cursor: pointer; touch-action: none;
+}
+.trip-map-play-rates { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.trip-map-play-rates button {
+  width: 100%; height: 32px; padding: 2px 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--card-2); color: var(--text2); line-height: 1; cursor: pointer;
+}
+.trip-map-play-rates button span { font-size: 9px; font-weight: 500; opacity: .85; }
+.trip-map-play-rates button b { font: 600 12px/1 var(--numeric); }
+.trip-map-play-rates button[data-on=true] { background: var(--success); border-color: var(--success); color: #fff; }
 
-/* 底部滑块浮层：三档吸附（把手 / 半展 65% / 全展 90%），地图始终固定 */
+/* 底部滑块浮层：两档吸附（把手 / 65% 展开）；地图与回放控件在浮层下方保持不动 */
 .trip-sheet {
-  position: absolute; z-index: 10; left: 0; right: 0; bottom: 0; height: 90%;
+  position: absolute; z-index: 10; left: 0; right: 0; bottom: 0; height: 65%;
   display: flex; flex-direction: column; min-height: 0;
   background: var(--bg); border-radius: 22px 22px 0 0;
-  box-shadow: 0 -10px 34px rgba(12, 28, 46, .2), 0 -1px 0 color-mix(in srgb, var(--line) 60%, transparent);
+  box-shadow: 0 -6px 20px rgba(12, 28, 46, .16), 0 -1px 0 color-mix(in srgb, var(--line) 60%, transparent);
   transform: translateY(calc(100% - var(--trip-sheet-peek)));
-  transition: transform 320ms var(--ease-drawer);
-  will-change: transform;
+  transition: transform 300ms var(--ease-drawer);
 }
-.trip-sheet[data-stage="1"] { transform: translateY(27.7778%); }
-.trip-sheet[data-stage="2"] { transform: translateY(0); }
+.trip-sheet[data-stage="1"] { transform: translateY(0); }
 .trip-sheet[data-dragging=true] { transition: none; }
 .trip-sheet-probe { position: absolute; top: 0; left: 0; width: 0; height: var(--trip-sheet-peek); visibility: hidden; pointer-events: none; }
 .trip-sheet-handle {
@@ -223,20 +222,15 @@ html[data-theme=dark] .amap-tiles .demo-roads { --map-land: #e8edf1; --map-park:
 .trip-sheet-title svg { color: var(--text2); }
 .trip-sheet-action { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; color: var(--text2); }
 .trip-sheet-action svg { transition: transform 220ms var(--ease-out); }
-.trip-sheet[data-stage="2"] .trip-sheet-action svg { transform: rotate(180deg); }
+.trip-sheet[data-stage="1"] .trip-sheet-action svg { transform: rotate(180deg); }
 .trip-sheet-summary { display: block; font-size: 11px; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .trip-sheet-body {
-  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y;
   display: flex; flex-direction: column; gap: 12px;
   padding: 4px 14px calc(28px + env(safe-area-inset-bottom, 0px));
 }
 .trip-sheet-body > * { flex: none; }
 .trip-sheet-body .record-detail-stop { margin-top: 0; }
-/* 全展 90% 时回放条落到浮层把手下方，悬浮在滚动内容之上 */
-.record-detail-content.trip-immersive[data-sheet-stage="2"] .trip-map-playback {
-  bottom: calc(var(--trip-sheet-visible, 90%) - var(--trip-sheet-handle-h) - 8px - var(--trip-playback-h));
-}
-.record-detail-content.trip-immersive[data-sheet-stage="2"] .trip-sheet-body { padding-top: calc(var(--trip-playback-h) + 16px); }
 @media (prefers-reduced-motion: reduce) {
-  .trip-sheet, .trip-map-playback, .trip-sheet-action svg { transition: none; }
+  .trip-sheet, .trip-sheet-action svg { transition: none; }
 }

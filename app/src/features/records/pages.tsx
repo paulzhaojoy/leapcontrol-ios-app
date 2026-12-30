@@ -560,8 +560,7 @@ export function TripDetail({ restoringSession = false }: { restoringSession?: bo
     </div></>;
 }
 
-type SheetStage = 0 | 1 | 2;
-const SHEET_HALF_FRACTION = 0.65;
+type SheetStage = 0 | 1;
 
 function TripSheet({ children, summary, stage, onStage }: {
   children: ReactNode; summary?: ReactNode; stage: SheetStage; onStage: (stage: SheetStage) => void;
@@ -571,14 +570,13 @@ function TripSheet({ children, summary, stage, onStage }: {
   const probe = useRef<HTMLSpanElement>(null);
   const drag = useRef<{ id: number; startY: number; offset: number; moved: boolean; stage: SheetStage; lastY: number; lastAt: number; velocity: number }>();
   const dragged = useRef(false);
-  // 三档吸附位置：0 把手（68px 露出）、1 半展 65%、2 全展 90%。
+  // 两档吸附位置：0 把手（68px 露出）、1 上滑到 65% 展开。
   function metrics() {
     const el = sheet.current;
-    const hostH = el?.parentElement?.clientHeight ?? 0;
     const sheetH = el?.offsetHeight ?? 0;
     const peekH = probe.current?.offsetHeight ?? 68;
     const max = Math.max(0, sheetH - peekH);
-    return { max, offsets: [max, Math.max(0, sheetH - hostH * SHEET_HALF_FRACTION), 0] as [number, number, number] };
+    return { max, offsets: [max, 0] as [number, number] };
   }
   function settle(next: SheetStage) {
     dragged.current = true;
@@ -595,17 +593,17 @@ function TripSheet({ children, summary, stage, onStage }: {
     if (!d.moved) { setDragY(null); return; }
     if (cancel) { settle(d.stage); return; }
     let next: SheetStage = d.stage;
-    if (d.velocity < -0.35) next = Math.min(2, d.stage + 1) as SheetStage;
-    else if (d.velocity > 0.35) next = Math.max(0, d.stage - 1) as SheetStage;
-    else next = offsets.reduce((best, offset, index) => Math.abs(offset - target) < Math.abs(offsets[best] - target) ? index : best, 0) as SheetStage;
+    if (d.velocity < -0.35) next = 1;
+    else if (d.velocity > 0.35) next = 0;
+    else next = (target < max / 2 ? 1 : 0) as SheetStage;
     settle(next);
   }
-  const action = stage === 2 ? '下滑收起' : stage === 1 ? '继续上滑展开' : '上滑查看';
+  const action = stage === 1 ? '下滑收起' : '上滑查看';
   return <section ref={sheet} className="trip-sheet" data-stage={stage} data-dragging={dragY !== null || undefined}
     style={dragY !== null ? { transform: `translateY(${dragY}px)` } : undefined}>
     <span ref={probe} className="trip-sheet-probe" aria-hidden="true" />
-    <button type="button" className="trip-sheet-handle" data-no-swipe-back aria-expanded={stage > 0}
-      aria-label={stage === 2 ? '收起曲线与详细数据' : stage === 1 ? '展开全部曲线与详细数据' : '上滑查看曲线与详细数据'}
+    <button type="button" className="trip-sheet-handle" data-no-swipe-back aria-expanded={stage === 1}
+      aria-label={stage === 1 ? '收起曲线与详细数据' : '上滑查看曲线与详细数据'}
       onPointerDown={event => {
         if (!event.isPrimary || event.button !== 0 || drag.current) return;
         dragged.current = false;
@@ -628,7 +626,7 @@ function TripSheet({ children, summary, stage, onStage }: {
       onPointerUp={event => release(event.pointerId, event.clientY)}
       onPointerCancel={event => release(event.pointerId, event.clientY, true)}
       onLostPointerCapture={event => { if (drag.current?.id === event.pointerId) release(event.pointerId, event.clientY, true); }}
-      onClick={() => { if (!dragged.current) onStage((stage === 2 ? 0 : stage + 1) as SheetStage); }}>
+      onClick={() => { if (!dragged.current) onStage(stage === 1 ? 0 : 1); }}>
       <span className="trip-sheet-grabber" aria-hidden="true" />
       <span className="trip-sheet-head">
         <span className="trip-sheet-title"><Icon name="chart" size={16} />曲线与详细数据</span>
@@ -709,7 +707,7 @@ function TripDetailContent({ trip, loading = false, restoringSession = false, ac
           ? value(trip.sampleRatioPct, 1) + (trip.sampleCount != null && trip.expectedSampleCount != null
             ? '% (' + trip.sampleCount + '/' + trip.expectedSampleCount + ')' : '%') : value(null) },
       ]} />
-      {trip && <MoreTripMetrics trip={trip} samples={samples}
+      {trip && <MoreTripMetrics trip={trip} samples={samples} showAll={immersive}
         footer={trip.gap && <div className="detail-source">采样存在缺口</div>} />}
       </div>
       </RecordFaces>
@@ -734,14 +732,14 @@ function TripDetailContent({ trip, loading = false, restoringSession = false, ac
   if (immersive) return <div className="record-detail-content trip-immersive" data-sheet-stage={sheetStage} data-playback={playbackReady || undefined}>
       <div className="trip-map-stage">
         {mapView('100%')}
+        {playbackReady && <TripPlaybackOverlay ctrl={playback} />}
       </div>
-      {playbackReady && <TripPlaybackOverlay samples={samples} ctrl={playback} />}
       <TripSheet stage={sheetStage} onStage={setSheetStage}
         summary={trip ? <>{value(trip.distanceKm, 1)} km · {value(trip.durationMin)} 分钟 · 速度 / 功率 / 电量 / 电池温曲线</> : '上滑查看行程曲线与明细'}>
         {notices}
         {telemetry}
-        {routeDetails}
         {recordData}
+        {routeDetails}
       </TripSheet>
     </div>;
   return <div className="record-detail-content">
