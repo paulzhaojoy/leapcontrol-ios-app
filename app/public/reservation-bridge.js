@@ -48,7 +48,18 @@
   window.LPMSubscribeToTopic = function () { return []; };
   window.LPAppPushSwitchState = function () { return false; };
   window.LPAPPPushSwitchStateChange = function () {};
-  window.LMShareURLtoSocialNet = function () {};
+  window.LMShareURLtoSocialNet = function () { return '{}'; };
+  window.LMShareURLtoChannel = function () { return '{}'; };
+  window.LMShareImagetoSocialNet = function () { return '{}'; };
+  window.LMSaveBase64Bitmap = function () { return true; };
+  window.LMJumpShortEssayEdit = function () {};
+  window.LMLoadtStaticWebFinish = function () {};
+  window.LMLoadtStaticWebFailed = function () {};
+  window.LMCheckUserHadAgreePrivacy = function () { return true; };
+  window.LPCanVideoAutoPlay = function () { return true; };
+  window.LPCloseLoadingView = function () {};
+  window.LPMCloseLoadingView = function () {};
+  window.LMDeviceInfo = function () { return JSON.stringify({ os: 'iOS', platform: 'ios', appVersion: current.APPVersion || '1.22.77' }); };
   // apptec H5 awaits LPMRefreshToken() and JSON.parse()s a JSON string on 401;
   // lptestdrive H5 (my-reservation-list) expects a synchronous object with APPToken.
   function applyFresh(fresh) {
@@ -75,16 +86,42 @@
     }).catch(function () { return json(); });
   };
   // Our WKWebView handles push by loading the official URL in place; fall back to location.href.
+  // Official LMPushToURLNew polls the returned value and JSON.parse()s it, so return a JSON string.
   window.LMPushToURL = function (url) {
-    if (typeof url !== 'string' || !/^https:\/\//.test(url)) return;
+    if (typeof url !== 'string' || !/^https?:\/\//.test(url)) return '{}';
     if (!native('LMPushURL', url)) window.location.assign(url);
+    return '{}';
   };
-  window.LMPushToURLShowBtn = function (url) { window.LMPushToURL(url); };
+  window.LMPushToURLShowBtn = function (url) { return window.LMPushToURL(url); };
   window.LMPopWebView = function () {
     if (!native('LMPopWebView', {})) window.history.back();
   };
-  // Optional bridge methods used by lptestdrive.leapmotor.com/my-reservation-list
-  window.LMGetID2 = function () { return json(); };
+  window.LPMPopWebView = window.LMPopWebView;
+  // Official H5 shares call LMPushToURLNew -> window.LMPushToURL and may wait on the return value.
+  // LMGetID1/LMGetID2 wrappers synchronously read window.LMGetID1; LMGetID2 also notifies window.LMRtnStr
+  // with refreshed identity (used by user-growth / activity pages after login changes).
+  window.LMGetID2 = function () {
+    var initial = json();
+    function deliver(value) {
+      setTimeout(function () {
+        if (typeof window.LMRtnStr === 'function') {
+          try { window.LMRtnStr(typeof value === 'string' ? value : JSON.stringify(value)); } catch (e) {}
+        }
+      }, 0);
+    }
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.LMRefreshIdentity) {
+      try {
+        var pending = window.webkit.messageHandlers.LMRefreshIdentity.postMessage({});
+        Promise.resolve(pending).then(function (fresh) {
+          applyFresh(fresh);
+          return json();
+        }).catch(function () { return initial; }).then(deliver);
+      } catch (e) { deliver(initial); }
+    } else {
+      deliver(initial);
+    }
+    return initial;
+  };
   window.LMJumpOnlineSupport = function () {};
   window.LMMapNavigation = function () {};
   window.LMOpenMapSelectPage = function () {};
@@ -93,4 +130,8 @@
   window.LMUpdateCommunity = function () {};
   window.LMZPushToLocalUrl = function () {};
   window.LPMBindCarSuccess = function () {};
+  window.LMGetCarList = function () { return []; };
+  window.LMGetStaticWebUrl = function () { return []; };
+  window.LPMDownloadFile = function () { return '{}'; };
+  window.LPMHTTPSRequest = function () { return Promise.resolve('{}'); };
 })

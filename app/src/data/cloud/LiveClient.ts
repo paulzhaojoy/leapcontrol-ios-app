@@ -131,7 +131,7 @@ function checkPictureVin(expected: string, ...payloads: Record<string, unknown>[
 }
 export class RemoteDeliveryUnknown extends Error {}
 const remoteTimeout = 6_000;
-function requireCloudResponse(response: Record<string, unknown>, signedVehicleRead = false) {
+export function requireCloudResponse(response: Record<string, unknown>, signedVehicleRead = false) {
   const code = Number(response.code ?? response.result ?? response._status);
   const status = Number(response._status) || undefined;
   const business = Number(response.code ?? response.result);
@@ -361,7 +361,7 @@ export async function renewVehicleCredentials(session: Pick<LiveVehicles, 'accou
   }
 }
 
-async function signedHeaders(car: CarLogin, userId: string, deviceId: string, payload: Record<string, unknown>, vin?: string, carType?: string): Promise<Record<string, string>> {
+export async function signedHeaders(car: CarLogin, userId: string, deviceId: string, payload: Record<string, unknown>, vin?: string, carType?: string): Promise<Record<string, string>> {
   const signed: Record<string, string> = {
     acceptLanguage: LANGUAGE,
     channel: '1',

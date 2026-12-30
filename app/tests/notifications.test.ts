@@ -1,7 +1,8 @@
 import { strict as assert } from 'node:assert';
 import test from 'node:test';
 import {
-  isOfficialLeapmotorURL, officialNotificationURL, parseNotificationPage, parseNotificationTime,
+  formatReadTime, isOfficialLeapmotorURL, normalNotificationReadFields, officialNotificationURL,
+  parseCarNotificationPage, parseNotificationPage, parseNotificationTime, serviceNotificationReadFields,
 } from '../src/data/cloud/notificationsModel.ts';
 
 test('maps official notification rows using modelCustomPropertyMapper fields', () => {
@@ -46,6 +47,62 @@ test('tolerates alternate notification list field names, nesting and empty total
   const empty = parseNotificationPage({ code: 0, data: { total: 0 } });
   assert.equal(empty.items.length, 0);
   assert.equal(empty.total, 0);
+});
+
+test('parses official service notification list under serviceNotice key', () => {
+  const page = parseNotificationPage({
+    code: 200,
+    data: {
+      total: 1,
+      serviceNotice: [
+        { id: 'svc-1', msgTitle: '服务通知', msgContent: '保养服务已预约', msgStatus: 0,
+          url: 'https://apptec.leapmotor.cn/lpv/service.html', sendTime: '1730000000000', notiType: 3, sendType: 2 },
+      ],
+    },
+  });
+  assert.equal(page.total, 1);
+  assert.equal(page.items[0].id, 'svc-1');
+  assert.equal(page.items[0].title, '服务通知');
+  assert.equal(page.items[0].content, '保养服务已预约');
+  assert.equal(page.items[0].isReaded, false);
+  assert.equal(page.items[0].sendTime, 1730000000000);
+});
+
+test('parses official car notification page (data array + count, LMVCarNotificationModel fields)', () => {
+  const page = parseCarNotificationPage({
+    result: 200,
+    data: [
+      { sendTime: '2026-12-01 10:00:00', title: '车辆提醒', message: '车窗未关', readFlag: false,
+        url: 'https://apptec.leapmotor.cn/lpv/car.html' },
+      { sendTime: 1730000000, title: '已读车辆消息', message: '充电完成', readFlag: true },
+    ],
+    count: 5,
+  });
+  assert.equal(page.total, 5);
+  assert.equal(page.items.length, 2);
+  assert.equal(page.items[0].title, '车辆提醒');
+  assert.equal(page.items[0].content, '车窗未关');
+  assert.equal(page.items[0].isReaded, false);
+  assert.equal(page.items[0].url, 'https://apptec.leapmotor.cn/lpv/car.html');
+  assert.equal(page.items[1].isReaded, true);
+  assert.equal(page.items[1].sendTime, 1730000000000);
+  assert.ok(page.items[0].id.startsWith('car-'));
+  const nested = parseCarNotificationPage({ result: 200, data: { list: [{ title: '嵌套', message: '内容', readFlag: 1 }], count: 1 } });
+  assert.equal(nested.total, 1);
+  assert.equal(nested.items[0].isReaded, true);
+  const empty = parseCarNotificationPage({ result: 200, data: [], count: 0 });
+  assert.equal(empty.items.length, 0);
+  assert.equal(empty.total, 0);
+});
+
+test('builds official read request fields and Beijing readTime', () => {
+  assert.equal(formatReadTime(Date.UTC(2026, 11, 1, 16, 5, 9)), '2026-12-02 00:05:09');
+  assert.deepEqual(normalNotificationReadFields('m-1', 'u-1', '2026-12-02 00:05:09'), {
+    messageID: 'm-1', accountID: 'u-1', msg_type: 'notice', message_type: 'notice', readTime: '2026-12-02 00:05:09',
+  });
+  assert.deepEqual(serviceNotificationReadFields('svc-1', 'u-1', 'serviceNotice', '2026-12-02 00:05:09'), {
+    msgid: 'svc-1', accountid: 'u-1', msg_type: 'serviceNotice', message_type: 'serviceNotice', readTime: '2026-12-02 00:05:09',
+  });
 });
 
 test('only allows http(s) links and detects official Leapmotor hosts', () => {

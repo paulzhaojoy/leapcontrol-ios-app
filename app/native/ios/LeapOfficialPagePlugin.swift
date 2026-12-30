@@ -21,6 +21,21 @@ final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessage
             || host.hasSuffix(".leapmotor.cn") || host.hasSuffix(".leapmotor.com")
     }
 
+    /// 官方 App 打开官网 H5 时会带上 `sr=app`（IPA 中 PostDetail/community-detail 等链接均拼接 `?sr=app`），
+    /// 社区/活动页据此隐藏「下载App」底栏并改用 LMGetID1 读取登录账号；未带时会被当成普通浏览器页面。
+    private static func appURL(_ url: URL) -> URL {
+        guard let host = url.host?.lowercased(),
+              host == "leapmotor.cn" || host == "leapmotor.com"
+                || host.hasSuffix(".leapmotor.cn") || host.hasSuffix(".leapmotor.com"),
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        var items = components.queryItems ?? []
+        if !items.contains(where: { $0.name.lowercased() == "sr" }) {
+            items.append(URLQueryItem(name: "sr", value: "app"))
+            components.queryItems = items
+        }
+        return components.url ?? url
+    }
+
     @MainActor private var host: UINavigationController?
     @MainActor private var web: WKWebView?
     @MainActor private var controller: UIViewController?
@@ -32,8 +47,12 @@ final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessage
               let account = session["account"] as? [String: Any],
               let user = account["userId"] as? String, !user.isEmpty,
               let token = account["token"] as? String, !token.isEmpty else { return nil }
-        return ["LMAccID": user, "APPToken": token, "APPPlatform": "ios",
-                "APPVersion": "1.22.77", "hadCars": true, "hadCar": true, "hadMyselfCars": true]
+        let deviceId = session["deviceId"] as? String ?? ""
+        var identity: [String: Any] = ["LMAccID": user, "APPToken": token, "APPPlatform": "ios",
+                                       "APPVersion": "1.22.77", "LMImei": deviceId, "env": "prod",
+                                       "hadCars": true, "hadCar": true, "hadMyselfCars": true]
+        if let phone = account["maskedPhone"] as? String, !phone.isEmpty { identity["LMPhoneNum"] = phone }
+        return identity
     }
 
     private func identityJSON(_ identity: [String: Any]) -> String {
@@ -51,7 +70,8 @@ final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessage
         }
         if message.name == "LMPushURL", let target = message.body as? String,
            let url = URL(string: target), url.scheme == "https" {
-            Task { @MainActor in self.web?.load(URLRequest(url: url)) }
+            let destination = Self.appURL(url)
+            Task { @MainActor in self.web?.load(URLRequest(url: destination)) }
             replyHandler(nil, nil)
             return
         }
@@ -100,7 +120,8 @@ final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessage
                  windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let url = navigationAction.request.url,
            ["https", "http"].contains(url.scheme?.lowercased()) {
-            Task { @MainActor in webView.load(URLRequest(url: url)) }
+            let destination = Self.appURL(url)
+            Task { @MainActor in webView.load(URLRequest(url: destination)) }
         }
         return nil
     }
@@ -110,12 +131,15 @@ final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessage
             if let title = webView.title, !title.isEmpty {
                 self.controller?.title = title
             }
-            self.backButton?.isEnabled = webView.canGoBack
         }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        Task { @MainActor in self.backButton?.isEnabled = webView.canGoBack }
+        // 左上角「返回」始终保持可用：无历史时返回上一级页面（消息通知列表）。
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        // 页面加载失败同样保留返回能力，避免只能关闭。
     }
 
     @objc func officialPageOpen(_ call: CAPPluginCall) {
@@ -170,7 +194,7 @@ final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessage
                 web.trailingAnchor.constraint(equalTo: controller.view.trailingAnchor),
             ])
             let back = UIBarButtonItem(title: "返回", style: .plain, target: self, action: #selector(goBackOrClose))
-            back.isEnabled = false
+            back.isEnabled = true
             self.backButton = back
             controller.navigationItem.leftBarButtonItem = back
             controller.navigationItem.rightBarButtonItem = UIBarButtonItem(title: "关闭", style: .plain,
@@ -180,7 +204,7 @@ final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessage
             navigation.navigationBar.prefersLargeTitles = false
             self.host = navigation
             bridge?.viewController?.present(navigation, animated: true)
-            web.load(URLRequest(url: url))
+            web.load(URLRequest(url: Self.appURL(url)))
             call.resolve()
         }
     }

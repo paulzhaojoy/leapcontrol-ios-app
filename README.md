@@ -3,7 +3,7 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
-> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.68 / build 91**（魔搭服务端 **6.0.54**）。
+> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.69 / build 92**（魔搭服务端 **6.0.54**）。
 
 ## 改了什么
 
@@ -477,7 +477,15 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - 通知响应解析兼容 `noticeList / msgList / records` 等常见字段（忽略大小写、下划线差异）、嵌套 `data.data`、未知列表字段取首个对象数组，以及 `total:0` 的空列表响应。
   - 「我的」页：原「应用设置 → 实验功能」改名为「每日签到」，入口移到车辆区「车辆外观」下方，页面标题同步改为「每日签到」（路由 `/mine/experiments` 不变）。
 
-### 版本与交付清单（v0.1.40～v0.1.68）
+- **v0.1.69 通知页补齐服务/车辆通知与点击已读；修复官方 H5 出现「下载App」提示与返回失效**：
+  - 通知页新增「通知 / 服务 / 车辆」分段页签：服务通知走官方 `msgcenter/v3/noticemsg/select-service-notice-msg`（响应 `serviceNotice` 列表）；车辆通知走 `appgateway.leapmotor.com/carownerservice/v3/api/push/record/query`（`pageNum/pageSize`，与车控网关相同的 HMAC-SHA256 签名请求头，解析 `data[]` + `count`，`readFlag` 映射已读），凭证失效自动续期并带 VIN 重试一次。
+  - 点击普通/服务通知立即置为已读（同步更新界面与查询缓存），并分别调用官方已读接口 `msgcenter/v3/shared/setmessagestatus`（`messageID/accountID/msg_type/message_type/readTime`）与 `msgcenter/v3/noticemsg/set-service-message-status`（`msgid/message_type`）；接口失败不影响打开链接。
+  - 官方 H5 页面统一补齐 `sr=app` 参数（官方 App 打开社区/活动/动态详情等页面均带 `sr=app`，页面据此隐藏「下载App」底栏并改用 `LMGetID1` 读取登录账号），覆盖首次打开、`LMPushURL` 跳转与 `target=_blank` 新窗口。
+  - `LeapOfficialPagePlugin` 注入身份补充 `LMImei`、`env:prod`（及可用时的手机号掩码）；左上角「返回」始终可点，有历史时回退上一页、无历史时关闭回到消息通知页，页面加载失败也可返回。
+  - `reservation-bridge.js` 补齐 `LMShareURLtoChannel / LMSaveBase64Bitmap / LMJumpShortEssayEdit / LMCheckUserHadAgreePrivacy / LPCanVideoAutoPlay / LMGetStaticWebUrl / LMGetCarList / LPMDownloadFile / LMLoadtStaticWebFailed` 等桥接，`LMGetID2` 触发 `window.LMRtnStr` 身份回调，`LMPushToURL` 返回 JSON 字符串兼容官方 `LMPushToURLNew` 轮询。
+  - 验证：typecheck、build 通过；单测新增服务列表、车辆列表、已读字段/北京时间用例 3 项，全量 198 项中 195 通过，剩余 3 项为既有的 `harmony-release-paths` Windows 环境失败。
+
+### 版本与交付清单（v0.1.40～v0.1.69）
 
 | 版本 | build | 关键改动 |
 | --- | --- | --- |
@@ -508,3 +516,4 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | 0.1.66 | 89 | 一键备车预设新增空调内/外循环设置 |
 | **0.1.67** | **90** | **通知接口移除 JSON Content-Type 修复 result:-2；车辆页解锁/上锁拆分为两个按钮** |
 | **0.1.68** | **91** | **通知失败诊断带异常原文与响应结构兼容解析；「我的」页实验功能改名每日签到并移到车辆外观下方** |
+| **0.1.69** | **92** | **通知页新增服务/车辆通知与点击已读；官方 H5 补 sr=app、身份字段与桥接修复「下载App」提示及返回失效** |

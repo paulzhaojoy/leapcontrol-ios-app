@@ -1,17 +1,29 @@
 import md5 from 'blueimp-md5';
 import { loadCloudSession } from '../../features/account/session';
 import { sortAndConcat } from './liveCrypto';
+import type { LiveVehicles } from './LiveClient';
 import { requestJson } from './liveHttp';
-import { parseNotificationPage, type NotificationPage } from './notificationsModel';
+import {
+  formatReadTime, normalNotificationReadFields, parseNotificationPage, serviceNotificationReadFields,
+  type NotificationPage,
+} from './notificationsModel';
 
 // 官方 AppConfigFiles.bundle/DomainNameConfigFile_PublishEnv.plist 中 messageCenterServerHost 的正式域名。
 const HOST = 'https://msgcenter.leapmotor.cn/';
 // 官方列表接口：优先 v3，条件不满足时回退 v1（与 IPA 中 cmp+csel 选路一致）。
 const LIST_PATHS = ['msgcenter/v3/noticemsg/selectnoticemsg', 'msgcenter/v1/noticemsg/selectnoticemsg'] as const;
+// 官方服务通知列表（LPMServiceMessageCenterData +requestPagingMessageCurrentPage:pageSize:completeBlock:）。
+const SERVICE_LIST_PATH = 'msgcenter/v3/noticemsg/select-service-notice-msg';
+// 官方已读接口：普通通知 msgcenter/v3/shared/setmessagestatus；服务通知 msgcenter/v3/noticemsg/set-service-message-status。
+const NOTICE_READ_PATH = 'msgcenter/v3/shared/setmessagestatus';
+const SERVICE_READ_PATH = 'msgcenter/v3/noticemsg/set-service-message-status';
+const SERVICE_READ_ALL_PATH = 'msgcenter/v3/noticemsg/mark-read-service-msg';
 // 官方 /app-community/app-common-config/get-config 下发 messageLimitDay=360；先按 360 天，500 时收窄窗口重试。
 const WINDOW_DAYS = [360, 30] as const;
 const AUTH_CODES = new Set([401, 45, 302002004, 302010202, 302010219]);
 let preferredHeader = '';
+
+type MsgcenterKind = 'notice' | 'service';
 
 function nonce() {
   return String(1_000_000 + crypto.getRandomValues(new Uint32Array(1))[0]! % 9_000_000);
@@ -102,30 +114,40 @@ function describeFailure(reply: Record<string, unknown>, error: unknown): string
   return parts.filter(Boolean).join(':') || 'unavailable';
 }
 
-async function fetchPage(token: string, accountId: string, deviceId: string, page: number, size: number): Promise<NotificationPage> {
+function signedQuery(params: Record<string, string>, token: string) {
+  const signStr = md5(sortAndConcat({ ...params, token })).slice(8, 24);
+  return new URLSearchParams({ ...params, signStr }).toString();
+}
+
+function listParams(accountId: string, deviceId: string, page: number, size: number, days: number, now: number): Record<string, string> {
+  return {
+    accountid: accountId,
+    page: String(page),
+    size: String(size),
+    // 官方取本机首次安装时间作为 begintime；timespan 为毫秒时间戳（MillisecondTimeStamp_Str）。
+    begintime: String(now - days * 86_400_000),
+    endtime: String(now),
+    timespan: String(now),
+    nonce: nonce(),
+    deviceID: deviceId,
+  };
+}
+
+async function fetchPage(token: string, accountId: string, deviceId: string, page: number, size: number,
+  kind: MsgcenterKind = 'notice'): Promise<NotificationPage> {
   const now = Date.now();
   const details: string[] = [];
   const variants = headerVariants(token, deviceId);
   let sawServerError = false;
+  const primaryPath = kind === 'service' ? SERVICE_LIST_PATH : LIST_PATHS[0];
   for (const days of WINDOW_DAYS) {
     if (days !== WINDOW_DAYS[0] && !sawServerError) break;
-    const params: Record<string, string> = {
-      accountid: accountId,
-      page: String(page),
-      size: String(size),
-      // 官方取本机首次安装时间作为 begintime；timespan 为毫秒时间戳（MillisecondTimeStamp_Str）。
-      begintime: String(now - days * 86_400_000),
-      endtime: String(now),
-      timespan: String(now),
-      nonce: nonce(),
-      deviceID: deviceId,
-    };
-    const signStr = md5(sortAndConcat({ ...params, token })).slice(8, 24);
-    const query = new URLSearchParams({ ...params, signStr }).toString();
+    const params = listParams(accountId, deviceId, page, size, days, now);
+    const query = signedQuery(params, token);
     for (const variant of variants) {
       let reply: Record<string, unknown>;
       try {
-        reply = await requestJson('GET', HOST + LIST_PATHS[0] + '?' + query, {
+        reply = await requestJson('GET', HOST + primaryPath + '?' + query, {
           headers: variant.headers, timeoutMs: 15000,
         });
       } catch (error) {
@@ -152,46 +174,107 @@ async function fetchPage(token: string, accountId: string, deviceId: string, pag
       details.push(`${days}d/${variant.tag}:${reason}`);
     }
   }
-  // v1 仅作为最后兜底尝试一次，避免每次分页都产生无效请求。
-  try {
-    const params: Record<string, string> = {
-      accountid: accountId, page: String(page), size: String(size),
-      begintime: String(now - 30 * 86_400_000), endtime: String(now),
-      timespan: String(now), nonce: nonce(), deviceID: deviceId,
-    };
-    const signStr = md5(sortAndConcat({ ...params, token })).slice(8, 24);
-    const query = new URLSearchParams({ ...params, signStr }).toString();
-    const reply = await requestJson('GET', HOST + LIST_PATHS[1] + '?' + query, { headers: variants[0]!.headers, timeoutMs: 15000 });
-    if (isLoginFailure(reply)) throw new Error('login');
-    if (isParseableSuccess(reply)) {
-      try {
-        return parseNotificationPage(reply, page, size);
-      } catch (parseError) {
-        const detail = parseError instanceof Error ? parseError.message.slice(0, 40) : 'invalid';
-        details.push(`v1:parse-${detail}:${preview(reply, 140)}`);
+  // v1 仅作为普通通知最后兜底尝试一次，避免每次分页都产生无效请求。
+  if (kind === 'notice') {
+    try {
+      const params = listParams(accountId, deviceId, page, size, 30, now);
+      const query = signedQuery(params, token);
+      const reply = await requestJson('GET', HOST + LIST_PATHS[1] + '?' + query, { headers: variants[0]!.headers, timeoutMs: 15000 });
+      if (isLoginFailure(reply)) throw new Error('login');
+      if (isParseableSuccess(reply)) {
+        try {
+          return parseNotificationPage(reply, page, size);
+        } catch (parseError) {
+          const detail = parseError instanceof Error ? parseError.message.slice(0, 40) : 'invalid';
+          details.push(`v1:parse-${detail}:${preview(reply, 140)}`);
+        }
+      } else {
+        details.push(`v1:${describeFailure(reply, null)}`);
       }
-    } else {
-      details.push(`v1:${describeFailure(reply, null)}`);
+    } catch (error) {
+      if (error instanceof Error && error.message === 'login') throw error;
+      details.push(`v1:${describeFailure({}, error)}`);
     }
-  } catch (error) {
-    if (error instanceof Error && error.message === 'login') throw error;
-    details.push(`v1:${describeFailure({}, error)}`);
   }
   const summary = details.length > 6 ? [...details.slice(0, 4), ...details.slice(-2)] : details;
   throw new Error(`unavailable:${summary.join(' / ')}`);
 }
 
-/** 读取当前登录账号的官方消息中心通知列表。401 时自动续期账号态并重试一次。 */
-export async function fetchOfficialNotifications(page = 1, size = 20, rejectedToken?: string): Promise<NotificationPage> {
+async function withAccountSession<T>(rejectedToken: string | undefined, action: (session: LiveVehicles) => Promise<T>): Promise<T> {
   const session = await loadCloudSession(false, rejectedToken ? { rejectedToken } : undefined);
   if (!session) throw new Error('login');
   const token = session.account.token;
   try {
-    return await fetchPage(token, session.account.userId, session.deviceId, page, size);
+    return await action(session);
   } catch (error) {
     if (!(error instanceof Error && error.message === 'login') || rejectedToken) throw error;
     const refreshed = await loadCloudSession(false, { rejectedToken: token });
     if (!refreshed || refreshed.account.token === token) throw error;
-    return await fetchPage(refreshed.account.token, refreshed.account.userId || session.account.userId, refreshed.deviceId, page, size);
+    return await action(refreshed);
   }
+}
+
+/** 读取当前登录账号的官方消息中心通知列表。401 时自动续期账号态并重试一次。 */
+export async function fetchOfficialNotifications(page = 1, size = 20, rejectedToken?: string): Promise<NotificationPage> {
+  return withAccountSession(rejectedToken, session =>
+    fetchPage(session.account.token, session.account.userId, session.deviceId, page, size, 'notice'));
+}
+
+/** 读取当前登录账号的官方服务通知列表（select-service-notice-msg）。 */
+export async function fetchOfficialServiceNotifications(page = 1, size = 20, rejectedToken?: string): Promise<NotificationPage> {
+  return withAccountSession(rejectedToken, session =>
+    fetchPage(session.account.token, session.account.userId, session.deviceId, page, size, 'service'));
+}
+
+async function postMsgcenter(path: string, fields: Record<string, string>, token: string, accountId: string, deviceId: string): Promise<void> {
+  const now = Date.now();
+  const queryParams: Record<string, string> = {
+    accountid: accountId, timespan: String(now), nonce: nonce(), deviceID: deviceId, ...fields,
+  };
+  const query = signedQuery(queryParams, token);
+  const body = new URLSearchParams({ accountid: accountId, ...fields }).toString();
+  const variants = headerVariants(token, deviceId);
+  const details: string[] = [];
+  for (const variant of variants) {
+    let reply: Record<string, unknown>;
+    try {
+      reply = await requestJson('POST', HOST + path + '?' + query, { headers: variant.headers, body, timeoutMs: 15000 });
+    } catch (error) {
+      details.push(describeFailure({}, error));
+      continue;
+    }
+    if (isLoginFailure(reply) || Number(reply.result) === 3 || Number(reply.code) === 3) throw new Error('login');
+    if (Number(reply._status) === 200 && reply._raw !== true) {
+      preferredHeader = variant.tag;
+      // 已读接口在重复点击时可能返回非 200 业务码（例如已读/无变更），HTTP 200 即视为已接受。
+      return;
+    }
+    details.push(describeFailure(reply, null));
+  }
+  throw new Error(`unavailable:${details.slice(-2).join(' / ')}`);
+}
+
+/** 将普通通知（notice）标记为已读：POST msgcenter/v3/shared/setmessagestatus。 */
+export async function markOfficialNotificationRead(messageID: string, rejectedToken?: string): Promise<void> {
+  if (!messageID) return;
+  return withAccountSession(rejectedToken, session =>
+    postMsgcenter(NOTICE_READ_PATH, normalNotificationReadFields(messageID, session.account.userId),
+      session.account.token, session.account.userId, session.deviceId));
+}
+
+/** 将服务通知（serviceNotice）标记为已读：POST msgcenter/v3/noticemsg/set-service-message-status。 */
+export async function markOfficialServiceNotificationRead(msgid: string, messageType?: string, rejectedToken?: string): Promise<void> {
+  if (!msgid) return;
+  return withAccountSession(rejectedToken, session =>
+    postMsgcenter(SERVICE_READ_PATH, serviceNotificationReadFields(msgid, session.account.userId, messageType || 'serviceNotice'),
+      session.account.token, session.account.userId, session.deviceId));
+}
+
+/** 一键已读服务通知：POST msgcenter/v3/noticemsg/mark-read-service-msg。 */
+export async function markAllOfficialServiceNotificationsRead(messageType = 'serviceNotice', rejectedToken?: string): Promise<void> {
+  return withAccountSession(rejectedToken, session =>
+    postMsgcenter(SERVICE_READ_ALL_PATH, {
+      msg_type: messageType || 'serviceNotice',
+      readTime: formatReadTime(),
+    }, session.account.token, session.account.userId, session.deviceId));
 }

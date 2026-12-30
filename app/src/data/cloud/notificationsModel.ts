@@ -95,7 +95,7 @@ export function parseNotificationItem(value: unknown): OfficialNotification | nu
   };
 }
 
-const LIST_KEYS = ['list', 'records', 'rows', 'data', 'items', 'noticelist', 'msglist', 'datalist', 'messages', 'notices', 'noticearray'];
+const LIST_KEYS = ['list', 'records', 'rows', 'data', 'items', 'noticelist', 'msglist', 'datalist', 'messages', 'notices', 'noticearray', 'servicenotice'];
 const TOTAL_KEYS = ['total', 'totalcount', 'count', 'totalnum', 'countnum', 'recordcount', 'totalsize', 'totalrecord'];
 
 function normalizeKey(key: string) {
@@ -171,6 +171,57 @@ export function parseNotificationPage(reply: Record<string, unknown>, page = 1, 
   return { items, total: Number.isFinite(parsedTotal) && parsedTotal >= items.length ? parsedTotal : items.length, page, size };
 }
 
+// 官方车辆通知（GET carownerservice/v3/api/push/record/query）：
+// LMVCarNotificationModel：sendTime / title / message / readFlag(Bool) / url；
+// LMVCarNotificationPageData：list ← data、count ← count。
+export function parseCarNotificationItem(value: unknown, index = 0): OfficialNotification | null {
+  const row = asRecord(value);
+  if (!Object.keys(row).length) return null;
+  const id = pickText(row, ['id', 'messageID', 'messageId', 'msgId', 'msgID']);
+  const title = pickText(row, ['title', 'msgTitle']);
+  const content = pickText(row, ['message', 'msgContent', 'content']);
+  if (!id && !title && !content) return null;
+  const sendTime = pickTime(row);
+  const readSource = row.readFlag !== undefined
+    ? row.readFlag
+    : row.isReaded ?? row.msgStatus ?? row.isRead ?? row.read;
+  return {
+    id: id || `car-${sendTime ?? index}-${title.slice(0, 12)}`,
+    title: title || content.slice(0, 40) || '车辆消息',
+    content,
+    isReaded: readFlag(readSource),
+    url: pickOptional(row, ['url', 'link', 'jumpUrl']),
+    imageUrl: pickOptional(row, ['imageUrl', 'imgUrl', 'image']),
+    coverPhoto: pickOptional(row, ['coverPhoto', 'cover']),
+    notiType: pickOptional(row, ['notiType', 'type']),
+    sendType: pickOptional(row, ['sendType']),
+    sendTime,
+    raw: row,
+  };
+}
+
+export function parseCarNotificationPage(reply: Record<string, unknown>, page = 1, size = 20): NotificationPage {
+  const payload = reply.data;
+  let rows: unknown[] | undefined;
+  let total: unknown;
+  if (Array.isArray(payload)) {
+    // LMVCarNotificationPageData 的 list 字段映射自顶层 data 数组，count 与 data 同级。
+    rows = payload;
+    total = findTotal(reply);
+  } else {
+    const record = asRecord(payload);
+    rows = findRows(record);
+    if (!rows && payload === undefined) rows = findRows(reply);
+    total = findTotal(record);
+    if (total === undefined) total = findTotal(reply);
+  }
+  if (!rows && total !== undefined && Number(total) === 0) rows = [];
+  if (!rows) throw new Error('invalid');
+  const items = rows.flatMap((row, index) => parseCarNotificationItem(row, index) ?? []);
+  const parsedTotal = Number(total);
+  return { items, total: Number.isFinite(parsedTotal) && parsedTotal >= items.length ? parsedTotal : items.length, page, size };
+}
+
 /** 只接受 http/https 链接，拒绝 javascript: 等危险协议。 */
 export function officialNotificationURL(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value.trim()) return undefined;
@@ -186,4 +237,32 @@ export function isOfficialLeapmotorURL(url: string): boolean {
     const host = new URL(url).hostname.toLowerCase();
     return host.endsWith('.leapmotor.cn') || host.endsWith('.leapmotor.com') || host === 'leapmotor.cn' || host === 'leapmotor.com';
   } catch { return false; }
+}
+
+/** 官方 readTime / mark-read 接口格式：yyyy-MM-dd HH:mm:ss（北京时间）。 */
+export function formatReadTime(ms = Date.now()): string {
+  return new Date(ms + 8 * 3_600_000).toISOString().slice(0, 19).replace('T', ' ');
+}
+
+/** 普通通知已读表单字段（POST msgcenter/v3/shared/setmessagestatus，application/x-www-form-urlencoded）。 */
+export function normalNotificationReadFields(messageID: string, accountId: string, readTime = formatReadTime()): Record<string, string> {
+  return {
+    messageID,
+    accountID: accountId,
+    msg_type: 'notice',
+    message_type: 'notice',
+    readTime,
+  };
+}
+
+/** 服务通知已读表单字段（POST msgcenter/v3/noticemsg/set-service-message-status，application/x-www-form-urlencoded）。 */
+export function serviceNotificationReadFields(msgid: string, accountId: string, messageType = 'serviceNotice',
+  readTime = formatReadTime()): Record<string, string> {
+  return {
+    msgid,
+    accountid: accountId,
+    msg_type: messageType || 'serviceNotice',
+    message_type: messageType || 'serviceNotice',
+    readTime,
+  };
 }
