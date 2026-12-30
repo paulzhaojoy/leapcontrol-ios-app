@@ -410,7 +410,7 @@ final class LeapWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
 final class LeapSettingsPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegate, CBCentralManagerDelegate {
     let identifier = "LeapSettingsPlugin"
     let jsName = "LeapSettings"
-    let pluginMethods: [CAPPluginMethod] = ["open", "openAmap", "saveCsv", "saveText", "saveRewardImage", "saveTripFile", "savePhoto", "getAppIcon", "setAppIcon", "setEdgeBackEnabled", "checkBluetooth"].map {
+    let pluginMethods: [CAPPluginMethod] = ["open", "openAmap", "saveCsv", "saveText", "saveRewardImage", "saveTripFile", "saveTripPhoto", "getAppIcon", "setAppIcon", "setEdgeBackEnabled", "checkBluetooth"].map {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
     private var pendingExport: (call: CAPPluginCall, folder: URL)?
@@ -555,7 +555,7 @@ final class LeapSettingsPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDel
         }
     }
 
-    @objc func savePhoto(_ call: CAPPluginCall) {
+    @objc func saveTripPhoto(_ call: CAPPluginCall) {
         guard let name = call.getString("name"),
               name.range(of: #"\Aleapmore-track-[0-9]{8}-[0-9]{6}\.png\z"#, options: .regularExpression) != nil,
               let token = call.getString("token"),
@@ -573,19 +573,22 @@ final class LeapSettingsPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDel
                 call.reject("行程图片格式无效")
                 return
             }
-            PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
-                guard status == .authorized || status == .limited else {
-                    DispatchQueue.main.async {
+            DispatchQueue.main.async {
+                PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+                    guard status == .authorized || status == .limited else {
                         let denied = status == .denied || status == .restricted
-                        call.resolve(["saved": false, "reason": denied ? "denied" : "failed"])
+                        DispatchQueue.main.async {
+                            call.resolve(["saved": false, "reason": denied ? "denied" : "failed"])
+                        }
+                        return
                     }
-                    return
-                }
-                PHPhotoLibrary.shared().performChanges {
-                    _ = PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: source)
-                } completionHandler: { success, _ in
-                    DispatchQueue.main.async {
-                        call.resolve(success ? ["saved": true] : ["saved": false, "reason": "failed"])
+                    PHPhotoLibrary.shared().performChanges {
+                        _ = PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: source)
+                    } completionHandler: { success, error in
+                        let detail = error?.localizedDescription ?? ""
+                        DispatchQueue.main.async {
+                            call.resolve(success ? ["saved": true] : ["saved": false, "reason": "failed", "detail": detail])
+                        }
                     }
                 }
             }

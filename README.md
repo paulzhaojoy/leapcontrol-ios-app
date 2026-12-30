@@ -3,7 +3,7 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
-> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.74 / build 97**（魔搭服务端 **6.0.54**）。
+> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.75 / build 98**（魔搭服务端 **6.0.54**）。
 
 ## 改了什么
 
@@ -514,7 +514,12 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - 长图版式（`trackPoster.ts`、`trackExport.ts`、`data/ha/measurements.ts`）：地图卡去掉底部时间条（高度收紧为 674），速度色带图例补充「速度」标签；新增独立「起点 / 终点」卡（云地名优先，缺失回落坐标，显示时间/地点名，进行中显示「最新定位」）；新增「行程数据」卡（3 列关键指标：平均速度、耗电、百公里电耗、最高速度、SOC 消耗、静止等待；两列明细行：预估费用、采样比例、表显起止续航与达成率、CLTC 起止续航与达成率、车内最低/最高温、起点电量，缺失项自动省略）；轨迹曲线扩展为四轨「速度 → 功率 → 电量 → 电池温」，顺序与配色对齐 App 内曲线（速度 `#286bb5`、功率 `#228360`、电量 `#8b5cf6`、电池温 `#d98200`），功率轨读轨迹采样中的 `power`（`withTrackSamples`/`Trips` 新增 `powerSamples`，缺失时回退 `trip.telemetry`），无采样的轨自动隐藏并收缩长图高度；新增页脚（轨迹点数与生成时间）；画布高度按内容动态计算。
   - 验证：typecheck、build 通过；`pnpm test` 全量 204 项中 201 通过，3 项既有 `harmony-release-paths` Windows 环境失败（轨迹导出 7 项单测全部通过）；另用桩 Canvas 跑通 `trackImage` 全流程，核对行程数据卡片与四轨字段输出。Codemagic 需重新出包真机验证相册权限弹窗、保存成功/拒绝提示、长图各分区显示与四轨曲线。
 
-### 版本与交付清单（v0.1.40～v0.1.74）
+- **v0.1.75 修复 iOS 保存到相册无权限弹窗/总是失败；回放竖条播放/暂停图标绝对居中**：
+  - 保存相册失败根因（`native/ios/LeapPlugins.swift`）：JS 调用 `LeapSettings.saveTripPhoto`，但原生 `pluginMethods` 与 `@objc` 方法名写成了 `savePhoto`，Capacitor 按方法名精确匹配查找 selector 失败抛出 `No method found`，被 `platform/settings.ts` 的 `catch` 统一归为 `failed`，因此既没有弹出「添加照片」系统授权弹窗，也总提示「无法保存到相册，请重试。」。修复：原生方法与 `pluginMethods` 统一改名为 `saveTripPhoto`；`PHPhotoLibrary.requestAuthorization(for: .addOnly)` 改在主线程发起确保系统权限弹窗正常出现；`performChanges` 失败时在结果中附带 `detail` 便于后续排查。`ios-project.rb` 已注入 `NSPhotoLibraryAddUsageDescription`。
+  - 回放竖条图标偏右（`app.css`、`detail.css`）：`<button>` 在 iOS WebKit 下默认外观/内边距会干扰 `display:grid; place-items:center` 对子 SVG 的居中，导致图标贴到圆圈右侧；改为按钮 `position:relative; padding:0; line-height:0; -webkit-appearance:none; appearance:none`，子 SVG 绝对定位 `left/top:50%; transform:translate(-50%,-50%); display:block`，竖条内 28px 圆与 14px 图标尺寸覆盖保持不变，播放三角与暂停双竖条均落在圆心。
+  - 验证：typecheck、build 通过；`pnpm test` 全量 204 项中 201 通过，3 项既有 `harmony-release-paths` Windows 环境失败；无头浏览器渲染核对播放/暂停图标在圆内水平垂直居中。Swift 无法在 Windows 编译，待 Codemagic 出包真机验证首次保存弹出相册权限询问、允许后相册出现长图、拒绝后「去设置」流程。
+
+### 版本与交付清单（v0.1.40～v0.1.75）
 
 | 版本 | build | 关键改动 |
 | --- | --- | --- |
@@ -551,3 +556,4 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | **0.1.72** | **95** | **修复行程详情 65% 浮层上下滑动带动整屏；取消行程数据拖动显隐小挡板，直接平铺全部数据行** |
 | **0.1.73** | **96** | **行程详情回放竖条细节修正：竖向进度改为从上往下；播放/暂停图标改为居中纯填充 SVG** |
 | **0.1.74** | **97** | **轨迹长图 iOS 保存到相册（仅添加权限、拒绝可去设置）；长图新增起终点卡、全部行程数据卡、四轨曲线（含功率轨）与速度色带图例** |
+| **0.1.75** | **98** | **修复保存相册方法名不匹配导致无权限弹窗且总是失败；回放竖条播放/暂停图标改为绝对定位居中** |
