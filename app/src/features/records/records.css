@@ -222,6 +222,7 @@ html[data-theme=dark] .charge-thumbnail [data-series=thermometer] { color: #ffac
 .parked-card-head > b svg { color: var(--text2); }
 .parked-tag { flex: none; font-size: 11px; color: var(--text2); background: var(--card-2); padding: 3px 8px; border-radius: 8px; }
 .parked-card-line { position: relative; padding-right: 20px; font-size: 12px; color: var(--text2); line-height: 1.5; }
+.parked-card-line .parked-card-drop { font-weight: 600; color: var(--error); }
 .parked-card-fold { position: absolute; right: 0; top: 50%; translate: 0 -50%; display: inline-flex; color: var(--text2); opacity: .55; transition: transform 180ms var(--ease-out); }
 .parked-card-toggle[aria-expanded=true] .parked-card-fold { transform: rotate(180deg); }
 .parked-card-body:not([hidden]) { animation: reading-rise 200ms var(--ease-out); }

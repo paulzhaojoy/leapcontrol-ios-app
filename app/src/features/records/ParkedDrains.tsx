@@ -42,6 +42,7 @@ function DrainCard({ row, price, initiallyOpen }: { row: ParkedDrain; price: num
       <div className="parked-card-line">
         静置 {value(row.durationHours, 1)}h · 哨兵占比 {Math.round(row.sentryRatio * 100)}%
         {!expanded && row.minBatteryTempC != null && ` · ${value(row.minBatteryTempC, 1)} ℃`}
+        {' · 掉电幅度 '}<b className="parked-card-drop">{(row.socDropPct > 0 ? '-' : '') + value(row.socDropPct, 1)}%</b>
         <span className="parked-card-fold" aria-hidden="true"><Icon name="chevrond" size={14} /></span>
       </div>
     </button>
