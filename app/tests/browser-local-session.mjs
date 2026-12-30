@@ -747,7 +747,7 @@ sessionTests: try {
     await text(tab, new RegExp(battery.source + '|选择电池容量'));
     if (await tab.run('!!document.querySelector(".vehicle-energy-sheet")')) await click(tab, '稍后设置');
     await text(tab, battery);
-    const trigger = async (selector = '.hero-actions .circ:first-child') => {
+    const trigger = async (selector = '.hero-actions [aria-label=解锁车门]') => {
       await until(tab, '!!document.querySelector(' + JSON.stringify(selector + ':not(:disabled)') + ')');
       await tab.click(selector);
       const passwordField = '!!document.querySelector("dialog [aria-label=零跑操作密码]")';
@@ -1242,7 +1242,7 @@ sessionTests: try {
       window.setTimeout = (callback, delay, ...args) => schedule(callback, delay === 30_000 ? 750 : delay, ...args);
     })()`);
     async function unlock() {
-      await tab.click('.hero-actions .circ:first-child');
+      await tab.click('.hero-actions [aria-label=解锁车门]');
       await until(tab, 'document.querySelector("dialog[open] h2")?.textContent === "确认解锁车门？"');
       if (await tab.run('!!document.querySelector("dialog[open] [aria-label=零跑操作密码]")')) {
         await fill(tab, '零跑操作密码', '654321');
@@ -1541,7 +1541,7 @@ sessionTests: try {
     const beforeControl = [requests.exchange, verifiedPins.length, remoteWrites.length];
     stalePinToken = carToken(requests.exchange);
     lockQuery = { id: 'pin-renewal-lock', result: 1, polls: [] };
-    const lockButton = '.hero-actions .circ:first-child';
+    const lockButton = '.hero-actions [aria-label=解锁车门]';
     await tab.click(lockButton);
     await until(tab, '!!document.querySelector("dialog [aria-label=零跑操作密码]")');
     await fill(tab, '零跑操作密码', '654321');
@@ -1609,9 +1609,11 @@ sessionTests: try {
   const quickStates = () => tab.run(`Array.from(document.querySelectorAll('.hero-actions .circ'), button =>
     [button.parentElement.hasAttribute('data-open'), button.getAttribute('aria-description'), button.disabled])`);
   assert.deepEqual(await quickStates(), [
-    [true, '车门未锁', false], [true, '后备箱未关', false], [true, '未关，开度未知', false], [true, '遮阳帘未关', false],
+    [true, '车门未锁', false], [false, '车门未锁', false],
+    [true, '后备箱未关', false], [true, '未关，开度未知', false], [true, '遮阳帘未关', false],
   ]);
-  const lockButton = '.hero-actions .circ:first-child';
+  const unlockButton = '.hero-actions [aria-label=解锁车门]';
+  const lockButton = '.hero-actions [aria-label=上锁车门]';
   const confirmControl = async () => {
     await until(tab, '!!document.querySelector("dialog [aria-label=零跑操作密码]")');
     await fill(tab, '零跑操作密码', '654321');
@@ -1676,16 +1678,17 @@ sessionTests: try {
   reportedAt = Date.now();
   await tab.click('[aria-label="刷新"]');
   await until(tab, 'document.querySelector(".hero-lock .lock-state span")?.textContent === "车门已锁"');
-  await until(tab, `!document.querySelector(${JSON.stringify(lockButton)})?.disabled && !document.querySelector('dialog[open]')`);
+  await until(tab, `!document.querySelector(${JSON.stringify(unlockButton)})?.disabled && !document.querySelector('dialog[open]')`);
   lockQuery = { id: 'event-unlock-id', event: true, result: { state: 0 }, polls: [] };
   const writesBeforeUnlock = remoteWrites.length;
-  await tab.click(lockButton);
+  await tab.click(unlockButton);
   await savedConfirmation(tab);
   await click(tab, '确认发送');
   await text(tab, /车门指令已发送，车辆待确认/);
   await until(tab, '!document.querySelector("dialog[open]")');
+  assert.equal(await tab.run(`document.querySelector(${JSON.stringify(unlockButton)}).disabled`), true);
   assert.equal(await tab.run(`document.querySelector(${JSON.stringify(lockButton)}).disabled`), true);
-  await tab.click(lockButton);
+  await tab.click(unlockButton);
   assert.deepEqual(remoteWrites.slice(writesBeforeUnlock), [['110', { value: 'unlock' }]]);
   await tab.run('location.hash="/charging"');
   await text(tab, /车门指令已发送，车辆待确认/);

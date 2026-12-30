@@ -517,9 +517,19 @@ export function VehicleShortcuts({ compact = false, visible = true }: { compact?
   const state = (open: boolean | null) => open === null ? '状态未知' : open ? '已打开' : '已关闭';
   return <>
     <div className={compact ? 'control-shortcuts' : 'hero-actions'}>
-      {cabin.action(110) && <QuickButton icon={c.locked === false ? 'doorLock' : 'doorUnlock'} label={compact ? '车门' : c.locked === false ? '上锁' : '解锁'} title={c.lockTitle}
-        detail={compact ? c.locked === null ? '状态未知' : c.locked ? '已上锁' : '未上锁' : undefined}
-        status={c.locked === null ? '车门锁状态未知' : c.locked ? '车门已锁' : '车门未锁'} active={c.locked === false} onClick={c.lock} disabled={!!c.reason('lock')} />}
+      {cabin.action(110) && (compact ?
+        <QuickButton icon={c.locked === false ? 'doorLock' : 'doorUnlock'} label="车门" title={c.lockTitle}
+          detail={c.locked === null ? '状态未知' : c.locked ? '已上锁' : '未上锁'}
+          status={c.locked === null ? '车门锁状态未知' : c.locked ? '车门已锁' : '车门未锁'} active={c.locked === false}
+          onClick={c.lock} disabled={!!c.reason('lock')} /> :
+        <>
+          <QuickButton icon="doorUnlock" label="解锁" title="解锁车门"
+            status={c.locked === null ? '车门锁状态未知' : c.locked ? '车门已锁' : '车门未锁'} active={c.locked === false}
+            onClick={() => c.setDoorLock(false)} disabled={!!c.reason('lock')} />
+          <QuickButton icon="doorLock" label="上锁" title="上锁车门"
+            status={c.locked === null ? '车门锁状态未知' : c.locked ? '车门已锁' : '车门未锁'} active={false}
+            onClick={() => c.setDoorLock(true)} disabled={!!c.reason('lock')} />
+        </>)}
       {cabin.action(130) && <QuickButton icon={c.trunk ? 'tailgateOpen' : 'tailgate'} label="后备箱" title={c.trunkTitle}
         detail={compact ? state(c.trunk) : undefined}
         status={c.trunk === null ? '后备箱状态未知' : c.trunk ? '后备箱未关' : '后备箱已关'} active={c.trunk === true} onClick={c.toggleTrunk} disabled={!!c.reason('trunk')} />}

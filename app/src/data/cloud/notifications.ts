@@ -20,6 +20,9 @@ function nonce() {
 function headerVariants(token: string, deviceId: string): Array<{ tag: string; headers: Record<string, string> }> {
   // 官方 iOS 请求头构造（0x1034fe75c）同时写入 accessToken 与 XFX-CDN-CROSS-NODE；
   // msgcenter 根据 accessToken 头识别登录态，缺失会直接返回 result:-2「请求失败」。
+  // GET 请求若携带 application/json 的 Content-Type，服务端会按 JSON 请求体解析并返回 result:-2；
+  // 实测改用表单 Content-Type（或不带该头）即可通过签名校验，因此这里不再发送 JSON Content-Type。
+  const formType = 'application/x-www-form-urlencoded; charset=UTF-8';
   const ios: Record<string, string> = {
     'XFX-CDN-CROSS-NODE': token,
     accessToken: token,
@@ -28,18 +31,21 @@ function headerVariants(token: string, deviceId: string): Array<{ tag: string; h
     APPPlatform: 'iOS',
     APPVersion: '1.22.77',
     APPImei: deviceId,
-    'Content-Type': 'application/json;charset=UTF-8',
+    'Content-Type': formType,
   };
   const iosNoVrs = { ...ios };
   delete iosNoVrs['XFX-CDN-VRS'];
+  const iosNoType = { ...ios };
+  delete iosNoType['Content-Type'];
   const all = [
     { tag: 'ios', headers: ios },
     { tag: 'ios-novrs', headers: iosNoVrs },
+    { tag: 'ios-notype', headers: iosNoType },
     { tag: 'h5', headers: {
       'XFX-CDN-CROSS-NODE': token,
       accessToken: token,
       'C-VERSIONS': 'H5',
-      'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+      'Content-Type': formType,
     } },
     { tag: 'android', headers: {
       'XFX-CDN-CROSS-NODE': token,
@@ -48,7 +54,7 @@ function headerVariants(token: string, deviceId: string): Array<{ tag: string; h
       APPPlatform: 'Android',
       APPVersion: '1.22.77',
       APPImei: deviceId,
-      'Content-Type': 'application/json;charset=UTF-8',
+      'Content-Type': formType,
     } },
   ];
   return preferredHeader ? [...all.filter(v => v.tag === preferredHeader), ...all.filter(v => v.tag !== preferredHeader)] : all;
