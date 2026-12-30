@@ -8,7 +8,8 @@ type Pen = CanvasRenderingContext2D;
 const ink = '#192632', muted = '#5e6e7f', green = '#2b7767';
 const speedColors = ['#2b86ae', '#229486', '#9fa14a', '#dd9545', '#cc6355'];
 const laneColors = { speed: '#286bb5', power: '#228360', soc: '#8b5cf6', temp: '#d98200' };
-const mapTop = 340, mapHeight = 674;
+const mapLeft = 52, mapWidth = 976, mapTop = 340, mapHeight = 1348;
+const mapRight = mapLeft + mapWidth, mapBottom = mapTop + mapHeight;
 const endpointsTop = mapTop + mapHeight + 24, endpointsHeight = 312;
 const laneHeight = 332;
 const font = '-apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif';
@@ -69,15 +70,7 @@ function heading(c: Pen, trip: Trip) {
   sky.addColorStop(1, '#f2f5f8');
   c.fillStyle = sky;
   c.fillRect(0, 0, 1080, c.canvas.height);
-  card(c, 54, 66, 52, 66, 17);
-  c.beginPath();
-  c.moveTo(77, 72); c.lineTo(70, 95); c.quadraticCurveTo(68, 102, 75, 102); c.lineTo(99, 102);
-  c.lineWidth = 5.6; c.strokeStyle = '#142c3a'; c.stroke();
-  c.beginPath();
-  c.moveTo(95, 73); c.lineTo(95, 87); c.moveTo(88, 80); c.lineTo(102, 80);
-  c.strokeStyle = '#08796b'; c.stroke();
-  text(c, '零控', 138, 102, 41, ink, 650, 'left', 208);
-  text(c, '行程轨迹', 375, 100, 34, '#445d72');
+  text(c, '行程轨迹', 60, 100, 34, '#445d72');
   const date = new Date(trip.startedAt);
   const label = date.getFullYear() + '年' + (date.getMonth() + 1) + '月' + date.getDate() + '日';
   text(c, label, 1026, 100, 34, '#445d72', 500, 'right', 430);
@@ -100,11 +93,11 @@ export function projectTrack(route: TrackData['route']) {
   const midX = (east + west) / 2, midY = (north + south) / 2;
   const [lat] = unproject(midX, midY, 0);
   const metres = 2 * Math.PI * 6378137 * Math.cos(lat * Math.PI / 180) / tileSize;
-  const ratio = Math.min(2 ** 20, 790 / Math.max(100 / metres, east - west), 444 / Math.max(60 / metres, south - north));
-  const view = { x: midX * ratio - 488, y: midY * ratio - 344, width: 976, height: 674, zoom: Math.log2(ratio) };
+  const ratio = Math.min(2 ** 20, 790 / Math.max(100 / metres, east - west), 1118 / Math.max(60 / metres, south - north));
+  const view = { x: midX * ratio - 488, y: midY * ratio - 681, width: 976, height: 1348, zoom: Math.log2(ratio) };
   for (const p of points) {
     p.x = 540 + (p.x - midX) * ratio;
-    p.y = 684 + (p.y - midY) * ratio;
+    p.y = 1021 + (p.y - midY) * ratio;
   }
   // Suppress sub-pixel GPS jitter for the bitmap only. Keep both ends of
   // every segment, including a stationary point between two gaps.
@@ -122,40 +115,41 @@ function mapGrid(c: Pen, scale: number, layer?: (c: Pen) => void) {
   if (layer) {
     c.save();
     c.beginPath();
-    c.rect(52, 340, 976, 674);
+    c.rect(mapLeft, mapTop, mapWidth, mapHeight);
     c.clip();
-    c.translate(52, 340);
+    c.translate(mapLeft, mapTop);
     c.save();
     layer(c);
     c.restore();
-    const tint = c.createLinearGradient(0, 0, 0, 674);
+    const tint = c.createLinearGradient(0, 0, 0, mapHeight);
     tint.addColorStop(0, '#ffffffed');
     tint.addColorStop(.18, '#ffffff18');
     tint.addColorStop(.84, '#ffffff18');
     tint.addColorStop(1, '#fffffffa');
     c.fillStyle = tint;
-    c.fillRect(0, 0, 976, 674);
+    c.fillRect(0, 0, mapWidth, mapHeight);
     c.restore();
   } else {
-    const sky = c.createLinearGradient(70, 370, 970, 1000);
+    const sky = c.createLinearGradient(70, mapTop + 30, 970, mapBottom - 50);
     sky.addColorStop(0, '#e2f1ec');
     sky.addColorStop(1, '#e1edfa');
     c.fillStyle = sky;
-    c.fillRect(52, 340, 976, 674);
+    c.fillRect(mapLeft, mapTop, mapWidth, mapHeight);
   }
   const base = 10 ** Math.floor(Math.log10(166 / scale));
   const distance = base * (5 * base * scale <= 166 ? 5 : 2 * base * scale <= 166 ? 2 : 1);
   const step = distance * scale;
   if (!layer) {
     c.beginPath();
-    for (let x = 540 % step; x < 1028; x += step) { c.moveTo(x, 340); c.lineTo(x, 1014); }
-    for (let y = 340 + 344 % step; y < 1014; y += step) { c.moveTo(52, y); c.lineTo(1028, y); }
+    for (let x = 540 % step; x < mapRight; x += step) { c.moveTo(x, mapTop); c.lineTo(x, mapBottom); }
+    for (let y = mapTop + (mapHeight / 2 + 7) % step; y < mapBottom; y += step) { c.moveTo(mapLeft, y); c.lineTo(mapRight, y); }
     c.lineWidth = 2; c.strokeStyle = '#ffffff95'; c.stroke();
   }
+  const bar = mapBottom - 55;
   c.beginPath();
-  c.moveTo(96, 959); c.lineTo(96, 973); c.lineTo(96 + step, 973); c.lineTo(96 + step, 959);
+  c.moveTo(96, bar); c.lineTo(96, bar + 14); c.lineTo(96 + step, bar + 14); c.lineTo(96 + step, bar);
   c.strokeStyle = '#506777'; c.lineWidth = 4; c.stroke();
-  text(c, distance >= 1000 ? distance / 1000 + ' km' : distance + ' m', 112 + step, 977, 26, '#506777');
+  text(c, distance >= 1000 ? distance / 1000 + ' km' : distance + ' m', 112 + step, bar + 18, 26, '#506777');
   text(c, 'N', 960, 395, 24, '#42596b', 650, 'center');
   c.beginPath(); c.moveTo(960, 406); c.lineTo(976, 447); c.lineTo(960, 438); c.lineTo(944, 447);
   c.fillStyle = '#42596b'; c.fill();
@@ -176,10 +170,7 @@ async function map(c: Pen, data: TrackData, trip: Trip, options?: TrackMapOption
   c.save();
   c.clip();
   mapGrid(c, scale, layer);
-  const gap = trip.gap || route.some(p => p.gap);
 
-  text(c, route.length + ' 个轨迹点' + (gap ? '  ·  采样有缺口' : '') + (unknown ? '  ·  坐标未校准' : !layer ? '  ·  无底图' : options?.illustrated ? '  ·  演示地图' : ''),
-    96, 407, 30, '#415e69', 500, 'left', 770);
   let peak = 0;
   for (const p of route) peak = Math.max(peak, p.speed ?? 0);
   const buckets = points.map(p => p.speed == null ? (peak ? '#8797a6' : green) :
@@ -196,13 +187,14 @@ async function map(c: Pen, data: TrackData, trip: Trip, options?: TrackMapOption
     c.lineWidth = color ? 14 : 23; c.strokeStyle = color ?? '#fff'; c.stroke();
   }
   if (peak) {
+    const legend = mapBottom - 47;
     const scaleColor = c.createLinearGradient(642, 0, 790, 0);
     speedColors.forEach((color, i) => scaleColor.addColorStop(i / 4, color));
     c.strokeStyle = scaleColor; c.lineWidth = 12;
-    c.beginPath(); c.moveTo(642, 967); c.lineTo(790, 967); c.stroke();
-    text(c, '速度', 532, 977, 26, '#506777', 500, 'left');
-    text(c, '0', 621, 977, 26, '#506777', 500, 'right');
-    text(c, compact(peak) + ' km/h', 812, 977, 26, '#506777', 500, 'left', 180);
+    c.beginPath(); c.moveTo(642, legend); c.lineTo(790, legend); c.stroke();
+    text(c, '速度', 532, legend + 10, 26, '#506777', 500, 'left');
+    text(c, '0', 621, legend + 10, 26, '#506777', 500, 'right');
+    text(c, compact(peak) + ' km/h', 812, legend + 10, 26, '#506777', 500, 'left', 180);
   }
   const start = points[0], end = points[points.length - 1];
   const offset = Math.hypot(start.x - end.x, start.y - end.y) < 74 ? (start.x < end.x ? -42 : 42) : 0;
@@ -262,38 +254,39 @@ function endpoints(c: Pen, trip: Trip, data: TrackData) {
 
 type DetailItem = { label: string; value: string };
 
-function detailPairs(trip: Trip, data: TrackData): DetailItem[][] {
+type DetailRow = (DetailItem | undefined)[];
+
+function detailPairs(trip: Trip, data: TrackData): DetailRow[] {
   const { rangeStart, rangeEnd, achievement } = tripSampleMetrics(trip, trip.speeds);
   const cltc = cltcTripRangeMetrics(trip);
-  const items: DetailItem[] = [];
-  const add = (label: string, reading: string | null, unit = '') => {
-    if (reading == null || reading === '—') return;
-    items.push({ label, value: reading + (unit ? ' ' + unit : '') });
+  const item = (label: string, reading: string | null, unit = ''): DetailItem | undefined => {
+    if (reading == null || reading === '—') return undefined;
+    return { label, value: reading + (unit ? ' ' + unit : '') };
   };
-  add('预估费用', trip.estimatedCostCny == null ? null : '¥' + number(trip.estimatedCostCny, 2));
-  add('采样比例', trip.sampleRatioPct == null ? null : number(trip.sampleRatioPct, 1) + '%' +
-    (trip.sampleCount != null && trip.expectedSampleCount != null ? ' (' + trip.sampleCount + '/' + trip.expectedSampleCount + ')' : ''));
-  add('起始表显续航', rangeStart == null ? null : number(rangeStart, 0), 'km');
-  add('结束表显续航', rangeEnd == null ? null : number(rangeEnd, 0), 'km');
-  add('续航达成率', achievement == null ? null : number(achievement, 1), '%');
-  add('CLTC 续航达成率', cltc.achievement == null ? null : number(cltc.achievement, 1), '%');
-  add('CLTC 起始表显续航', cltc.start == null ? null : number(cltc.start, 0), 'km');
-  add('CLTC 结束表显续航', cltc.end == null ? null : number(cltc.end, 0), 'km');
   const interior = (trip.interiorTempSamples ?? []).map(sample => sample.value)
     .filter((v): v is number => v != null && Number.isFinite(v));
-  add('车内最低温', interior.length ? number(Math.min(...interior), 1) : null, '°C');
-  add('车内最高温', interior.length ? number(Math.max(...interior), 1) : null, '°C');
-  add('起点电量', trip.socStart == null ? null : number(trip.socStart, 1), '%');
-  const pairs: DetailItem[][] = [];
-  for (let i = 0; i < items.length; i += 2) pairs.push(items.slice(i, i + 2));
-  return pairs;
+  // Left column: cost and dynamic-range metrics. Right column: sampling and CLTC metrics.
+  const rows: DetailRow[] = [
+    [item('预估费用', trip.estimatedCostCny == null ? null : '¥' + number(trip.estimatedCostCny, 2)),
+      item('采样比例', trip.sampleRatioPct == null ? null : number(trip.sampleRatioPct, 1) + '%' +
+        (trip.sampleCount != null && trip.expectedSampleCount != null ? ' (' + trip.sampleCount + '/' + trip.expectedSampleCount + ')' : ''))],
+    [item('起始表显续航', rangeStart == null ? null : number(rangeStart, 0), 'km'),
+      item('CLTC 起始表显续航', cltc.start == null ? null : number(cltc.start, 0), 'km')],
+    [item('结束表显续航', rangeEnd == null ? null : number(rangeEnd, 0), 'km'),
+      item('CLTC 结束表显续航', cltc.end == null ? null : number(cltc.end, 0), 'km')],
+    [item('续航达成率', achievement == null ? null : number(achievement, 1), '%'),
+      item('CLTC 续航达成率', cltc.achievement == null ? null : number(cltc.achievement, 1), '%')],
+    [item('车内最低温', interior.length ? number(Math.min(...interior), 1) : null, '°C'),
+      item('车内最高温', interior.length ? number(Math.max(...interior), 1) : null, '°C')],
+  ];
+  return rows.filter(row => row.some(Boolean));
 }
 
-function detailsHeight(pairs: DetailItem[][]) {
+function detailsHeight(pairs: DetailRow[]) {
   return pairs.length ? 596 + (pairs.length - 1) * 62 : 536;
 }
 
-function details(c: Pen, trip: Trip, data: TrackData, top: number, pairs: DetailItem[][]) {
+function details(c: Pen, trip: Trip, data: TrackData, top: number, pairs: DetailRow[]) {
   card(c, top, detailsHeight(pairs));
   text(c, '行程数据', 96, top + 78, 36, ink, 650);
   const { highestSpeed, stoppedMs } = tripSampleMetrics(trip, trip.speeds);
@@ -322,6 +315,7 @@ function details(c: Pen, trip: Trip, data: TrackData, top: number, pairs: Detail
   c.lineWidth = 2; c.strokeStyle = '#e8edf1'; c.stroke();
   pairs.forEach((pair, row) => {
     pair.forEach((item, col) => {
+      if (!item) return;
       const x = col ? 570 : 96;
       const right = col ? 984 : 514;
       const labelWidth = text(c, item.label, x, top + 556 + row * 62, 31, muted, 450, 'left', 240);
@@ -352,10 +346,10 @@ function chartData(data: TrackData) {
     let summary = min === max ? compact(min) + ' °C' : compact(min) + ' 至 ' + compact(max) + ' °C';
     if (values === data.speed) {
       low = 0; high = Math.ceil(Math.max(1, max) / 10) * 10;
-      summary = '最高 ' + compact(max) + ' km/h';
+      summary = '最高 ' + compact(max) + ' km/h · 最低 ' + compact(min) + ' km/h';
     } else if (values === data.power) {
       if (min >= 0) low = 0;
-      summary = '峰值 ' + compact(max) + ' kW';
+      summary = '最高 ' + compact(max) + ' kW · 最低 ' + compact(min) + ' kW';
     } else if (values === data.soc) {
       low = Math.max(0, low); high = Math.min(100, high);
       summary = compact(points[0].value) + '%';
@@ -375,7 +369,7 @@ function chart(c: Pen, lanes: ReturnType<typeof chartData>, trip: Trip, data: Tr
   const laneTop = top + 110;
   card(c, top, height + 190);
   text(c, '轨迹曲线', 96, top + 76, 36, ink, 650);
-  text(c, '速度 · 功率 · 电量 · 电池温', 984, top + 74, 30, muted, 500, 'right', 520);
+  text(c, lanes.map(lane => lane.name).join(' · '), 984, top + 74, 30, muted, 500, 'right', 520);
   lanes.forEach(({ name, color, summary, low, high, points }, index) => {
     const y0 = laneTop + index * laneHeight;
     const bottom = y0 + 302;
@@ -413,13 +407,6 @@ function chart(c: Pen, lanes: ReturnType<typeof chartData>, trip: Trip, data: Tr
     labels.length === 1 ? 'center' : at === start ? 'left' : at === end ? 'right' : 'center');
 }
 
-function footer(c: Pen, count: number, top: number) {
-  const now = new Date();
-  text(c, count + ' 个轨迹点 · 生成于 ' + (now.getMonth() + 1) + '月' + now.getDate() + '日 ' + time(+now),
-    60, top + 62, 26, muted, 450);
-  text(c, '零控', 1020, top + 62, 26, muted, 550, 'right');
-}
-
 export async function drawTrackPoster(trip: Trip, data: TrackData, options?: TrackMapOptions): Promise<Blob> {
   const lanes = chartData(data);
   const pairs = detailPairs(trip, data);
@@ -430,7 +417,7 @@ export async function drawTrackPoster(trip: Trip, data: TrackData, options?: Tra
   const canvas = document.createElement('canvas');
   // Bound the bitmap independently of track length and device pixel ratio.
   canvas.width = 1080;
-  canvas.height = contentBottom + 110;
+  canvas.height = contentBottom + 56;
   try {
     const c = canvas.getContext('2d');
     if (!c) throw new Error('无法绘制轨迹长图。');
@@ -440,7 +427,6 @@ export async function drawTrackPoster(trip: Trip, data: TrackData, options?: Tra
     endpoints(c, trip, data);
     details(c, trip, data, dataTop, pairs);
     if (lanes.length) chart(c, lanes, trip, data, chartTop);
-    footer(c, data.route.length, contentBottom);
     return await new Promise<Blob>((resolve, reject) => canvas.toBlob(
       blob => blob ? resolve(blob) : reject(new Error('无法生成轨迹长图。')), 'image/png'));
   } finally {

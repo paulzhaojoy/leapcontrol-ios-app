@@ -4,7 +4,18 @@ import { tripSampleGap } from '../../data/tripSampleMetrics.ts';
 // The caller supplies one authorized trip and its full-resolution HA samples.
 // Keep the source coordinates: the interactive map has already converted WGS84.
 export function withTrackSamples(trip: Trip, track?: TrackSample[], temperatures?: MetricSample[]): Trip {
-  const batteryTemperatures = temperatures ?? trip.batteryTemperatures;
+  // 电池温度可能来自实时采样、魔搭行程记录或逐点遥测；合并去重，避免某一来源为空时整条温度曲线消失。
+  const temperatureByTime = new Map<number, number | null>();
+  const collectTemperature = (at: number, value: number | null | undefined) => {
+    if (value != null && Number.isFinite(value)) temperatureByTime.set(at, value);
+    else if (!temperatureByTime.has(at)) temperatureByTime.set(at, null);
+  };
+  for (const sample of trip.batteryTemperatures ?? []) collectTemperature(sample.at, sample.value);
+  for (const sample of temperatures ?? []) collectTemperature(sample.at, sample.value);
+  for (const sample of trip.telemetry ?? []) collectTemperature(sample.at, sample.batteryTemp);
+  for (const sample of track ?? []) collectTemperature(sample.at, sample.batteryTemp);
+  const batteryTemperatures: MetricSample[] = [...temperatureByTime].sort(([a], [b]) => a - b)
+    .map(([at, value]) => ({ at, value }));
   const telemetryPowers = (trip.telemetry ?? []).flatMap(sample =>
     sample.power != null && Number.isFinite(sample.power) ? [{ at: sample.at, value: sample.power }] : []);
   if (!track?.length) return { ...trip, batteryTemperatures, powerSamples: trip.powerSamples?.length ? trip.powerSamples : telemetryPowers };

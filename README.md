@@ -3,7 +3,7 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
-> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.75 / build 98**（魔搭服务端 **6.0.54**）。
+> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.76 / build 99**（魔搭服务端 **6.0.54**）。
 
 ## 改了什么
 
@@ -519,7 +519,15 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - 回放竖条图标偏右（`app.css`、`detail.css`）：`<button>` 在 iOS WebKit 下默认外观/内边距会干扰 `display:grid; place-items:center` 对子 SVG 的居中，导致图标贴到圆圈右侧；改为按钮 `position:relative; padding:0; line-height:0; -webkit-appearance:none; appearance:none`，子 SVG 绝对定位 `left/top:50%; transform:translate(-50%,-50%); display:block`，竖条内 28px 圆与 14px 图标尺寸覆盖保持不变，播放三角与暂停双竖条均落在圆心。
   - 验证：typecheck、build 通过；`pnpm test` 全量 204 项中 201 通过，3 项既有 `harmony-release-paths` Windows 环境失败；无头浏览器渲染核对播放/暂停图标在圆内水平垂直居中。Swift 无法在 Windows 编译，待 Codemagic 出包真机验证首次保存弹出相册权限询问、允许后相册出现长图、拒绝后「去设置」流程。
 
-### 版本与交付清单（v0.1.40～v0.1.75）
+
+- **v0.1.76 轨迹长图版式调整：地图加高一倍、去点数/页脚/Logo 卡、行程数据两列化并补齐电池温度曲线**：
+  - 版式（`trackPoster.ts`）：去掉顶部 Logo 卡与「零控」文字，标题区只留「行程轨迹」、日期、行驶里程、行程耗时；地图卡 `mapTop 340 / mapHeight 1348`（原 674，约扩大一倍），墨卡托投影中心移到 `(540,1021)`，纵向约束由 444 放宽到 1118；地图内不再显示「xx 个轨迹点…」说明，速度色带图例贴到卡片底部；删除最底部「xx 个轨迹点 · 生成于… · 零控」页脚，画布高度收紧。
+  - 行程数据（`detailPairs`）：两列 5 行——左列「预估费用 / 起始表显续航 / 结束表显续航 / 续航达成率 / 车内最低温」，右列「采样比例 / CLTC 起始表显续航 / CLTC 结束表显续航 / CLTC 续航达成率 / 车内最高温」，删除「起点电量」；缺失项单格留空、整行皆空才省略。
+  - 曲线：四轨「速度 · 功率 · 电量 · 电池温」标题右侧统一标注最高/最低；功率为负时纵轴自动包含负刻度并保留负号（如 `最高 48 kW · 最低 -12 kW`），速度最低固定显示实际最小值；副标题随可用轨动态生成（缺电池温时自动省略）。
+  - 电池温度（`trackExport.ts`）：`withTrackSamples` 合并 `trip.batteryTemperatures`、参数 `temperatures`、`trip.telemetry[].batteryTemp`、轨迹点 `batteryTemp` 四路来源按时间排序去重，不再因 `temperatures=[]` 丢失温度轨。
+  - 验证：typecheck、build 通过；`pnpm test` 全量 204 项中 201 通过，3 项既有 `harmony-release-paths` Windows 环境失败（同步更新投影中心断言 y=1021）；无头浏览器渲染长图预览核对版式、功率负值刻度与电池温度轨。
+
+### 版本与交付清单（v0.1.40～v0.1.76）
 
 | 版本 | build | 关键改动 |
 | --- | --- | --- |
@@ -557,3 +565,4 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | **0.1.73** | **96** | **行程详情回放竖条细节修正：竖向进度改为从上往下；播放/暂停图标改为居中纯填充 SVG** |
 | **0.1.74** | **97** | **轨迹长图 iOS 保存到相册（仅添加权限、拒绝可去设置）；长图新增起终点卡、全部行程数据卡、四轨曲线（含功率轨）与速度色带图例** |
 | **0.1.75** | **98** | **修复保存相册方法名不匹配导致无权限弹窗且总是失败；回放竖条播放/暂停图标改为绝对定位居中** |
+| **0.1.76** | **99** | **长图版式调整：地图加高一倍、去掉点数/页脚/Logo 卡、行程数据两列化（删起点电量）、速度/功率标题标最高最低（保留功率负号）、补齐电池温度曲线** |

@@ -82,7 +82,7 @@ test('长轨迹的 CSV 不降采样，图片按像素过滤抖动并保留分段
   const { points, scale } = projectTrack(route.map(point => ({ point, gap: point.gapBefore, distanceKm: 0, speed: null })));
   assert.ok(points.length < 1000);
   assert.ok(scale > 3 && points.at(-1)!.x > points[0].x + 780);
-  assert.ok(points.every(p => p.y === 684));
+  assert.ok(points.every(p => p.y === 1021));
   const split = points.findIndex(p => p.gap);
   assert.ok(split > 0 && points[split].x - points[split - 1].x < .1);
 });
