@@ -18,8 +18,11 @@ function nonce() {
 }
 
 function headerVariants(token: string, deviceId: string): Array<{ tag: string; headers: Record<string, string> }> {
+  // 官方 iOS 请求头构造（0x1034fe75c）同时写入 accessToken 与 XFX-CDN-CROSS-NODE；
+  // msgcenter 根据 accessToken 头识别登录态，缺失会直接返回 result:-2「请求失败」。
   const ios: Record<string, string> = {
     'XFX-CDN-CROSS-NODE': token,
+    accessToken: token,
     'XFX-CDN-VRS': 'v4',
     'C-VERSIONS': 'APP',
     APPPlatform: 'iOS',
@@ -34,11 +37,13 @@ function headerVariants(token: string, deviceId: string): Array<{ tag: string; h
     { tag: 'ios-novrs', headers: iosNoVrs },
     { tag: 'h5', headers: {
       'XFX-CDN-CROSS-NODE': token,
+      accessToken: token,
       'C-VERSIONS': 'H5',
       'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
     } },
     { tag: 'android', headers: {
       'XFX-CDN-CROSS-NODE': token,
+      accessToken: token,
       'C-VERSIONS': 'APP',
       APPPlatform: 'Android',
       APPVersion: '1.22.77',
