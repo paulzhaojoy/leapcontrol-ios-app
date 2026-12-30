@@ -34,6 +34,20 @@ test('supports wrapped list payloads and rejects unrecognized responses', () => 
   assert.throws(() => parseNotificationPage({ data: { unexpected: true } }), /invalid/);
 });
 
+test('tolerates alternate notification list field names, nesting and empty totals', () => {
+  const noticeList = parseNotificationPage({ code: 0, data: { noticeList: [{ msgTitle: '保养', msgContent: '提醒' }], totalNum: 3 } });
+  assert.equal(noticeList.total, 3);
+  assert.equal(noticeList.items[0].title, '保养');
+  const nested = parseNotificationPage({ code: 0, data: { data: { records: [{ title: '活动', content: '内容' }], total_count: '2' } } });
+  assert.equal(nested.total, 2);
+  assert.equal(nested.items[0].content, '内容');
+  const unknown = parseNotificationPage({ code: 0, data: { total: 1, banners: [{ id: 'x', title: '未知字段列表项' }] } });
+  assert.equal(unknown.items.length, 1);
+  const empty = parseNotificationPage({ code: 0, data: { total: 0 } });
+  assert.equal(empty.items.length, 0);
+  assert.equal(empty.total, 0);
+});
+
 test('only allows http(s) links and detects official Leapmotor hosts', () => {
   assert.equal(officialNotificationURL('http://example.com/a'), 'http://example.com/a');
   assert.equal(officialNotificationURL('data:text/html,x'), undefined);

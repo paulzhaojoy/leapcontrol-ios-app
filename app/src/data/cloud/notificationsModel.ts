@@ -95,21 +95,77 @@ export function parseNotificationItem(value: unknown): OfficialNotification | nu
   };
 }
 
-/** 支持顶层 data[] + total，或 data.list/records/rows 包裹结构。 */
+const LIST_KEYS = ['list', 'records', 'rows', 'data', 'items', 'noticelist', 'msglist', 'datalist', 'messages', 'notices', 'noticearray'];
+const TOTAL_KEYS = ['total', 'totalcount', 'count', 'totalnum', 'countnum', 'recordcount', 'totalsize', 'totalrecord'];
+
+function normalizeKey(key: string) {
+  return key.replace(/[_-]/g, '').toLowerCase();
+}
+
+function keyed(record: Record<string, unknown>) {
+  const map: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(record)) map[normalizeKey(key)] = value;
+  return map;
+}
+
+function findRows(record: Record<string, unknown>, depth = 2): unknown[] | undefined {
+  const map = keyed(record);
+  for (const key of LIST_KEYS) {
+    if (Array.isArray(map[key])) return map[key] as unknown[];
+  }
+  if (depth > 0) {
+    for (const key of ['data', 'result', 'payload', 'page', 'body']) {
+      const nested = map[key];
+      if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
+        const rows = findRows(nested as Record<string, unknown>, depth - 1);
+        if (rows) return rows;
+      }
+    }
+  }
+  for (const value of Object.values(record)) {
+    if (Array.isArray(value) && value.some(item => item && typeof item === 'object' && !Array.isArray(item))) return value as unknown[];
+  }
+  return undefined;
+}
+
+function findTotal(record: Record<string, unknown>, depth = 2): unknown {
+  const map = keyed(record);
+  for (const key of TOTAL_KEYS) {
+    const value = map[key];
+    if (value !== undefined && value !== null && value !== '') return value;
+  }
+  if (depth > 0) {
+    for (const key of ['data', 'result', 'payload', 'page']) {
+      const nested = map[key];
+      if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
+        const total = findTotal(nested as Record<string, unknown>, depth - 1);
+        if (total !== undefined) return total;
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * 支持顶层 data[] + total、data.list/records/rows 等常见包裹结构，
+ * 以及字段名大小写/下划线差异和未知列表字段（取首个对象数组）。
+ */
 export function parseNotificationPage(reply: Record<string, unknown>, page = 1, size = 20): NotificationPage {
   const payload = reply.data;
-  let rows: unknown[];
+  let rows: unknown[] | undefined;
   let total: unknown;
   if (Array.isArray(payload)) {
     rows = payload;
-    total = reply.total ?? reply.totalCount ?? reply.count ?? reply.totalNum;
+    total = findTotal(reply);
   } else {
     const record = asRecord(payload);
-    const list = record.list ?? record.records ?? record.rows ?? record.data ?? record.items;
-    if (!Array.isArray(list)) throw new Error('invalid');
-    rows = list;
-    total = record.total ?? record.totalCount ?? record.count ?? record.totalNum ?? reply.total ?? reply.totalCount;
+    rows = findRows(record);
+    if (!rows && payload === undefined) rows = findRows(reply);
+    total = findTotal(record);
+    if (total === undefined) total = findTotal(reply);
   }
+  if (!rows && total !== undefined && Number(total) === 0) rows = [];
+  if (!rows) throw new Error('invalid');
   const items = rows.flatMap(row => parseNotificationItem(row) ?? []);
   const parsedTotal = Number(total);
   return { items, total: Number.isFinite(parsedTotal) && parsedTotal >= items.length ? parsedTotal : items.length, page, size };

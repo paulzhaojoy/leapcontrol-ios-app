@@ -352,13 +352,13 @@ try {
   await until('location.hash === "#/mine" && !document.querySelector(".swipe-back-snapshot")');
   await until(`!!document.querySelector('a[href="#/mine/experiments"]')`);
   await b.click('a[href="#/mine/experiments"]');
-  await until('location.hash === "#/mine/experiments" && document.querySelector(".settings-title")?.textContent === "实验功能"');
+  await until('location.hash === "#/mine/experiments" && document.querySelector(".settings-title")?.textContent === "每日签到"');
   await dragFromTitle(145);
   assert.equal(await b.run('!!document.querySelector(".swipe-back-snapshot .settings-page")'), true, 'A secondary page outside the pilot previews its actual back destination');
   await touch('touchEnd');
   await until('location.hash === "#/mine" && !document.querySelector(".swipe-back-snapshot")');
   await b.click('a[href="#/mine/experiments"]');
-  await until('document.querySelector(".settings-title")?.textContent === "实验功能" && window.edgeBackEnabled === true');
+  await until('document.querySelector(".settings-title")?.textContent === "每日签到" && window.edgeBackEnabled === true');
   await edge('began', 12);
   await edge('moved', 96);
   assert.equal(await b.run(`document.querySelector('.swipe-back-previewing > .app-view')?.style.transform`), 'translateX(96px)', 'Native left-edge progress drives the same preview without changing route');

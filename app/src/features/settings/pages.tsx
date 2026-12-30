@@ -131,7 +131,7 @@ export function Experiments({ liquidGlass, setLiquidGlass }: { liquidGlass: bool
     if (autoLuckyDraw && cloudReady && autoCheckIn.status === '今日已签到') void runCheck(false);
   }, [autoCheckIn.status, autoLuckyDraw, cloudReady]);
 
-  return <SettingsPage title="实验功能" className="experiment-page">
+  return <SettingsPage title="每日签到" className="experiment-page">
     <div className="list-card"><Row list icon="calendar" title="自动签到" right={<Switch label="自动签到" checked={autoCheckIn.enabled}
       disabled={!autoCheckIn.enabled && (!autoCheckIn.available || expired)} action={autoCheckIn.toggle} />} /></div>
     <p className="tiny muted" role="status">{autoCheckIn.status
@@ -251,6 +251,7 @@ export function Mine({ showBack = true }: { showBack?: boolean }) {
         <Row list icon="car" title="车辆管理" right={m.vehicles.length + ' 辆'} to="/vehicle-manage" keepOrigin />
         <Row list icon="palette" title="车辆外观" right={m.hasCustomPaint || m.simulated ? m.paint.name : '跟随车辆'} to="/appearance" keepOrigin />
       </> : <Row list icon="key" title="车辆授权" to="/vehicle-access" keepOrigin />}
+      <Row list icon="calendar" title="每日签到" to="/mine/experiments" keepOrigin />
       {reservation.available && m.mode === 'cloud' && !m.expired && <Row list icon="calendar" title="预约维保" sub="零跑官方售后预约"
         onClick={() => void reservation.open().catch(() => m.setToast('无法打开预约维保，请重新登录零跑账号。'))} />}
       {officialPage.available && m.mode === 'cloud' && !m.expired && <Row list icon="listView" title="我的预约" sub="零跑官方预约记录"
@@ -266,7 +267,6 @@ export function Mine({ showBack = true }: { showBack?: boolean }) {
     </Section>
     <Section title="应用设置">
       <Row list icon="sun" title="应用外观" right={themeModes[m.theme]} to="/mine/appearance" keepOrigin />
-      <Row list icon="spark" title="实验功能" to="/mine/experiments" keepOrigin />
       <Row list icon="layout" title={Capacitor.getPlatform() === 'ios' ? '桌面卡片与控制中心' : '桌面卡片与快捷方式'} to="/widgets?from=mine" keepOrigin />
       {Capacitor.getPlatform() === 'ios' && <Row list icon="layout" title="控制中心" to="/quick-controls" keepOrigin />}
       {Capacitor.getPlatform() === 'android' && <Row list icon="gear" title="快捷方式" to="/quick-controls" keepOrigin />}

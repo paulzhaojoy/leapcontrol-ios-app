@@ -74,17 +74,32 @@ function isLoginFailure(reply: Record<string, unknown>) {
   return status === 401 || (code !== null && AUTH_CODES.has(code));
 }
 
+function preview(reply: Record<string, unknown>, max = 120): string {
+  if (!Object.keys(reply).length) return '';
+  if (typeof reply._rawBody === 'string') return reply._rawBody.replace(/\s+/g, ' ').slice(0, max);
+  try {
+    return JSON.stringify(reply).replace(/\s+/g, ' ').slice(0, max);
+  } catch { return ''; }
+}
+
+function isParseableSuccess(reply: Record<string, unknown>) {
+  return Number(reply._status) === 200 && reply._raw !== true && businessCode(reply) === null;
+}
+
 function describeFailure(reply: Record<string, unknown>, error: unknown): string {
   if (error instanceof Error && error.message === 'login') throw error;
   const status = Number(reply._status);
   const code = businessCode(reply);
   const message = typeof reply.message === 'string' ? reply.message.slice(0, 40) : '';
-  const body = typeof reply._rawBody === 'string' ? reply._rawBody.replace(/\s+/g, ' ').slice(0, 60) : '';
-  const parts = [status === 200 ? '' : `http-${Number.isFinite(status) ? status : '?'}`];
-  if (code !== null) parts[0] = `code-${code}`;
+  const body = preview(reply, 90);
+  const parts: string[] = [];
+  if (code !== null) parts.push(`code-${code}`);
+  else if (Number.isFinite(status) && status !== 200) parts.push(`http-${status}`);
+  else if (reply._raw === true && status === 200) parts.push('raw');
   if (message) parts.push(message);
-  if (body && !code) parts.push(body);
-  return parts.filter(Boolean).join(':') || (error instanceof Error && error.message ? error.message : 'unavailable');
+  if (body && !message) parts.push(body);
+  if (!parts.length && error instanceof Error && error.message) parts.push(`err:${error.message.slice(0, 90)}`);
+  return parts.filter(Boolean).join(':') || 'unavailable';
 }
 
 async function fetchPage(token: string, accountId: string, deviceId: string, page: number, size: number): Promise<NotificationPage> {
@@ -108,24 +123,33 @@ async function fetchPage(token: string, accountId: string, deviceId: string, pag
     const signStr = md5(sortAndConcat({ ...params, token })).slice(8, 24);
     const query = new URLSearchParams({ ...params, signStr }).toString();
     for (const variant of variants) {
+      let reply: Record<string, unknown>;
       try {
-        const reply = await requestJson('GET', HOST + LIST_PATHS[0] + '?' + query, {
+        reply = await requestJson('GET', HOST + LIST_PATHS[0] + '?' + query, {
           headers: variant.headers, timeoutMs: 15000,
         });
-        if (isLoginFailure(reply)) throw new Error('login');
-        if (Number(reply._status) === 200 && businessCode(reply) === null) {
-          preferredHeader = variant.tag;
-          return parseNotificationPage(reply, page, size);
-        }
-        const reason = describeFailure(reply, null);
-        if (reason.includes('http-5')) sawServerError = true;
-        details.push(`${days}d/${variant.tag}:${reason}`);
       } catch (error) {
-        if (error instanceof Error && error.message === 'login') throw error;
         const reason = describeFailure({}, error);
         if (reason.includes('http-5')) sawServerError = true;
         details.push(`${days}d/${variant.tag}:${reason}`);
+        continue;
       }
+      if (isLoginFailure(reply)) throw new Error('login');
+      if (isParseableSuccess(reply)) {
+        try {
+          const parsed = parseNotificationPage(reply, page, size);
+          preferredHeader = variant.tag;
+          return parsed;
+        } catch (parseError) {
+          // 服务端已接受请求（HTTP 200 且业务码成功），仅响应结构无法识别：
+          // 不再重复尝试其他请求头，直接带响应原文反馈，避免再次出现无信息量的失败提示。
+          const detail = parseError instanceof Error ? parseError.message.slice(0, 40) : 'invalid';
+          throw new Error(`unavailable:${days}d/${variant.tag}:parse-${detail}:${preview(reply, 140)}`);
+        }
+      }
+      const reason = describeFailure(reply, null);
+      if (reason.includes('http-5')) sawServerError = true;
+      details.push(`${days}d/${variant.tag}:${reason}`);
     }
   }
   // v1 仅作为最后兜底尝试一次，避免每次分页都产生无效请求。
@@ -139,8 +163,16 @@ async function fetchPage(token: string, accountId: string, deviceId: string, pag
     const query = new URLSearchParams({ ...params, signStr }).toString();
     const reply = await requestJson('GET', HOST + LIST_PATHS[1] + '?' + query, { headers: variants[0]!.headers, timeoutMs: 15000 });
     if (isLoginFailure(reply)) throw new Error('login');
-    if (Number(reply._status) === 200 && businessCode(reply) === null) return parseNotificationPage(reply, page, size);
-    details.push(`v1:${describeFailure(reply, null)}`);
+    if (isParseableSuccess(reply)) {
+      try {
+        return parseNotificationPage(reply, page, size);
+      } catch (parseError) {
+        const detail = parseError instanceof Error ? parseError.message.slice(0, 40) : 'invalid';
+        details.push(`v1:parse-${detail}:${preview(reply, 140)}`);
+      }
+    } else {
+      details.push(`v1:${describeFailure(reply, null)}`);
+    }
   } catch (error) {
     if (error instanceof Error && error.message === 'login') throw error;
     details.push(`v1:${describeFailure({}, error)}`);
