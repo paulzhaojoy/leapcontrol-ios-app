@@ -44,16 +44,21 @@ TrollFools 直接在设备上把 dylib 注入到已安装的官方 App（`insert
 
 **前提**：设备已安装 TrollStore（支持 iOS 14.0 – 16.6.1、17.0；17.0.1 及以上不支持）并有 TrollFools。
 
+> ⚠️ **重要：注入对象必须是「已砸壳的官方 App」，不能是 App Store 直接安装的那份**
+> App Store 安装的官方 App 主程序是 FairPlay 加密的，TrollFools 改写主程序并重签后，启动时加密页无法解密 → **点开就闪退**，且往往来不及生成崩溃日志。TrollFools 官方也只支持「已解密的 App Store 应用（TrollStore 应用）」或「自带未加密动态库的加密应用」。
+> 正确做法：先用 TrollStore 安装**砸壳版官方 IPA**（如那份 `com.leapmotor.developer_零跑_duplicated(1).ipa`），确认能正常打开并登录，再用 TrollFools 对**这个 TrollStore 里装的零跑** 注入。装完砸壳版后 TrollFools 列表里可能同时存在两个零跑，选 TrollStore 安装的那个（或先卸载 App Store 版）。
+
 1. 构建 `LeapInject.dylib`（三选一）：
    - **GitHub Actions**：仓库 **Actions → Official App Inject Dylib (TrollFools) → Run workflow**，完成后下载 Artifact `LeapInject-dylib`（即 `LeapInject.dylib`）；
    - **Codemagic**：`official-dylib` workflow（见 `codemagic.yaml`），产物在 `official-inject/build/LeapInject.dylib`；
    - **本机 Mac**：`bash official-inject/build_dylib.sh` → `official-inject/build/LeapInject.dylib`。
 2. 把 `LeapInject.dylib` 传到 iPhone（隔空投送 / 文件 App / iCloud 均可，存到「文件」任意目录）。
-3. 打开 TrollFools → 在应用列表里找到并选择 **零跑**（`com.leapmotor.developer`）→ 导入 / 注入 → 选择 `LeapInject.dylib` → 确认注入。
-4. 从桌面重新打开官方零跑 App：约 1.5 秒后右下角出现绿色「零控」悬浮球；后续按「使用步骤」配置魔搭地址与管理密码并同步。
-5. 关闭该 App 的 App Store 自动更新；官方 App 升级后需要重新用 TrollFools 注入一次（类名变化时同步诊断会体现）。
+3. 若设备上还没有砸壳版官方 App：把砸壳 IPA（如 `com.leapmotor.developer_零跑_duplicated(1).ipa`）隔空投送 / 存到「文件」→ 分享给 **TrollStore** → Install；如提示与 App Store 版冲突则先卸载 App Store 版。打开一次确认能进入并登录官方账号。
+4. 打开 TrollFools → 在应用列表里找到并选择 **零跑**（`com.leapmotor.developer`，TrollStore 安装的那个）→ 导入 / 注入 → 选择 `LeapInject.dylib` → 确认注入。
+5. 从桌面重新打开官方零跑 App：约 1.5 秒后右下角出现绿色「零控」悬浮球；后续按「使用步骤」配置魔搭地址与管理密码并同步。
+6. 关闭该 App 的 App Store 自动更新；官方 App 升级后需要重新用 TrollFools 注入一次（类名变化时同步诊断会体现）。
 
-> 说明：注入后官方 App 被 TrollFools 以 TrollStore 平台签名重签，文档与设置一般保留，但登录态可能因签名身份变化需要重新登录一次官方账号（以实测为准）；若官方 App 有完整性自检导致启动闪退，请改用方式二（注入版 IPA）。
+> 说明：注入后官方 App 被 TrollFools 以 TrollStore 平台签名重签，文档与设置一般保留，但登录态可能因签名身份变化需要重新登录一次官方账号（以实测为准）；若砸壳版本身带完整性自检导致启动闪退，请改用方式二（注入版 IPA，用 TrollStore 或自签工具安装）。
 
 ## 方式二：构建注入版 IPA（自签路线）
 
@@ -90,7 +95,8 @@ bash official-inject/build_injected_ipa.sh /path/to/official.ipa \
 
 构建产物只是 ad-hoc 重签，不能直接装到未越狱 iPhone。请用 Apple ID / 开发者证书的重签工具安装：
 
-- 爱思助手 / Sideloadly / AltStore / ESign 等，选择自己的证书与描述文件；
+- 若设备有 TrollStore（iOS 17.0）：把注入版 IPA 隔空投送 / 存到「文件」→ 分享给 **TrollStore** → Install 即可，免证书、不过期；
+- 否则用爱思助手 / Sideloadly / AltStore / ESign 等，选择自己的证书与描述文件；
 - 若提示 bundle id 冲突，先卸载设备上的官方零跑 App（与官方 App 同 bundle id `com.leapmotor.developer`）；
   注意卸载会清掉官方 App 的本地登录态，安装注入版后需要重新登录一次；
 - 若重签工具改写了 bundle id，App 内部分功能/扩展可能异常，建议保持原 bundle id；

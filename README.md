@@ -640,7 +640,7 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - 前台启动 / 回到前台与每 5 分钟自动同步（20 秒节流）；
   - 面板「同步诊断」展示 `oldSource / oldTokenLen / oldRefreshLen / account / newTokenLen / newRefreshLen / signKeyLen / signKeySource / device / phone / diag` 与云端响应详情，便于官方 App 升级后核对字段是否变化。
 - 两条交付路线：
-  - **TrollFools 注入（iOS 17.0 + 巨魔，推荐）**：只需编译 `LeapInject.dylib`（`official-inject/build_dylib.sh`，CI 见 `.github/workflows/official-dylib.yml` 与 `codemagic.yaml` 的 `official-dylib`），在设备上用 TrollFools 对官方零跑 App 选择该 dylib 注入，免卸载、免自签、不过期；
+  - **TrollFools 注入（iOS 17.0 + 巨魔，推荐）**：只需编译 `LeapInject.dylib`（`official-inject/build_dylib.sh`，CI 见 `.github/workflows/official-dylib.yml` 与 `codemagic.yaml` 的 `official-dylib`），在设备上用 TrollFools 对官方零跑 App 选择该 dylib 注入，免卸载、免自签、不过期。**注意：必须注入到用 TrollStore 安装的砸壳版官方 App，不能注入 App Store 直接安装的加密版（会点开闪退）**；
   - **注入版 IPA（自签）**：`build_injected_ipa.sh` 产出已注入并 ad-hoc 重签的 IPA，用爱思助手 / Sideloadly / AltStore 重签安装。
 - 工具：
   - `official-inject/LeapInject.m`；`home.html` → `gen_home_html.py` → `home_html.h`（C 字符串内嵌）；

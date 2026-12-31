@@ -730,11 +730,21 @@ static NSDictionary *LPSyncNow(void (^completion)(NSDictionary *result)) {
 
 #pragma mark - Install / lifecycle
 
+static void LPInstallOverlayUnsafe(void);
+
 static void LPInstallOverlay(void) {
   if (![NSThread isMainThread]) {
     dispatch_async(dispatch_get_main_queue(), ^{ LPInstallOverlay(); });
     return;
   }
+  @try {
+    LPInstallOverlayUnsafe();
+  } @catch (NSException *e) {
+    NSLog(@"[LeapInject] LPInstallOverlay exception: %@", e);
+  }
+}
+
+static void LPInstallOverlayUnsafe(void) {
   UIWindowScene *scene = nil;
   for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
     if (s.activationState == UISceneActivationStateForegroundActive && [s isKindOfClass:[UIWindowScene class]]) {
