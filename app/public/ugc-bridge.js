@@ -23,13 +23,24 @@
   }
   var infoId = query('id');
   if (!infoId) return;
+  var targetDetail = null;
+
+  function identity() {
+    try {
+      var info = typeof window.LMSyncGetID1 === 'function' ? window.LMSyncGetID1() : window._userInfo;
+      if (!info && typeof window.LMGetID1 === 'function') info = window.LMGetID1();
+      if (info && typeof info === 'object') return info;
+    } catch (e) {}
+    return {};
+  }
 
   function token() {
-    try {
-      var info = typeof window.LMSyncGetID1 === 'function' ? window.LMSyncGetID1() : window.LMGetID1();
-      if (info && typeof info === 'object') return info.APPToken || '';
-    } catch (e) {}
-    return '';
+    return identity().APPToken || '';
+  }
+
+  function deviceId() {
+    var info = identity();
+    return info && info.LMImei ? String(info.LMImei) : '';
   }
 
   function request(pathname, params, method, retried) {
@@ -186,10 +197,22 @@
     if (!content) return;
     if (send.disabled) return;
     send.disabled = true;
+    // 对齐官方 App `issueCommentWithpId:infoId:uIdReply:orgContent:apiCommentId:source:businessSource:userIds:topRankId:topRankType:delegationToken:commentSource:` 的 13 个表单字段：
+    // 帖子/资讯的顶层评论 pid=-1、uIdReply=-1、apiCommentId=0，source 固定 app，delegationToken 映射为字段 token。
     var payload = {
-      pId: '', infoId: infoId, uIdReply: '', orgContent: content, content: content,
-      apiCommentId: '', source: 'app', businessSource: businessSource, userIds: '',
-      topRankId: '', topRankType: '', delegationToken: '', commentSource: 'app', versionNumber: '1.22.77'
+      deviceId: deviceId(),
+      pid: '-1',
+      infoId: infoId,
+      uIdReply: '-1',
+      orgContent: content,
+      apiCommentId: '0',
+      source: 'app',
+      businessSource: businessSource,
+      userIds: '',
+      topRankId: infoId,
+      topRankType: targetDetail && targetDetail.topRankType !== undefined && targetDetail.topRankType !== null ? String(targetDetail.topRankType) : '',
+      token: '',
+      commentSource: targetDetail && targetDetail.commentSource !== undefined && targetDetail.commentSource !== null ? String(targetDetail.commentSource) : ''
     };
     request('/comment/save', payload, 'POST').then(function (reply) {
       if (succeeded(reply)) {
@@ -204,15 +227,38 @@
     });
   }
 
-  function mount() {
-    if (!document.body || document.getElementById('lp-ugc-bar')) return;
-    injectStyle();
+  function fetchDetail() {
+    var pathname = businessSource === 'userPost' ? '/infoUserPosted/get' : '/information/getInformationDetail';
+    var params = businessSource === 'userPost'
+      ? { id: infoId, uId: '', source: 'h5' }
+      : { id: infoId, source: 'app' };
+    return request(pathname, params, 'POST').then(function (reply) {
+      var data = reply && reply.json && succeeded(reply) ? reply.json.data : null;
+      return data && typeof data === 'object' ? data : null;
+    });
+  }
+
+  function commentsClosed(data) {
+    if (!data) return false;
+    var status = data.commentStatus;
+    if (status === undefined || status === null || status === '') return false;
+    return !(String(status) === '1' || status === true);
+  }
+
+  function hideDownloadOnly() {
     if (typeof window.__lpHideDownloadBars === 'function') window.__lpHideDownloadBars();
+  }
+
+  function mount(detail) {
+    if (!document.body || document.getElementById('lp-ugc-bar')) return;
+    targetDetail = detail || null;
+    injectStyle();
+    hideDownloadOnly();
     var bar = document.createElement('div');
     bar.id = 'lp-ugc-bar';
     var input = document.createElement('div');
     input.className = 'lp-ugc-input';
-    input.textContent = '写评论...';
+    input.textContent = detail && detail.inputBoxTitle ? String(detail.inputBoxTitle) : '写评论...';
     input.addEventListener('click', openEditor);
     var comment = document.createElement('div');
     comment.className = 'lp-ugc-comment';
@@ -250,6 +296,16 @@
     loadCount();
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
-  else mount();
+  function start() {
+    // 资讯详情（community-detail）官方以 commentStatus 控制是否可评论；评论已关闭（"0"）时
+    // 官方 App 不展示写评论底栏，这里保持一致，避免提交后被服务端拒绝（评论对象不存在，请刷新）。
+    fetchDetail().then(function (detail) {
+      if (businessSource === 'information' && !detail) { hideDownloadOnly(); return; }
+      if (commentsClosed(detail)) { hideDownloadOnly(); return; }
+      mount(detail);
+    });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
 })();

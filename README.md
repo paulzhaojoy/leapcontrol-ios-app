@@ -3,7 +3,7 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
-> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.56**）。变更日志按时间顺序追加在文末，最新为 **v0.1.82 / build 105**（魔搭服务端 **6.0.56**）。
+> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.56**）。变更日志按时间顺序追加在文末，最新为 **v0.1.83 / build 106**（魔搭服务端 **6.0.56**）。
 
 ## 改了什么
 
@@ -563,7 +563,13 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - `public/reservation-bridge.js`：① 补齐新版社区 H5（`community.leapmotor.cn`）`LeapJSBridge` 依赖的 `getLpAppVersionData()`（返回 `versionName: 1.22.77`、`versionCode: 122077` 等）、`canScroll`、`canVideoAutoplay`、`LPMGetThumbImg`、`LPMOpenNativeNewPhotoPicker`、`LPMPreviewImageAndVideo`、`LPMUploadImageOrVideoToOSS`；② 新增 `__lpHideDownloadBars()`（DOMContentLoaded + MutationObserver），只隐藏包含 `#downloadAppBtn` 或「下载App」文案的 `.foot-box` / `.bottom-ad`，不误伤预订、门店页同名的下单底栏。修复图1活动/资讯页底部仍出现「零跑汽车 购车·控车·聊车 + 下载App」的问题。
   - 测试：新增 `tests/official-ugc-bridge.test.ts`（校验桥接脚本、构建白名单、Swift 注入点与社区 H5 桥接成员），清理 `tests/notifications.test.ts` 中重复的 `officialAppURL` 用例；typecheck、build 通过；`pnpm test` 全量 211 项中 208 通过，3 项既有 `harmony-release-paths` Windows 环境失败。待真机验证：资讯/动态详情底部显示「写评论...」、能发布评论且评论数正确、原「下载App」底栏消失。
 
-### 版本与交付清单（v0.1.40～v0.1.82）
+- **v0.1.83 修复官方 UGC 详情页写评论报「评论对象不存在，请刷新」**：
+  - 根因一：资讯详情（apptec `community-detail.html`）的官方写评论入口受详情接口 `commentStatus` 控制（`1` 可评论，`0` 已关闭）；实测旧资讯 `id=1/2/100` 为 `1` 且 `/comment/list` 有数据，新资讯如 `15788724`、`1000`、`2000` 为 `0` 且评论列表 total=0。v0.1.82 无条件挂出「写评论...」底栏，在评论已关闭的年度活动资讯上提交被服务端拒绝，返回「评论对象不存在，请刷新」。
+  - 根因二：v0.1.82 提交 `/comment/save` 的表单字段与官方 App 不一致。反汇编官方 IPA `LPMCommentTools` 确认官方只发 13 个字段：`deviceId, pid, infoId, uIdReply, orgContent, apiCommentId, source, businessSource, userIds, topRankId, topRankType, token, commentSource`；其中帖子/资讯顶层评论 `pid="-1"`（评论回复才是评论 ID）、`apiCommentId="0"`、`uIdReply="-1"`、`source="app"`，`delegationToken` 映射成字段 `token`（顶层为空）。旧实现误用 `pId`、`delegationToken`，且缺少 `deviceId`/`token` 并多传 `content`/`versionNumber`。
+  - `public/ugc-bridge.js`：① 先请求详情（资讯 `/information/getInformationDetail {id, source:'app'}`、动态 `/infoUserPosted/get {id, uId:'', source:'h5'}`），`commentStatus` 非 `1` 或资讯详情不存在时只隐藏「下载App」底栏、不挂写评论底栏（与官方一致），可评论时用详情 `inputBoxTitle` 作占位文案；② 提交表单改为官方 13 字段（`pid:'-1'`、`uIdReply:'-1'`、`apiCommentId:'0'`、`deviceId` 取身份 `LMImei`、`topRankId=infoId`，去掉 `pId`/`content`/`delegationToken`/`versionNumber`/`commentSource:'app'`）。
+  - 测试：`tests/official-ugc-bridge.test.ts` 增补断言（13 字段、评论开关判断、详情接口、旧字段不再出现）；typecheck、build 通过（`dist/ugc-bridge.js` 已含 `getInformationDetail`）；`pnpm test` 全量 211 项中 208 通过，3 项既有 `harmony-release-paths` Windows 环境失败。待真机验证：评论已关闭资讯不再显示写评论底栏；可评论的资讯/动态可正常发布评论并刷新评论数。
+
+### 版本与交付清单（v0.1.40～v0.1.83）
 
 | 版本 | build | 关键改动 |
 | --- | --- | --- |
@@ -608,3 +614,4 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | **0.1.80** | **103** | **打开 App / 回到前台时距上次车况刷新超过 1 小时自动刷新，1 小时内保持缓存不自动刷新** |
 | **0.1.81** | **104** | **通知点击立即进入消息并带登录态打开官方 H5（强制 sr=app/兼容 LMGetID1 Promise）；App 行程轨迹与长图车速色阶统一为魔搭红慢绿快 5 档** |
 | **0.1.82** | **105** | **官方 UGC 资讯/动态详情页隐藏「下载App」底栏并补齐「写评论...」底栏与评论数；补社区 H5 LeapJSBridge 版本/媒体桥接** |
+| **0.1.83** | **106** | **修复官方UGC详情页写评论报「评论对象不存在」：资讯按 commentStatus 控制写评论入口；/comment/save 表单对齐官方 13 字段（pid=-1/apiCommentId=0/deviceId/token）** |
