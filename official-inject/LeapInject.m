@@ -866,6 +866,8 @@ static void LPLogExitBacktrace(NSString *tag, int status) {
   NSLog(@"%@", m);
 }
 
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
 extern int syscall(int, ...);
 
 static void LPExitSpy(int status) {
@@ -879,6 +881,7 @@ static void LPExitSpyFast(int status) {
   @autoreleasepool { LPLogExitBacktrace(@"_exit() intercepted", status); }
   for (;;) sleep(3600);
 }
+#pragma clang diagnostic pop
 
 __attribute__((used)) static struct {
   const void *replacement;
@@ -1166,8 +1169,16 @@ static void LPAtExitLogger(void) {
 //   d) 前面是 ret（整块是独立 exit(1) thunk）→ 改 `ret`
 
 #import <mach/mach.h>
-#import <mach/mach_vm.h>
 #import <libkern/OSCacheControl.h>
+
+// iOS SDK 的 <mach/mach_vm.h> 是 #error unsupported，不能 include。
+// vm_protect 由 libsystem_kernel 导出（mach trap 包装），这里显式声明原型；
+// VM_PROT_COPY 让内核给代码页做 COW 私有副本，从而能写 __TEXT（不改签名页）。
+extern kern_return_t vm_protect(vm_map_t target_task, vm_address_t address, vm_size_t size,
+                                boolean_t set_maximum, vm_prot_t new_protection);
+#ifndef VM_PROT_COPY
+#define VM_PROT_COPY 0x10
+#endif
 
 static int gSvcHits = 0, gSvcBranch = 0, gSvcRet = 0, gSvcUnresolved = 0, gSvcWriteFail = 0;
 
