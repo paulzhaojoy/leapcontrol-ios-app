@@ -1,0 +1,27 @@
+name: Official App Inject Dylib (TrollFools)
+
+# 仅编译 LeapInject.dylib，产物供 TrollFools（巨魔注入器）注入官方零跑 App 使用。
+# 触发: Actions -> Official App Inject Dylib (TrollFools) -> Run workflow。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dylib:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build LeapInject.dylib
+        run: |
+          set -euo pipefail
+          bash official-inject/build_dylib.sh "$RUNNER_TEMP/LeapInject.dylib"
+          ls -lh "$RUNNER_TEMP/LeapInject.dylib"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LeapInject-dylib
+          path: ${{ runner.temp }}/LeapInject.dylib
+          if-no-files-found: error
+          retention-days: 14

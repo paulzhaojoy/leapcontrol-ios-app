@@ -631,10 +631,13 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - 「打开魔搭工作台」：WKWebView 打开魔搭页面，并用 `WKUserScript` 预先写入 `localStorage/sessionStorage` 的 `leapauto_tracker_secret_v1`，魔搭页面自动解锁；
   - 前台启动 / 回到前台与每 5 分钟自动同步（20 秒节流）；
   - 面板「同步诊断」展示 `oldSource / oldTokenLen / oldRefreshLen / account / newTokenLen / newRefreshLen / signKeyLen / signKeySource / device / phone / diag` 与云端响应详情，便于官方 App 升级后核对字段是否变化。
+- 两条交付路线：
+  - **TrollFools 注入（iOS 17.0 + 巨魔，推荐）**：只需编译 `LeapInject.dylib`（`official-inject/build_dylib.sh`，CI 见 `.github/workflows/official-dylib.yml` 与 `codemagic.yaml` 的 `official-dylib`），在设备上用 TrollFools 对官方零跑 App 选择该 dylib 注入，免卸载、免自签、不过期；
+  - **注入版 IPA（自签）**：`build_injected_ipa.sh` 产出已注入并 ad-hoc 重签的 IPA，用爱思助手 / Sideloadly / AltStore 重签安装。
 - 工具：
   - `official-inject/LeapInject.m`；`home.html` → `gen_home_html.py` → `home_html.h`（C 字符串内嵌）；
   - `official-inject/inject_macho.py`：不移动已有数据，直接在 Mach-O 头部 padding 写入 `LC_LOAD_DYLIB`（本机实测：cmds_end 0x3ce0 → 0x3d28，ncmds 148 → 149，`__text` 字节不变，重复执行幂等）；
   - `official-inject/build_injected_ipa.sh`（仅 macOS：生成头文件 → `xcrun --sdk iphoneos clang` 编译 arm64 / iOS 15+ dylib → 解包 IPA → 注入 → 沿用原 entitlements ad-hoc 重签 → 重打包）；
   - CI：`.github/workflows/official-inject.yml`（Actions 手动填 `ipa_url` 下载官方原始 IPA，产物为 artifact `leapmotorCarOwner-injected`）；`codemagic.yaml` 新增 `official-inject` workflow（需在 Codemagic 环境变量设置 `OFFICIAL_IPA_URL`）。
 - 验证状态：`inject_macho.py` / `gen_home_html.py` 本地运行通过；`home.html` 内联 JS `node --check` 通过；`home_html.h` 解码回读与原 HTML 字节一致；bash / Python / YAML 语法检查通过。**`LeapInject.dylib` 需在 macOS Xcode 工具链上编译**（本地 Windows 无法编译），首次构建后按面板「同步诊断」确认官方登录管理器字段是否命中（`diag` 全 N = 类名不符；diag 有 Y 但 Token 长度为 0 = 属性名不符）。
-- 安装：产物为 ad-hoc 重签，需用爱思助手 / Sideloadly / AltStore 等以个人证书重签后安装；与官方 App 同 bundle id（`com.leapmotor.developer`），安装前需卸载官方 App，装好后重新登录一次官方账号。
+- 安装：TrollFools 路线在 iOS 17.0 + TrollStore 设备上把 `LeapInject.dylib` 直接注入已安装的官方 App（官方升级后需重新注入，关掉 App Store 自动更新）；自签 IPA 路线产物为 ad-hoc 重签，需用爱思助手 / Sideloadly / AltStore 等以个人证书重签后安装，与官方 App 同 bundle id 需先卸载官方 App。两条路线装好后都需重新登录一次官方账号。

@@ -35,9 +35,27 @@
 | `gen_home_html.py` | `home.html` → `home_html.h`（改动 `home.html` 后必须重新生成） |
 | `inject_macho.py` | 向 64 位 Mach-O 注入 `LC_LOAD_DYLIB`（利用 header 与首个 section 之间约 14KB 的零填充，不移动已有数据） |
 | `build_injected_ipa.sh` | macOS 一键脚本：生成头文件 → 编译 dylib → 解包 IPA → 注入 → ad-hoc 重签 → 重打包 |
+| `build_dylib.sh` | macOS 脚本：只生成头文件并编译 `LeapInject.dylib`（arm64 / iOS 15+），供 TrollFools 注入 |
 | `build/` | 构建中间目录与产物（已 gitignore） |
 
-## 构建注入版 IPA
+## 方式一：TrollFools 注入（推荐，iOS 17.0 + 巨魔 TrollStore）
+
+TrollFools 直接在设备上把 dylib 注入到已安装的官方 App（`insert_dylib` + ChOma 重签），不需要改官方 IPA、也不需要电脑重签。
+
+**前提**：设备已安装 TrollStore（支持 iOS 14.0 – 16.6.1、17.0；17.0.1 及以上不支持）并有 TrollFools。
+
+1. 构建 `LeapInject.dylib`（三选一）：
+   - **GitHub Actions**：仓库 **Actions → Official App Inject Dylib (TrollFools) → Run workflow**，完成后下载 Artifact `LeapInject-dylib`（即 `LeapInject.dylib`）；
+   - **Codemagic**：`official-dylib` workflow（见 `codemagic.yaml`），产物在 `official-inject/build/LeapInject.dylib`；
+   - **本机 Mac**：`bash official-inject/build_dylib.sh` → `official-inject/build/LeapInject.dylib`。
+2. 把 `LeapInject.dylib` 传到 iPhone（隔空投送 / 文件 App / iCloud 均可，存到「文件」任意目录）。
+3. 打开 TrollFools → 在应用列表里找到并选择 **零跑**（`com.leapmotor.developer`）→ 导入 / 注入 → 选择 `LeapInject.dylib` → 确认注入。
+4. 从桌面重新打开官方零跑 App：约 1.5 秒后右下角出现绿色「零控」悬浮球；后续按「使用步骤」配置魔搭地址与管理密码并同步。
+5. 关闭该 App 的 App Store 自动更新；官方 App 升级后需要重新用 TrollFools 注入一次（类名变化时同步诊断会体现）。
+
+> 说明：注入后官方 App 被 TrollFools 以 TrollStore 平台签名重签，文档与设置一般保留，但登录态可能因签名身份变化需要重新登录一次官方账号（以实测为准）；若官方 App 有完整性自检导致启动闪退，请改用方式二（注入版 IPA）。
+
+## 方式二：构建注入版 IPA（自签路线）
 
 产物 = 官方原始 IPA + `Frameworks/LeapInject.dylib` + 主程序新增一条
 `LC_LOAD_DYLIB @executable_path/Frameworks/LeapInject.dylib`，并做 ad-hoc 重签。需要一份官方原始 IPA
@@ -68,7 +86,7 @@ bash official-inject/build_injected_ipa.sh /path/to/official.ipa \
 
 脚本输出各步骤日志、主程序签名校验结果与 `otool -L` 注入检查。
 
-## 安装（需自签重签）
+### 方式二安装（需自签重签）
 
 构建产物只是 ad-hoc 重签，不能直接装到未越狱 iPhone。请用 Apple ID / 开发者证书的重签工具安装：
 

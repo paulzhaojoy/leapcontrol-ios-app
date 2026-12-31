@@ -51,3 +51,18 @@ workflows:
           bash official-inject/build_injected_ipa.sh official.ipa official-inject/build/leapmotorCarOwner-injected.ipa
     artifacts:
       - official-inject/build/*.ipa
+  official-dylib:
+    name: Official Leapmotor App Inject Dylib (TrollFools)
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    scripts:
+      - name: Build LeapInject.dylib
+        script: |
+          set -euxo pipefail
+          cd "$CM_BUILD_DIR"
+          bash official-inject/build_dylib.sh "$CM_BUILD_DIR/official-inject/build/LeapInject.dylib"
+          ls -lh official-inject/build/LeapInject.dylib
+    artifacts:
+      - official-inject/build/LeapInject.dylib
