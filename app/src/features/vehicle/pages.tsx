@@ -214,8 +214,9 @@ function ChargingControls() {
     <button type="button" className="iconbtn" aria-label="模拟插枪状态" aria-haspopup="dialog"
       disabled={model.scenario === 'offline' || model.scenario === 'stale'} onClick={() => setPanel('plug')}>
       <Icon name="more" size={21} /></button> :
-    <button className="iconbtn" aria-label="刷新充电状态" aria-busy={refreshing} disabled={refreshing}
-      onClick={() => { void model.refresh(true); if (model.client && model.canSee('control')) void chargingConfig.refetch(); }}>
+    <button className="iconbtn" aria-label="手动刷新车况与充电状态" aria-busy={refreshing} disabled={refreshing}
+      title="手动刷新车况与充电配置（距上次刷新超过 1 小时，重新打开 App 会自动刷新）"
+      onClick={() => void model.refresh(true)}>
       <Icon name="refresh" size={20} /></button>} />
     <div className="page no-nav charging-settings">
       <ControlNotice />

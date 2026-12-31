@@ -30,6 +30,7 @@ import type { ConfirmedControl, RemoteCommand } from '../data/cloud/remote';
 import { CloudRateLimited, newestState, readDuringVehicleStateRecovery, recordingTime, retryVehicleStateRead,
   transientVehicleStateFailure, VehiclePolling, vehicleStateRecoveryMs, vehicleStateRetryDelay } from '../data/cloud/polling';
 import { clearAllCachedCarStates, isCarStateRefreshDue, readCachedCarState, saveCachedCarState } from '../data/cloud/stateCache';
+import { preheatSchedulesKey } from '../data/cloud/preheat';
 import { useCloudRecords } from '../data/cloud/useRecords';
 import type { CarState, Powertrain, Vehicle } from '../data/types';
 import { useAutoCheckIn } from './settings/useAutoCheckIn';
@@ -304,6 +305,16 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
   }
   const stateQueryKey = useMemo(() => ['cloud', 'state', cloudKey] as const, [cloudKey]);
   const stateEnabled = !!currentId && mode === 'cloud' && !!client && !expired && !nativeSampling;
+  // 首页与充电管理共用同一个刷新动作：刷新车况时一并刷新充电上限、预约充电与电池预热预约，
+  // 两处按钮只是位置不同，不再各自维护「刷新充电状态」的独立逻辑。
+  const chargingRefreshEnabled = !!cloudKey && mode === 'cloud' && !!client && !expired && grants.control && !!vehicle;
+  const refreshChargingConfig = useCallback(async () => {
+    if (!chargingRefreshEnabled) return;
+    await Promise.allSettled([
+      qc.refetchQueries({ queryKey: ['cloud', 'charge-plan', cloudKey], exact: true }, { cancelRefetch: false }),
+      qc.refetchQueries({ queryKey: preheatSchedulesKey(cloudKey), exact: true }, { cancelRefetch: false }),
+    ]);
+  }, [chargingRefreshEnabled, cloudKey, qc]);
   const recovery = useMemo(() => ({ deadline: 0 }), [cloudKey]);
   const homeRecovery = useRef(false);
   useLayoutEffect(() => {
@@ -408,8 +419,10 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
       if (state?.fetchStatus === 'fetching') return;
       if (!isCarStateRefreshDue(state?.dataUpdatedAt)) return;
       autoRefreshBusy.current = true;
-      void qc.refetchQueries({ queryKey: stateQueryKey, exact: true })
-        .catch(() => {}).finally(() => { autoRefreshBusy.current = false; });
+      void Promise.all([
+        qc.refetchQueries({ queryKey: stateQueryKey, exact: true }).catch(() => {}),
+        refreshChargingConfig(),
+      ]).finally(() => { autoRefreshBusy.current = false; });
     }
     checkAndRefresh();
     const visible = () => { if (!document.hidden) checkAndRefresh(); };
@@ -427,7 +440,7 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
       document.removeEventListener('visibilitychange', visible);
       stopAppListener();
     };
-  }, [autoRefreshAvailable, stateQueryKey, qc]);
+  }, [autoRefreshAvailable, stateQueryKey, qc, refreshChargingConfig]);
   const stateFailure = cloudState.failureReason ?? cloudState.error;
   const stateRecovering = mode === 'cloud' && !expired && !!stateFailure &&
     transientVehicleStateFailure(stateFailure) && cloudState.isFetching;
@@ -821,7 +834,10 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
   }
   async function refresh(notify = false) {
     if (mode === 'cloud' && client && !expired) {
-      const result = await cloudState.refetch({ cancelRefetch: false });
+      const [result] = await Promise.all([
+        cloudState.refetch({ cancelRefetch: false }),
+        refreshChargingConfig(),
+      ]);
       if (notify && !(result.error instanceof CloudSessionExpired)) {
         setToast(result.error ? failureLabels[failureFacts(result.error).kind] + (result.data ? '，显示上次车况' : '，暂无车况') : (result.data?.reportedAt ?? result.data?.updatedAt) === vehicleReport ? '已查询，车辆暂无新上报' : '车况已更新');
       }
@@ -942,7 +958,9 @@ export function ModelProvider({ children, widgetControl = false }: { children: R
 
 export function useVehicleRefreshing() {
   const { cloudKey } = useModelContext();
-  return useIsFetching({ queryKey: ['cloud', 'state', cloudKey], exact: true }) > 0;
+  return useIsFetching({ queryKey: ['cloud', 'state', cloudKey], exact: true }) +
+    useIsFetching({ queryKey: ['cloud', 'charge-plan', cloudKey], exact: true }) +
+    useIsFetching({ queryKey: preheatSchedulesKey(cloudKey), exact: true }) > 0;
 }
 
 export function useNotice() {

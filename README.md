@@ -3,7 +3,7 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
-> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.57**）。变更日志按时间顺序追加在文末，最新为 **v0.1.84 / build 107**（魔搭服务端 **6.0.57**）。
+> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.57**）。变更日志按时间顺序追加在文末，最新为 **v0.1.85 / build 108**（魔搭服务端 **6.0.57**）。
 > 另有**官方零跑 App 注入改造**（`official-inject/`，2026-12-31 新增）：往官方 App（`com.leapmotor.developer` 1.22.78）注入 `LeapInject.dylib`，在官方 App 内提供「零控」悬浮球 → 面板读取官方登录态并推送到魔搭，同时可直接打开魔搭工作台，不再依赖零控 App。详见文末「官方 App 注入改造」与 [`official-inject/README.md`](official-inject/README.md)；该目录独立于 App 主工程，不随 App 版本号变化。
 
 ## 改了什么
@@ -577,7 +577,14 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - `app/src/features/vehicle/BluetoothKeyCard.tsx`：`close()` 改为 `if (busy && sheet !== 'disable') return;`，关闭进行中也能点 X 退出确认弹窗。
   - 测试：新增 `tests/bluetooth-disable.test.ts`（iOS close 结算 disableCall、发送前取消旧超时、20s 超时保护、弹窗守卫）；typecheck、build 通过；`pnpm test` 仅 3 项既有 harmony Windows 环境失败。待真机：蓝牙未连接时点「关闭蓝牙钥匙」10 秒内完成并提示「已停用本机蓝牙钥匙。车辆未确认关闭设置，请靠近车辆后重试。」，弹窗可随时关闭。
 
-### 版本与交付清单（v0.1.40～v0.1.84）
+- **v0.1.85 首页车况刷新与充电管理刷新统一为同一个动作**：
+  - 问题：首页刷新只刷车况，充电管理页的刷新按钮在车况之外另起一路并发 `refetch` 充电配置（上限/预约/健康充电）与预热预约；两处 loading 各自只跟踪车况 query、toast 文案只提车况，且首页（含打开 App/回前台满 1 小时的自动刷新）不会更新充电配置 —— 同一功能在两处表现不同步。
+  - `app/src/features/context.tsx`：`refresh(notify)` 在云端模式下改为 `Promise.all([车况 refetch, refreshChargingConfig()])`；新增 `refreshChargingConfig` 同时刷新 `['cloud','charge-plan',cloudKey]`（充电上限/健康充电/预约充电）与 `preheatSchedulesKey(cloudKey)`（电池预热预约），以 `Promise.allSettled + cancelRefetch:false` 避免取消在途请求；打开 App/回前台且距上次刷新超过 1 小时的自动刷新同样带上充电配置。`useVehicleRefreshing()` 的 busy 判定改为车况 + 充电配置 + 预热预约三者 `useIsFetching` 之和，首页与充电管理两处按钮的转圈/禁用状态由同一来源驱动。
+  - `app/src/features/vehicle/pages.tsx`：充电管理页刷新按钮去掉独立的 `chargingConfig.refetch()`，只调用 `model.refresh(true)`（与首页同一个动作），aria-label/title 与首页一致为「手动刷新车况与充电配置（距上次刷新超过 1 小时，重新打开 App 会自动刷新）」。
+  - `app/src/features/vehicle/Home.tsx`：首页刷新按钮 title 补充「与充电配置」，与充电管理页文案一致。
+  - 测试：typecheck 通过；`npm test` 仅 3 项既有的 `harmony-release-paths` Windows 环境失败（与本次改动无关）。待真机/验收：首页点刷新时充电管理页的充电上限、预约充电、健康充电、电池预热预约同时更新且按钮同步转圈；充电管理页点刷新后返回首页车况与时间戳已更新；距上次刷新超过 1 小时重开 App 自动刷新时两处数据一并更新。
+
+### 版本与交付清单（v0.1.40～v0.1.85）
 
 | 版本 | build | 关键改动 |
 | --- | --- | --- |
@@ -624,6 +631,7 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | **0.1.82** | **105** | **官方 UGC 资讯/动态详情页隐藏「下载App」底栏并补齐「写评论...」底栏与评论数；补社区 H5 LeapJSBridge 版本/媒体桥接** |
 | **0.1.83** | **106** | **修复官方UGC详情页写评论报「评论对象不存在」：资讯按 commentStatus 控制写评论入口；/comment/save 表单对齐官方 13 字段（pid=-1/apiCommentId=0/deviceId/token）** |
 | **0.1.84** | **107** | **修复「关闭蓝牙钥匙」一直卡在「正在关闭…」：iOS 关闭流程被断链/连接失败/切后台打断时兜底结算 disableCall 并停用本机钥匙；发送关闭配置前取消旧超时；JS 加 20 秒超时保护；关闭中可退出弹窗** |
+| **0.1.85** | **108** | **首页车况刷新与充电管理刷新统一为同一个动作：刷新车况时一并刷新充电上限/健康充电/预约充电/电池预热预约；两处按钮共用 busy 状态与文案；满 1 小时自动刷新同样同步充电配置** |
 
 
 ## 增补：官方 App 注入改造（LeapInject）—— 完全用官方 App 提供凭据（2026-12-31）

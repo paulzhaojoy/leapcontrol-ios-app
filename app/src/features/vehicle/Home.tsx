@@ -52,7 +52,7 @@ const RangeSummary = memo(function RangeSummary({ range, soc, reev, fuel, electr
 function RefreshVehicle() {
   const { refresh } = useModelContext();
   const refreshing = useVehicleRefreshing();
-  return <button className="hero-refresh" aria-label="手动刷新车况" title="手动刷新车况（距上次刷新超过 1 小时，重新打开 App 会自动刷新）"
+  return <button className="hero-refresh" aria-label="手动刷新车况" title="手动刷新车况与充电配置（距上次刷新超过 1 小时，重新打开 App 会自动刷新）"
     aria-busy={refreshing} disabled={refreshing}
     onClick={() => void refresh(true)}><Icon name="refresh" size={22} /></button>;
 }
