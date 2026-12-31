@@ -312,3 +312,30 @@ python3 official-inject/pack_injected_ipa.py <完整官方IPA> <LeapInject.dylib
 
 修复后预期日志：`exit hook: patched=2 mprotectFail=0 in 16 app images (1 bind-parsed) (realExit=0x... real_exit=0x...) JGBSDK`，
 接着出现 `[LeapInject] _exit() intercepted status=1 thread=...` 与调用栈。
+
+2026-12-31 23:29 实测（7c964f4 版，`bind-parsed` 已能解析）：
+
+```
+[LeapInject] exit hook: patched=0 mprotectFail=0 in 16 app images (13 bind-parsed) (realExit=0x0 real_exit=0x0 page=16384) JGBSDK
+```
+
+`realExit/real_exit` 仍为 0 的原因：
+1. JGBSDK 的退出符号在 **lazy bind** 表里（Mach-O 符号名 `_exit`，即 C 的 `exit()`），constructor 阶段该槽
+   还是 `__stub_helper` 地址（未 lazy bind），读槽拿不到真实函数地址；
+2. 主程序 1.22.78 已改为 `LC_DYLD_CHAINED_FIXUPS`（且加载时槽已被 dyld 解析成真实指针），纯 bind opcode 扫不到；
+3. `dlopen + dlsym` 拿到的又被本 dylib 的 `__interpose` 换成了自己的 spy。
+
+新版改为**按符号名找槽、直接改写，不再依赖槽里的值**：
+- classic `LC_DYLD_INFO`：走 bind + lazy bind，符号 `_exit`（C `exit`）→ `LPExitSpy`，`__exit`（C `_exit`）→ `LPExitSpyFast`；
+- `LC_DYLD_CHAINED_FIXUPS`：用 `NSData` mmap 出来的**磁盘文件**走指针链拿槽偏移（主程序
+  `__DATA_CONST` 里正好两个：`__exit` @ `0xb4e41c8`、`_exit` @ `0xb4e46c0`），按 `mh + 偏移` 改运行时槽；
+- 跳过自身与 arm64e 镜像（本包 16 个二进制全是 arm64 subtype 0）。
+- spy：`status == 0` 直接 `syscall(SYS_exit)` 放行；非 0 打印 backtrace 后只挂起调用线程。
+
+日志形如：
+
+```
+[LeapInject] exit hook: patchedExit=1 patchedUnder=1 fail=0 in 15 app images (classic=13 chained=2 skippedFmt=0)
+```
+
+预期随后出现 `[LeapInject] _exit() intercepted status=1 thread=...` 或 `exit() intercepted`（附调用栈）。
