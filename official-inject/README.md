@@ -34,7 +34,7 @@
 | `home_html.h` | 由 `gen_home_html.py` 从 `home.html` 生成的 C 字符串头（供 `LeapInject.m` 内嵌） |
 | `gen_home_html.py` | `home.html` → `home_html.h`（改动 `home.html` 后必须重新生成） |
 | `inject_macho.py` | 向 64 位 Mach-O 注入 `LC_LOAD_DYLIB`（利用 header 与首个 section 之间约 14KB 的零填充，不移动已有数据） |
-| `ipa_encryption.py` | 检查 / 清零 IPA（或 .app）内所有 Mach-O 的 `LC_ENCRYPTION_INFO(_64)` 加密标记；报错 180 与残页诊断（见「安装报错 180」） |
+| `ipa_encryption.py` | 检查 / 清零 IPA、`.app` 目录或单个 Mach-O 文件的 `LC_ENCRYPTION_INFO(_64)` 加密标记；报错 180 与残页诊断（见「安装报错 180」） |
 | `build_injected_ipa.sh` | macOS 一键脚本：生成头文件 → 编译 dylib → 解包 IPA → 注入 → 清零加密标记 → ad-hoc 重签 → 重打包 |
 | `build_dylib.sh` | macOS 脚本：只生成头文件并编译 `LeapInject.dylib`（arm64 / iOS 15+），供 TrollFools 注入 |
 | `build/` | 构建中间目录与产物（已 gitignore） |
@@ -79,7 +79,7 @@ TrollStore 装上，但启动/使用过程中执行到这 3 个函数就会闪�
 python3 official-inject/ipa_encryption.py fix /path/to/dump.ipa /path/to/dump-fixed.ipa
 ```
 
-把 `cryptid` 全部清零后重打包（不改任何密文数据）。TrollStore 装 `dump-fixed.ipa` 不会再报 180；但若 check
+把 `cryptid` 全部清零后重打包（不改任何密文数据）。`fix` 也接受 `.app` 目录（原地修改）和单个 Mach-O 文件。TrollStore 装 `dump-fixed.ipa` 不会再报 180；但若 check
 结果为「残页 > 0」，运行到残页仍会闪退（脚本会再次打印警告）。**注意**：`fix` 不会把密文变明文，只是让
 TrollStore 的安装检查放行，不能修复残次包。
 

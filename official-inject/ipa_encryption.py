@@ -295,6 +295,34 @@ def fix_app_dir(path: str) -> int:
     return 0
 
 
+def fix_single_file(path: str) -> int:
+    """原地清零单个 Mach-O 文件的 cryptid（调试/手工注入场景用）。"""
+    with open(path, "rb") as f:
+        data = f.read()
+    if not is_macho(data):
+        print("不是 Mach-O 文件: %s" % path, file=sys.stderr)
+        return 2
+    items = [inspect_entry(data, e) for e in parse_macho(data)]
+    if not items:
+        print("该 Mach-O 没有 LC_ENCRYPTION_INFO(_64): %s" % path)
+        return 0
+    buf = bytearray(data)
+    changed = 0
+    residual = 0
+    for it in items:
+        if zero_cryptid(buf, it):
+            changed += 1
+        if it["residual"]:
+            residual += 1
+            print("  warning: %s 存在残页 cryptoff=%#x cryptsize=%d 熵=%.2f —— cryptid 已清零可以安装，"
+                  "但运行到该页仍会闪退，建议重新砸壳" % (path, it["cryptoff"], it["cryptsize"], it["entropy"]))
+    if changed:
+        with open(path, "wb") as f:
+            f.write(bytes(buf))
+    print("完成: 清零 %d 处 cryptid，残页 %d 处" % (changed, residual))
+    return 0
+
+
 def fix_ipa(inp: str, out: str) -> int:
     if not zipfile.is_zipfile(inp):
         print("不是 IPA/ZIP: %s" % inp, file=sys.stderr)
@@ -354,6 +382,10 @@ def main(argv: list[str]) -> int:
         if not os.path.isfile(args.path):
             print("文件不存在: %s" % args.path, file=sys.stderr)
             return 2
+        with open(args.path, "rb") as f:
+            head = f.read(64)
+        if is_macho(head) and not zipfile.is_zipfile(args.path):
+            return fix_single_file(args.path)
         out = args.out
         if not out:
             stem, ext = os.path.splitext(args.path)
