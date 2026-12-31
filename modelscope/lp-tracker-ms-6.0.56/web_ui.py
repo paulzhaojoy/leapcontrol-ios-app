@@ -742,6 +742,7 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
         <button id="btnFit" class="map-tool-btn" type="button" title="居中适配整段轨迹" style="font-size:14px;">⊡</button>
         <button id="btnFollowCar" class="map-tool-btn" type="button" title="回放时镜头自动跟随车辆" style="font-size:13px;">➤</button>
         <button id="btnMapTheme" class="map-tool-btn" type="button" title="切换浅色/深色地图底图" style="font-size:13px;">☀</button>
+        <button id="btnMapSat" class="map-tool-btn" type="button" title="切换卫星地图底图" style="font-size:11px;">卫星</button>
       </div>
 
       <!-- 地图左下角紧凑车速图例（与 speedColor 速度色阶一致，可折叠到底边） -->
@@ -1083,6 +1084,9 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   // 地图与回放状态
   let mapDark = false;
   try { mapDark = localStorage.getItem(THEME_KEY) === "1"; } catch (_e) {}
+  const SAT_KEY = "leapauto_web_map_sat_v1";
+  let mapSatellite = false;
+  try { mapSatellite = localStorage.getItem(SAT_KEY) === "1"; } catch (_e) {}
   let zoom = 13.5;
   let centerLat = 30.2741;
   let centerLon = 120.1551;
@@ -1452,7 +1456,7 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
     $("lockErr").textContent = "";
     $("lockOverlay").style.display = "none";
     $("appShell").classList.add("unlocked");
-    updateMapThemeBtn();
+    updateMapSatBtn();
     resizeCanvas();
   }
 
@@ -3472,8 +3476,13 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
     } catch (_e) { return img; }
   }
 
-  function getTile(tx, ty, tz) {
-    const key = (mapDark ? "D:" : "L:") + tz + "/" + tx + "/" + ty;
+  // 底图瓦片类型：road=普通路网（浅色/深色烘焙），sat=卫星影像（高德 webst style=6），
+  // satLabel=卫星影像上的透明道路/地名注记层（webst style=8）。
+  function getTile(tx, ty, tz, kind) {
+    const layer = kind || "road";
+    const key = layer === "road"
+      ? (mapDark ? "D:" : "L:") + tz + "/" + tx + "/" + ty
+      : layer + ":" + tz + "/" + tx + "/" + ty;
     let entry = tileCache.get(key);
     if (entry) return entry;
     const img = new Image();
@@ -3481,13 +3490,19 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
     const sub = ((tx + ty) & 3) + 1;
     entry = { drawable: img, loaded: false };
     tileCache.set(key, entry);
-    if (tileCache.size > 220) tileCache.delete(tileCache.keys().next().value);
+    if (tileCache.size > 360) tileCache.delete(tileCache.keys().next().value);
     img.onload = function() {
-      entry.drawable = mapDark ? bakeDarkTile(img) : img;
+      entry.drawable = (layer === "road" && mapDark) ? bakeDarkTile(img) : img;
       entry.loaded = true;
       requestAnimationFrame(renderMap);
     };
-    img.src = "https://webrd0" + sub + ".is.autonavi.com/appmaptile?lang=zh_cn&size=1&scl=1&style=8&x=" + tx + "&y=" + ty + "&z=" + tz;
+    if (layer === "sat") {
+      img.src = "https://webst0" + sub + ".is.autonavi.com/appmaptile?style=6&x=" + tx + "&y=" + ty + "&z=" + tz;
+    } else if (layer === "satLabel") {
+      img.src = "https://webst0" + sub + ".is.autonavi.com/appmaptile?style=8&x=" + tx + "&y=" + ty + "&z=" + tz;
+    } else {
+      img.src = "https://webrd0" + sub + ".is.autonavi.com/appmaptile?lang=zh_cn&size=1&scl=1&style=8&x=" + tx + "&y=" + ty + "&z=" + tz;
+    }
     return entry;
   }
 
@@ -3504,7 +3519,7 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   window.addEventListener("resize", resizeCanvas);
 
   function renderMap() {
-    ctx.fillStyle = mapDark ? "#151921" : "#eaeef2";
+    ctx.fillStyle = mapSatellite ? "#1b222c" : (mapDark ? "#151921" : "#eaeef2");
     ctx.fillRect(0, 0, viewW, viewH);
 
     const worldScale = Math.pow(2, zoom);
@@ -3520,18 +3535,22 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
     const minTy = Math.floor((cyPx - halfH) / tileSize), maxTy = Math.floor((cyPx + halfH) / tileSize);
     const maxTileIdx = (1 << tz) - 1;
 
-    for (let tx = minTx; tx <= maxTx; tx++) {
-      if (tx < 0 || tx > maxTileIdx) continue;
-      for (let ty = minTy; ty <= maxTy; ty++) {
-        if (ty < 0 || ty > maxTileIdx) continue;
-        const entry = getTile(tx, ty, tz);
-        const dx = tx * tileSize - cxPx + halfW;
-        const dy = ty * tileSize - cyPx + halfH;
-        if (entry.loaded) {
-          ctx.drawImage(entry.drawable, dx, dy, tileSize + 0.6, tileSize + 0.6);
+    const drawTileLayer = (kind) => {
+      for (let tx = minTx; tx <= maxTx; tx++) {
+        if (tx < 0 || tx > maxTileIdx) continue;
+        for (let ty = minTy; ty <= maxTy; ty++) {
+          if (ty < 0 || ty > maxTileIdx) continue;
+          const entry = getTile(tx, ty, tz, kind);
+          const dx = tx * tileSize - cxPx + halfW;
+          const dy = ty * tileSize - cyPx + halfH;
+          if (entry.loaded) {
+            ctx.drawImage(entry.drawable, dx, dy, tileSize + 0.6, tileSize + 0.6);
+          }
         }
       }
-    }
+    };
+    drawTileLayer(mapSatellite ? "sat" : "road");
+    if (mapSatellite) drawTileLayer("satLabel");
 
     const sx = (bx) => (bx - cBx) * worldScale + halfW;
     const sy = (by) => (by - cBy) * worldScale + halfH;
@@ -3586,7 +3605,7 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
       const pyAbove = fy - 20 - pillH;
       const py = pyAbove < 14 ? Math.min(viewH - pillH - 8, fy + 20) : pyAbove;
       fillPillPath(px, py, pillW, pillH, pillH * 0.5);
-      ctx.fillStyle = mapDark ? "rgba(18, 22, 29, 0.94)" : "rgba(22, 27, 34, 0.90)";
+      ctx.fillStyle = (mapDark || mapSatellite) ? "rgba(18, 22, 29, 0.94)" : "rgba(22, 27, 34, 0.90)";
       ctx.fill();
       ctx.lineWidth = 1;
       ctx.strokeStyle = "rgba(0, 200, 83, 0.55)";
@@ -3617,11 +3636,11 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
           sx(BASE_X[i]), sy(BASE_Y[i])
         );
       }
-      ctx.strokeStyle = mapDark ? "rgba(0,0,0,0.55)" : "rgba(25,40,30,0.30)";
+      ctx.strokeStyle = (mapDark || mapSatellite) ? "rgba(0,0,0,0.55)" : "rgba(25,40,30,0.30)";
       ctx.lineWidth = 7.5;
       ctx.stroke();
 
-      ctx.strokeStyle = mapDark ? "rgba(255,255,255,0.20)" : "rgba(100,116,139,0.26)";
+      ctx.strokeStyle = (mapDark || mapSatellite) ? "rgba(255,255,255,0.20)" : "rgba(100,116,139,0.26)";
       ctx.lineWidth = 5.0;
       ctx.stroke();
 
@@ -3726,10 +3745,10 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
       const py = pyAbove < 16 ? Math.min(viewH - pillH - 8, cy + 18) : pyAbove;
 
       fillPillPath(px, py, pillW, pillH, pillH * 0.5);
-      ctx.fillStyle = mapDark ? "rgba(18, 20, 25, 0.90)" : "rgba(24, 28, 34, 0.86)";
+      ctx.fillStyle = (mapDark || mapSatellite) ? "rgba(18, 20, 25, 0.90)" : "rgba(24, 28, 34, 0.86)";
       ctx.fill();
       ctx.lineWidth = 1;
-      ctx.strokeStyle = mapDark ? "rgba(255, 255, 255, 0.24)" : "rgba(255, 255, 255, 0.36)";
+      ctx.strokeStyle = (mapDark || mapSatellite) ? "rgba(255, 255, 255, 0.24)" : "rgba(255, 255, 255, 0.36)";
       ctx.stroke();
 
       ctx.beginPath();
@@ -3829,11 +3848,25 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
 
   function updateMapThemeBtn() {
     $("btnMapTheme").textContent = mapDark ? "🌙" : "☀";
+    // 卫星影像为真实色彩，深浅主题仅作用于普通路网底图；卫星模式下弱化主题按钮提示。
+    $("btnMapTheme").style.opacity = mapSatellite ? "0.4" : "";
+    $("btnMapTheme").title = mapSatellite ? "卫星底图下不切换深浅主题（切回普通地图后生效）" : "切换浅色/深色地图底图";
+  }
+  function updateMapSatBtn() {
+    $("btnMapSat").classList.toggle("active", mapSatellite);
+    $("btnMapSat").title = mapSatellite ? "切回普通地图底图" : "切换卫星地图底图";
+    updateMapThemeBtn();
   }
   $("btnMapTheme").addEventListener("click", () => {
     mapDark = !mapDark;
     try { localStorage.setItem(THEME_KEY, mapDark ? "1" : "0"); } catch (_e) {}
     updateMapThemeBtn();
+    renderMap();
+  });
+  $("btnMapSat").addEventListener("click", () => {
+    mapSatellite = !mapSatellite;
+    try { localStorage.setItem(SAT_KEY, mapSatellite ? "1" : "0"); } catch (_e) {}
+    updateMapSatBtn();
     renderMap();
   });
 
@@ -5061,7 +5094,7 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
       // 深色外描边底衬（与单次行程一致，略细以适配多轨迹叠加）
       ctx.globalAlpha = 0.60;
       ctx.lineWidth = railW;
-      ctx.strokeStyle = mapDark ? "rgba(0,0,0,0.55)" : "rgba(25,40,30,0.30)";
+      ctx.strokeStyle = (mapDark || mapSatellite) ? "rgba(0,0,0,0.55)" : "rgba(25,40,30,0.30)";
       ctx.beginPath();
       ctx.moveTo(sx(X[0]), sy(Y[0]));
       for (let i = 0; i < c.c1x.length; i++) {
@@ -5103,14 +5136,14 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
     ctx.font = "600 12px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif";
     const tw = ctx.measureText(label).width;
     const bx = 16, by = 16, bw = tw + 24, bh = 30;
-    ctx.fillStyle = mapDark ? "rgba(20,26,35,0.92)" : "rgba(255,255,255,0.94)";
-    ctx.strokeStyle = mapDark ? "rgba(255,255,255,0.14)" : "rgba(15,23,42,0.14)";
+    ctx.fillStyle = (mapDark || mapSatellite) ? "rgba(20,26,35,0.92)" : "rgba(255,255,255,0.94)";
+    ctx.strokeStyle = (mapDark || mapSatellite) ? "rgba(255,255,255,0.14)" : "rgba(15,23,42,0.14)";
     ctx.lineWidth = 1;
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, 8);
     else ctx.rect(bx, by, bw, bh);
     ctx.fill(); ctx.stroke();
-    ctx.fillStyle = mapDark ? "#e2e8f0" : "#0f172a";
+    ctx.fillStyle = (mapDark || mapSatellite) ? "#e2e8f0" : "#0f172a";
     ctx.textAlign = "left"; ctx.textBaseline = "middle";
     ctx.fillText(label, bx + 12, by + bh / 2);
     ctx.restore();
