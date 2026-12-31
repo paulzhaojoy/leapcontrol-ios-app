@@ -901,10 +901,13 @@ __attribute__((used)) static struct {
 #import <sys/mman.h>
 
 static void LPPatchImageExitSlots(const struct mach_header_64 *mh, intptr_t slide,
-                                  void *realExit, void *realUnderExit, int *patched) {
+                                  void *realExit, void *realUnderExit,
+                                  int *patched, int *signedHits, int *failedWrites) {
+  const long pageSize = sysconf(_SC_PAGESIZE);          // iOS arm64 上是 16384，不是 4096
+  const uintptr_t ptrMask = 0x0000FFFFFFFFFFFFULL;      // 去掉 arm64e PAC 签名位后的地址
   const struct load_command *lc = (const struct load_command *)((const char *)mh + sizeof(struct mach_header_64));
   for (uint32_t i = 0; i < mh->ncmds; i++) {
-    if (lc->cmd == LC_SEGMENT_64) {
+    if (lc->cmd == LC_SEGMENT_64 && lc->cmdsize >= sizeof(struct segment_command_64)) {
       const struct segment_command_64 *seg = (const struct segment_command_64 *)lc;
       BOOL dataseg = (strcmp(seg->segname, "__DATA") == 0 ||
                       strcmp(seg->segname, "__DATA_CONST") == 0 ||
@@ -917,15 +920,29 @@ static void LPPatchImageExitSlots(const struct mach_header_64 *mh, intptr_t slid
         for (; p + 8 <= end; p += 8) {
           void **slot = (void **)p;
           void *v = *slot;
-          if (v == realExit || v == realUnderExit) {
-            uintptr_t page = p & ~(uintptr_t)(4096 - 1);
-            mprotect((void *)page, 4096, PROT_READ | PROT_WRITE);
-            *slot = (void *)&LPExitSpy;
-            (*patched)++;
+          if (!v) continue;                               // 绝不动 NULL 槽
+          BOOL hitExit = realExit && (v == realExit);
+          BOOL hitUnderExit = realUnderExit && (v == realUnderExit);
+          if (!hitExit && !hitUnderExit) {
+            // arm64e 上 GOT 里是带 PAC 的签名指针，裸比较对不上；只计数不写（写了会 PAC 校验失败）
+            if ((realExit && (((uintptr_t)v & ptrMask) == ((uintptr_t)realExit & ptrMask))) ||
+                (realUnderExit && (((uintptr_t)v & ptrMask) == ((uintptr_t)realUnderExit & ptrMask)))) {
+              (*signedHits)++;
+            }
+            continue;
           }
+          // 写完必须保持可写？不需要恢复：__DATA 本来就是 RW；__DATA_CONST 少一页只读无碍。
+          uintptr_t page = p & ~(uintptr_t)(pageSize - 1);
+          if (mprotect((void *)page, (size_t)pageSize, PROT_READ | PROT_WRITE) != 0) {
+            (*failedWrites)++;
+            continue;
+          }
+          *slot = (void *)(hitExit ? &LPExitSpy : &LPExitSpyFast);
+          (*patched)++;
         }
       }
     }
+    if (lc->cmdsize < 8) break;                           // 防损坏的 load command 死循环
     lc = (const struct load_command *)((const char *)lc + lc->cmdsize);
   }
 }
@@ -935,14 +952,14 @@ static void LPInstallExitHook(void) {
   void *spy2 = (void *)&LPExitSpyFast;
   void *realExit = dlsym(RTLD_DEFAULT, "exit");
   void *realUnderExit = dlsym(RTLD_DEFAULT, "_exit");
-  if (!realExit || realExit == spy1) realExit = dlsym(RTLD_NEXT, "exit");
+  if (!realExit || realExit == spy1 || realExit == spy2) realExit = dlsym(RTLD_NEXT, "exit");
   if (!realUnderExit || realUnderExit == spy1 || realUnderExit == spy2) realUnderExit = dlsym(RTLD_NEXT, "_exit");
   if (realExit == spy1 || realExit == spy2) realExit = NULL;
   if (realUnderExit == spy1 || realUnderExit == spy2) realUnderExit = NULL;
 
   NSString *bundlePath = [[NSBundle mainBundle] bundlePath] ?: @"";
   NSString *bundlePathPrivate = [@"/private" stringByAppendingString:bundlePath];
-  int patched = 0, scannedImages = 0;
+  int patched = 0, signedHits = 0, failedWrites = 0, scannedImages = 0;
   uint32_t cnt = _dyld_image_count();
   NSMutableString *names = [NSMutableString string];
   for (uint32_t i = 0; i < cnt; i++) {
@@ -954,11 +971,12 @@ static void LPInstallExitHook(void) {
     const struct mach_header_64 *mh = (const struct mach_header_64 *)_dyld_get_image_header(i);
     if (!mh || mh->magic != MH_MAGIC_64) continue;
     scannedImages++;
-    LPPatchImageExitSlots(mh, _dyld_get_image_vmaddr_slide(i), realExit, realUnderExit, &patched);
+    LPPatchImageExitSlots(mh, _dyld_get_image_vmaddr_slide(i), realExit, realUnderExit,
+                          &patched, &signedHits, &failedWrites);
     if ([name rangeOfString:@"JGBSDK"].location != NSNotFound) [names appendString:@"JGBSDK "];
   }
-  NSLog(@"[LeapInject] exit hook: patched=%d slots in %d app images (realExit=%p real_exit=%p) %@",
-        patched, scannedImages, realExit, realUnderExit, names);
+  NSLog(@"[LeapInject] exit hook: patched=%d signed=%d mprotectFail=%d slots in %d app images (realExit=%p real_exit=%p page=%ld) %@",
+        patched, signedHits, failedWrites, scannedImages, realExit, realUnderExit, sysconf(_SC_PAGESIZE), names);
 }
 
 static void LPAtExitLogger(void) {

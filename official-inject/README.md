@@ -252,3 +252,21 @@ python3 official-inject/pack_injected_ipa.py <完整官方IPA> <LeapInject.dylib
    （打印 `[LeapInject] exit hook: patched=N slots in M app images ...`）；
 2. 注册 `atexit(LPAtExitLogger)`：只要走 `exit()`，即使 GOT 没改到也会在退出前打印调用栈（`atexit handler`）。
 两条任一命中都会打印 `exit() intercepted` / `atexit handler` + backtrace + 已加载镜像列表。
+
+2026-12-31 22:56 实测（提交 d66398b 的 dylib）：`[LeapInject] loaded into official app 1.22.78` 之后进程以
+`SIGBUS` 退出（`report by launchd (2, 10, 10)`），发生在 `LPInstallExitHook` 内、`exit hook: patched=` 打印之前。
+原因是 GOT 改写实现的两个缺陷：
+
+1. `mprotect` 用了 4096 页对齐 —— iOS arm64 系统页是 16384，地址/长度都可能不满足对齐，mprotect 失败后写只读页直接 SIGBUS；
+2. `dlsym(RTLD_NEXT)` 取不到真实 `exit` 时 `realExit = NULL`，槽比较 `v == NULL` 会命中海量 NULL 槽，乱写数据段。
+
+已修复（`LPPatchImageExitSlots`）：页大小改用 `sysconf(_SC_PAGESIZE)`；跳过 NULL 槽；`mprotect != 0` 的槽只计数不写
+（`mprotectFail`）；arm64e GOT 里带 PAC 的签名槽裸比较不等，按低 48 位计数但不写入（`signed=`）。
+日志形如：
+
+```
+[LeapInject] exit hook: patched=0 signed=3 mprotectFail=0 slots in 12 app images (realExit=0x... real_exit=0x... page=16384) JGBSDK
+```
+
+- `signed>0, patched=0`：GOT 槽带 PAC，本轮不改写；等 `exit() intercepted` / `atexit handler` 捕获调用栈后再定策略；
+- `patched>0`：无签名槽已改写，若检测走该槽会进入 `exit() intercepted ...` 并挂起该线程。
