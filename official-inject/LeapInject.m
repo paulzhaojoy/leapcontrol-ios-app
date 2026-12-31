@@ -784,11 +784,16 @@ static void LPAutoSyncIfNeeded(void) {
   });
 }
 
+static void LPInstallExitHook(void);
+static void LPAtExitLogger(void);
+
 __attribute__((constructor))
 static void LPLoad(void) {
   @autoreleasepool {
     NSString *ver = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"";
     NSLog(@"[LeapInject] loaded into official app %@", ver);
+    LPInstallExitHook();
+    atexit(LPAtExitLogger);
     NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
     [nc addObserverForName:UIApplicationDidFinishLaunchingNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) {
       dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -882,3 +887,80 @@ __attribute__((used)) static struct {
 } _lpinject_interpose__exit __attribute__((section("__DATA,__interpose"))) = {
   (const void *)&LPExitSpyFast, (const void *)&_exit
 };
+
+#pragma mark - GOT 直改拦截 exit（不依赖 __interpose）+ atexit 兜底
+
+// 22:46 版只加了 __DATA,__interpose，实测日志里 dylib 正常加载但 exit 仍未被拦截
+// （dyld4 下本 dylib 排在 LC_LOAD_DYLIB 末尾、晚于其它镜像注册 interpose，或 prebuilt loader 不认）。
+// 改为在 constructor 里直接扫描本 App 镜像（主程序 + 各 Framework）可写数据段里的指针槽，
+// 凡是值等于真实 exit/_exit 地址的（GOT / la_symbol_ptr 槽）一律改写成 LPExitSpy；
+// 同时注册 atexit 钩子：只要走的是 exit()，即使 GOT 没改到也会在退出前打印调用栈。
+
+#import <dlfcn.h>
+#import <string.h>
+#import <sys/mman.h>
+
+static void LPPatchImageExitSlots(const struct mach_header_64 *mh, intptr_t slide,
+                                  void *realExit, void *realUnderExit, int *patched) {
+  const struct load_command *lc = (const struct load_command *)((const char *)mh + sizeof(struct mach_header_64));
+  for (uint32_t i = 0; i < mh->ncmds; i++) {
+    if (lc->cmd == LC_SEGMENT_64) {
+      const struct segment_command_64 *seg = (const struct segment_command_64 *)lc;
+      BOOL dataseg = (strcmp(seg->segname, "__DATA") == 0 ||
+                      strcmp(seg->segname, "__DATA_CONST") == 0 ||
+                      strcmp(seg->segname, "__AUTH_CONST") == 0 ||
+                      strcmp(seg->segname, "__DATA_DIRTY") == 0);
+      if (dataseg && seg->vmsize > 0) {
+        uintptr_t start = (uintptr_t)(seg->vmaddr + slide);
+        uintptr_t end = start + seg->vmsize;
+        uintptr_t p = (start + 7) & ~(uintptr_t)7;
+        for (; p + 8 <= end; p += 8) {
+          void **slot = (void **)p;
+          void *v = *slot;
+          if (v == realExit || v == realUnderExit) {
+            uintptr_t page = p & ~(uintptr_t)(4096 - 1);
+            mprotect((void *)page, 4096, PROT_READ | PROT_WRITE);
+            *slot = (void *)&LPExitSpy;
+            (*patched)++;
+          }
+        }
+      }
+    }
+    lc = (const struct load_command *)((const char *)lc + lc->cmdsize);
+  }
+}
+
+static void LPInstallExitHook(void) {
+  void *spy1 = (void *)&LPExitSpy;
+  void *spy2 = (void *)&LPExitSpyFast;
+  void *realExit = dlsym(RTLD_DEFAULT, "exit");
+  void *realUnderExit = dlsym(RTLD_DEFAULT, "_exit");
+  if (!realExit || realExit == spy1) realExit = dlsym(RTLD_NEXT, "exit");
+  if (!realUnderExit || realUnderExit == spy1 || realUnderExit == spy2) realUnderExit = dlsym(RTLD_NEXT, "_exit");
+  if (realExit == spy1 || realExit == spy2) realExit = NULL;
+  if (realUnderExit == spy1 || realUnderExit == spy2) realUnderExit = NULL;
+
+  NSString *bundlePath = [[NSBundle mainBundle] bundlePath] ?: @"";
+  NSString *bundlePathPrivate = [@"/private" stringByAppendingString:bundlePath];
+  int patched = 0, scannedImages = 0;
+  uint32_t cnt = _dyld_image_count();
+  NSMutableString *names = [NSMutableString string];
+  for (uint32_t i = 0; i < cnt; i++) {
+    const char *nm = _dyld_get_image_name(i);
+    if (!nm) continue;
+    NSString *name = [NSString stringWithUTF8String:nm];
+    // 只动本 App 包内的镜像（dyld 里可能是 /private/var/... 也可能是 /var/...）
+    if (![name hasPrefix:bundlePath] && ![name hasPrefix:bundlePathPrivate]) continue;
+    const struct mach_header_64 *mh = (const struct mach_header_64 *)_dyld_get_image_header(i);
+    if (!mh || mh->magic != MH_MAGIC_64) continue;
+    scannedImages++;
+    LPPatchImageExitSlots(mh, _dyld_get_image_vmaddr_slide(i), realExit, realUnderExit, &patched);
+    if ([name rangeOfString:@"JGBSDK"].location != NSNotFound) [names appendString:@"JGBSDK "];
+  }
+  NSLog(@"[LeapInject] exit hook: patched=%d slots in %d app images (realExit=%p real_exit=%p) %@",
+        patched, scannedImages, realExit, realUnderExit, names);
+}
+
+static void LPAtExitLogger(void) {
+  @autoreleasepool { LPLogExitBacktrace(@"[LeapInject] atexit handler (exit() 路径)", -1); }
+}

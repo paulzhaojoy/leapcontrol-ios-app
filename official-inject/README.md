@@ -243,3 +243,12 @@ python3 official-inject/pack_injected_ipa.py <完整官方IPA> <LeapInject.dylib
 诊断手段（已加进 `LeapInject.m` 末尾）：用 `__DATA,__interpose` 拦截 `exit` / `_exit`，被调用时把
 `backtrace`、`callStackSymbols`、已加载镜像列表写进系统日志（爱思实时日志过滤 `LeapInject` 可见），
 然后只把调用线程挂起不真正退出——既能看到是谁调用的 `exit(1)`，若检测在后台线程执行，主线程还能继续启动 App。
+
+2026-12-31 22:50 实测：仅加 `__DATA,__interpose` 时 dylib 仍正常加载，但日志里没有 `exit() intercepted`，进程依旧
+`voluntary` 退出（`wait4 status=256`）—— dyld4 + 本 dylib 排在 `LC_LOAD_DYLIB` 末尾，interpose 没生效。
+于是 `LPLoad` 里改为两条腿走路：
+1. `LPInstallExitHook`：constructor 阶段扫描本 App 包内所有镜像（主程序 + Frameworks）的 `__DATA` / `__DATA_CONST` /
+   `__AUTH_CONST` / `__DATA_DIRTY` 段指针槽，把值等于真实 `exit` / `_exit` 地址的 GOT 槽改写成 `LPExitSpy`
+   （打印 `[LeapInject] exit hook: patched=N slots in M app images ...`）；
+2. 注册 `atexit(LPAtExitLogger)`：只要走 `exit()`，即使 GOT 没改到也会在退出前打印调用栈（`atexit handler`）。
+两条任一命中都会打印 `exit() intercepted` / `atexit handler` + backtrace + 已加载镜像列表。
