@@ -839,6 +839,9 @@ static void LPLoad(void) {
 #import <mach-o/dyld.h>
 #import <unistd.h>
 
+static void *gRealExit = NULL;
+static void *gRealUnderExit = NULL;
+
 static void LPLogExitBacktrace(NSString *tag, int status) {
   void *frames[64];
   int n = backtrace(frames, 64);
@@ -865,11 +868,13 @@ static void LPLogExitBacktrace(NSString *tag, int status) {
 }
 
 static void LPExitSpy(int status) {
+  if (status == 0 && gRealExit) ((void (*)(int))gRealExit)(status);   // 正常退出不拦
   @autoreleasepool { LPLogExitBacktrace(@"exit() intercepted", status); }
   for (;;) sleep(3600);
 }
 
 static void LPExitSpyFast(int status) {
+  if (status == 0 && gRealUnderExit) ((void (*)(int))gRealUnderExit)(status);   // 正常退出不拦
   @autoreleasepool { LPLogExitBacktrace(@"_exit() intercepted", status); }
   for (;;) sleep(3600);
 }
@@ -888,23 +893,116 @@ __attribute__((used)) static struct {
   (const void *)&LPExitSpyFast, (const void *)&_exit
 };
 
-#pragma mark - GOT 直改拦截 exit（不依赖 __interpose）+ atexit 兜底
+#pragma mark - GOT 直改拦截 exit / _exit（不依赖 __interpose）+ atexit 兜底
 
-// 22:46 版只加了 __DATA,__interpose，实测日志里 dylib 正常加载但 exit 仍未被拦截
-// （dyld4 下本 dylib 排在 LC_LOAD_DYLIB 末尾、晚于其它镜像注册 interpose，或 prebuilt loader 不认）。
-// 改为在 constructor 里直接扫描本 App 镜像（主程序 + 各 Framework）可写数据段里的指针槽，
-// 凡是值等于真实 exit/_exit 地址的（GOT / la_symbol_ptr 槽）一律改写成 LPExitSpy；
-// 同时注册 atexit 钩子：只要走的是 exit()，即使 GOT 没改到也会在退出前打印调用栈。
+// 2026-12-31 23:09 实测（952cd3e 版）：`exit hook: patched=0 signed=0 ... (realExit=0x0 real_exit=0x0)` —
+// dlsym(RTLD_DEFAULT,"exit") 返回的是本 dylib 的 __interpose 替换函数（SPY），RTLD_NEXT 在末尾镜像后没有
+// 别的镜像，于是 realExit/realUnderExit 都是 NULL，什么都没改到；随后 JGBSDK 用 `_exit(1)` 主动退出
+// （不走 exit()，所以 atexit 也没触发）。
+//
+// 官方包是 arm64（非 arm64e，无 PAC），GOT 槽就是普通函数指针。改为：
+//   1) 解析 App 内各镜像的 LC_DYLD_INFO(_ONLY) bind 表，找到绑定到 `_exit` / `exit` 的 GOT 槽，
+//      直接读槽里的当前值（dyld 已绑定好）→ 得到真实 `_exit` / `exit` 地址；
+//   2) 按 16K 系统页对齐 mprotect 后把所有这些槽（以及其它段里值相同的槽）改写成 LPExitSpyFast / LPExitSpy。
+// 实测 JGBSDK 的 `_exit` 槽在 __la_symbol_ptr（vmaddr 0x40438），主程序也导入了 `_exit`。
 
 #import <dlfcn.h>
 #import <string.h>
 #import <sys/mman.h>
 
-static void LPPatchImageExitSlots(const struct mach_header_64 *mh, intptr_t slide,
-                                  void *realExit, void *realUnderExit,
-                                  int *patched, int *signedHits, int *failedWrites) {
-  const long pageSize = sysconf(_SC_PAGESIZE);          // iOS arm64 上是 16384，不是 4096
-  const uintptr_t ptrMask = 0x0000FFFFFFFFFFFFULL;      // 去掉 arm64e PAC 签名位后的地址
+static uint64_t LPReadULEB(const uint8_t **pp) {
+  uint64_t result = 0; int bit = 0; const uint8_t *p = *pp;
+  while (true) {
+    uint8_t b = *p++;
+    result |= ((uint64_t)(b & 0x7f)) << bit;
+    if (!(b & 0x80)) break;
+    bit += 7;
+    if (bit >= 64) break;
+  }
+  *pp = p;
+  return result;
+}
+
+// 解析经典 dyld bind opcode 表，返回 `_exit` / `exit` 槽当前里的真实函数地址
+static void LPScanBindOpcodesForExit(const struct mach_header_64 *mh, const struct dyld_info_command *di,
+                                     const uint64_t *segVmAddrs, int segCount, uint64_t textVmAddr,
+                                     void **outExit, void **outUnderExit) {
+  if (!di->bind_size && !di->lazy_bind_size) return;
+  for (int pass = 0; pass < 2; pass++) {
+    const uint8_t *p = (const uint8_t *)mh + (pass == 0 ? di->bind_off : di->lazy_bind_off);
+    const uint8_t *end = p + (pass == 0 ? di->bind_size : di->lazy_bind_size);
+    if (!p || p >= end) continue;
+    uint32_t segIdx = 0; uint64_t segOff = 0; const char *sym = NULL; int ordinal = 0;
+    BOOL haveSym = NO;
+    while (p < end) {
+      uint8_t b = *p++;
+      uint8_t op = b & 0xF0, imm = b & 0x0F;
+      if (op == 0x00) {                                    // DONE
+        if (pass == 0) break; else { sym = NULL; haveSym = NO; continue; }
+      } else if (op == 0x10) ordinal = imm;
+      else if (op == 0x20) ordinal = (int)LPReadULEB(&p);
+      else if (op == 0x30) ordinal = (imm == 0) ? 0 : (int8_t)(0xF0 | imm);
+      else if (op == 0x40) { sym = (const char *)p; while (p < end && *p) p++; if (p < end) p++; haveSym = YES; }
+      else if (op == 0x50) { /* SET_TYPE_IMM */ }
+      else if (op == 0x60) { (void)LPReadULEB(&p); }       // SET_ADDEND_SLEB（这里不需要 addend）
+      else if (op == 0x70) { segIdx = imm; segOff = LPReadULEB(&p); }
+      else if (op == 0x80) { segOff += LPReadULEB(&p); }
+      else if (op == 0x90) {                              // DO_BIND
+        BOOL isExit = haveSym && sym && (strcmp(sym, "exit") == 0);
+        BOOL isUnder = haveSym && sym && (strcmp(sym, "_exit") == 0);
+        if ((isExit || isUnder) && segIdx < (uint32_t)segCount && segVmAddrs[segIdx] >= textVmAddr) {
+          uintptr_t slotAddr = (uintptr_t)mh + (segVmAddrs[segIdx] - textVmAddr) + segOff;
+          void *v = *(void **)slotAddr;
+          if (isExit && !*outExit) *outExit = v;
+          if (isUnder && !*outUnderExit) *outUnderExit = v;
+        }
+        segOff += 8;
+      } else if (op == 0xA0) {                            // DO_BIND_ADD_ADDR_ULEB
+        uint64_t skip = LPReadULEB(&p);
+        BOOL isExit = haveSym && sym && (strcmp(sym, "exit") == 0);
+        BOOL isUnder = haveSym && sym && (strcmp(sym, "_exit") == 0);
+        if ((isExit || isUnder) && segIdx < (uint32_t)segCount && segVmAddrs[segIdx] >= textVmAddr) {
+          uintptr_t slotAddr = (uintptr_t)mh + (segVmAddrs[segIdx] - textVmAddr) + segOff;
+          void *v = *(void **)slotAddr;
+          if (isExit && !*outExit) *outExit = v;
+          if (isUnder && !*outUnderExit) *outUnderExit = v;
+        }
+        segOff += 8 + skip;
+      } else if (op == 0xB0) {                            // DO_BIND_ADD_ADDR_IMM_SCALED
+        BOOL isExit = haveSym && sym && (strcmp(sym, "exit") == 0);
+        BOOL isUnder = haveSym && sym && (strcmp(sym, "_exit") == 0);
+        if ((isExit || isUnder) && segIdx < (uint32_t)segCount && segVmAddrs[segIdx] >= textVmAddr) {
+          uintptr_t slotAddr = (uintptr_t)mh + (segVmAddrs[segIdx] - textVmAddr) + segOff;
+          void *v = *(void **)slotAddr;
+          if (isExit && !*outExit) *outExit = v;
+          if (isUnder && !*outUnderExit) *outUnderExit = v;
+        }
+        segOff += 8 + (uint64_t)imm * 8;
+      } else if (op == 0xC0) {                            // DO_BIND_ULEB_TIMES_SKIPPING_ULEB
+        uint64_t cnt = LPReadULEB(&p);
+        uint64_t skip = LPReadULEB(&p);
+        BOOL isExit = haveSym && sym && (strcmp(sym, "exit") == 0);
+        BOOL isUnder = haveSym && sym && (strcmp(sym, "_exit") == 0);
+        for (uint64_t k = 0; k < cnt; k++) {
+          if ((isExit || isUnder) && segIdx < (uint32_t)segCount && segVmAddrs[segIdx] >= textVmAddr) {
+            uintptr_t slotAddr = (uintptr_t)mh + (segVmAddrs[segIdx] - textVmAddr) + segOff;
+            void *v = *(void **)slotAddr;
+            if (isExit && !*outExit) *outExit = v;
+            if (isUnder && !*outUnderExit) *outUnderExit = v;
+          }
+          segOff += 8 + skip;
+        }
+      } else {
+        break;   // 不认识的 opcode / THREADED，停
+      }
+    }
+  }
+}
+
+static void LPPatchSlotsInImage(const struct mach_header_64 *mh, intptr_t slide,
+                                void *realExit, void *realUnderExit,
+                                int *patched, int *failedWrites) {
+  const long pageSize = sysconf(_SC_PAGESIZE);          // iOS arm64 上是 16384
   const struct load_command *lc = (const struct load_command *)((const char *)mh + sizeof(struct mach_header_64));
   for (uint32_t i = 0; i < mh->ncmds; i++) {
     if (lc->cmd == LC_SEGMENT_64 && lc->cmdsize >= sizeof(struct segment_command_64)) {
@@ -920,18 +1018,10 @@ static void LPPatchImageExitSlots(const struct mach_header_64 *mh, intptr_t slid
         for (; p + 8 <= end; p += 8) {
           void **slot = (void **)p;
           void *v = *slot;
-          if (!v) continue;                               // 绝不动 NULL 槽
+          if (!v) continue;
           BOOL hitExit = realExit && (v == realExit);
-          BOOL hitUnderExit = realUnderExit && (v == realUnderExit);
-          if (!hitExit && !hitUnderExit) {
-            // arm64e 上 GOT 里是带 PAC 的签名指针，裸比较对不上；只计数不写（写了会 PAC 校验失败）
-            if ((realExit && (((uintptr_t)v & ptrMask) == ((uintptr_t)realExit & ptrMask))) ||
-                (realUnderExit && (((uintptr_t)v & ptrMask) == ((uintptr_t)realUnderExit & ptrMask)))) {
-              (*signedHits)++;
-            }
-            continue;
-          }
-          // 写完必须保持可写？不需要恢复：__DATA 本来就是 RW；__DATA_CONST 少一页只读无碍。
+          BOOL hitUnder = realUnderExit && (v == realUnderExit);
+          if (!hitExit && !hitUnder) continue;
           uintptr_t page = p & ~(uintptr_t)(pageSize - 1);
           if (mprotect((void *)page, (size_t)pageSize, PROT_READ | PROT_WRITE) != 0) {
             (*failedWrites)++;
@@ -942,41 +1032,73 @@ static void LPPatchImageExitSlots(const struct mach_header_64 *mh, intptr_t slid
         }
       }
     }
-    if (lc->cmdsize < 8) break;                           // 防损坏的 load command 死循环
+    if (lc->cmdsize < 8) break;
     lc = (const struct load_command *)((const char *)lc + lc->cmdsize);
   }
 }
 
 static void LPInstallExitHook(void) {
-  void *spy1 = (void *)&LPExitSpy;
-  void *spy2 = (void *)&LPExitSpyFast;
-  void *realExit = dlsym(RTLD_DEFAULT, "exit");
-  void *realUnderExit = dlsym(RTLD_DEFAULT, "_exit");
-  if (!realExit || realExit == spy1 || realExit == spy2) realExit = dlsym(RTLD_NEXT, "exit");
-  if (!realUnderExit || realUnderExit == spy1 || realUnderExit == spy2) realUnderExit = dlsym(RTLD_NEXT, "_exit");
-  if (realExit == spy1 || realExit == spy2) realExit = NULL;
-  if (realUnderExit == spy1 || realUnderExit == spy2) realUnderExit = NULL;
-
   NSString *bundlePath = [[NSBundle mainBundle] bundlePath] ?: @"";
   NSString *bundlePathPrivate = [@"/private" stringByAppendingString:bundlePath];
-  int patched = 0, signedHits = 0, failedWrites = 0, scannedImages = 0;
   uint32_t cnt = _dyld_image_count();
   NSMutableString *names = [NSMutableString string];
+  int appImages = 0, parsedBindImages = 0;
+
+  // 第一步：从 App 内镜像的 classic bind 表（JGBSDK 等）读出 `exit` / `_exit` 的真实地址
   for (uint32_t i = 0; i < cnt; i++) {
     const char *nm = _dyld_get_image_name(i);
     if (!nm) continue;
     NSString *name = [NSString stringWithUTF8String:nm];
-    // 只动本 App 包内的镜像（dyld 里可能是 /private/var/... 也可能是 /var/...）
     if (![name hasPrefix:bundlePath] && ![name hasPrefix:bundlePathPrivate]) continue;
     const struct mach_header_64 *mh = (const struct mach_header_64 *)_dyld_get_image_header(i);
     if (!mh || mh->magic != MH_MAGIC_64) continue;
-    scannedImages++;
-    LPPatchImageExitSlots(mh, _dyld_get_image_vmaddr_slide(i), realExit, realUnderExit,
-                          &patched, &signedHits, &failedWrites);
+    appImages++;
     if ([name rangeOfString:@"JGBSDK"].location != NSNotFound) [names appendString:@"JGBSDK "];
+    uint64_t segVm[64]; int segCount = 0; uint64_t textVm = 0;
+    const struct dyld_info_command *di = NULL;
+    const struct load_command *lc = (const struct load_command *)((const char *)mh + sizeof(struct mach_header_64));
+    for (uint32_t j = 0; j < mh->ncmds && lc->cmdsize >= 8; j++) {
+      if (lc->cmd == LC_SEGMENT_64 && segCount < 64) {
+        const struct segment_command_64 *seg = (const struct segment_command_64 *)lc;
+        segVm[segCount++] = seg->vmaddr;
+        if (strcmp(seg->segname, "__TEXT") == 0) textVm = seg->vmaddr;
+      } else if (lc->cmd == LC_DYLD_INFO_ONLY || lc->cmd == LC_DYLD_INFO) {
+        di = (const struct dyld_info_command *)lc;
+      }
+      lc = (const struct load_command *)((const char *)lc + lc->cmdsize);
+    }
+    if (di && textVm) {
+      parsedBindImages++;
+      LPScanBindOpcodesForExit(mh, di, segVm, segCount, textVm, &gRealExit, &gRealUnderExit);
+    }
   }
-  NSLog(@"[LeapInject] exit hook: patched=%d signed=%d mprotectFail=%d slots in %d app images (realExit=%p real_exit=%p page=%ld) %@",
-        patched, signedHits, failedWrites, scannedImages, realExit, realUnderExit, sysconf(_SC_PAGESIZE), names);
+
+  // 兜底：dlopen libSystem 直接 dlsym（可能被 interpose 成自己的函数，所以只在前一步没拿到时用）
+  if (!gRealExit || !gRealUnderExit) {
+    void *h = dlopen("/usr/lib/libSystem.B.dylib", RTLD_LAZY);
+    if (!h) h = dlopen("/usr/lib/system/libsystem_c.dylib", RTLD_LAZY);
+    if (h) {
+      void *e = dlsym(h, "exit"), *u = dlsym(h, "_exit");
+      if (e && e != (void *)&LPExitSpy && e != (void *)&LPExitSpyFast && !gRealExit) gRealExit = e;
+      if (u && u != (void *)&LPExitSpy && u != (void *)&LPExitSpyFast && !gRealUnderExit) gRealUnderExit = u;
+    }
+  }
+  if (gRealExit == (void *)&LPExitSpy || gRealExit == (void *)&LPExitSpyFast) gRealExit = NULL;
+  if (gRealUnderExit == (void *)&LPExitSpy || gRealUnderExit == (void *)&LPExitSpyFast) gRealUnderExit = NULL;
+
+  // 第二步：把所有镜像数据段里值等于真实 exit/_exit 的槽改写为拦截函数
+  int patched = 0, failedWrites = 0;
+  for (uint32_t i = 0; i < cnt; i++) {
+    const char *nm = _dyld_get_image_name(i);
+    if (!nm) continue;
+    NSString *name = [NSString stringWithUTF8String:nm];
+    if (![name hasPrefix:bundlePath] && ![name hasPrefix:bundlePathPrivate]) continue;
+    const struct mach_header_64 *mh = (const struct mach_header_64 *)_dyld_get_image_header(i);
+    if (!mh || mh->magic != MH_MAGIC_64) continue;
+    LPPatchSlotsInImage(mh, _dyld_get_image_vmaddr_slide(i), gRealExit, gRealUnderExit, &patched, &failedWrites);
+  }
+  NSLog(@"[LeapInject] exit hook: patched=%d mprotectFail=%d in %d app images (%d bind-parsed) (realExit=%p real_exit=%p page=%ld) %@",
+        patched, failedWrites, appImages, parsedBindImages, gRealExit, gRealUnderExit, sysconf(_SC_PAGESIZE), names);
 }
 
 static void LPAtExitLogger(void) {

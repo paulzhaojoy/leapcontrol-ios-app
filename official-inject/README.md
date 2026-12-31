@@ -270,3 +270,31 @@ python3 official-inject/pack_injected_ipa.py <完整官方IPA> <LeapInject.dylib
 
 - `signed>0, patched=0`：GOT 槽带 PAC，本轮不改写；等 `exit() intercepted` / `atexit handler` 捕获调用栈后再定策略；
 - `patched>0`：无签名槽已改写，若检测走该槽会进入 `exit() intercepted ...` 并挂起该线程。
+
+2026-12-31 23:09 实测（952cd3e 版，已不再崩）：
+
+```
+[LeapInject] loaded into official app 1.22.78
+[LeapInject] exit hook: patched=0 signed=0 mprotectFail=0 slots in 16 app images (realExit=0x0 real_exit=0x0 page=16384) JGBSDK
+```
+
+随后又是 `voluntary` 退出、`wait4 status=256`，且 `atexit handler` 未触发。两条结论：
+
+1. `dlsym(RTLD_DEFAULT, "exit")` / `dlsym(RTLD_NEXT, ...)` 拿到的是本 dylib 的 `__interpose` 替换函数（或 NULL），
+   所以 `realExit/realUnderExit` 是 `0x0`，一个槽也没改到；`__interpose` 同样没有作用到已绑定镜像的调用点；
+2. 退出走的是 `_exit(1)`（JGBSDK 的 `__la_symbol_ptr` 槽 vmaddr `0x40438` 绑定 `_exit`，主程序也导入 `_exit`），
+   不经过 `exit()`，所以 `atexit` 不触发。
+
+新版（本轮）：`LPScanBindOpcodesForExit` 解析 App 内各镜像的 `LC_DYLD_INFO(_ONLY)` bind opcode 表，找到绑定到
+`exit` / `_exit` 的槽并读其当前值 → 得到真实函数地址（官方包为 arm64，非 arm64e，无 PAC，槽即裸指针），
+再按 16K 页对齐 mprotect 把所有值等于真实 `exit`/`_exit` 的槽（含主程序 chained-fixups 里的同值槽）改写为
+`LPExitSpy` / `LPExitSpyFast`；拦截函数在 `status == 0` 时直接调用真实函数放行，`status != 0` 时打印调用栈后挂起该线程。
+
+日志形如：
+
+```
+[LeapInject] exit hook: patched=2 mprotectFail=0 in 16 app images (2 bind-parsed) (realExit=0x... real_exit=0x...) JGBSDK
+```
+
+预期下一步能看到 `[LeapInject] _exit() intercepted status=1 thread=main/bg` + 调用栈（定位 JGBSDK 哪个函数调用），
+若在后台线程挂起后 App 能正常进入界面，则直接可用；若卡黑屏，则按栈里的函数名做针对性绕过（swizzle 该方法）。
