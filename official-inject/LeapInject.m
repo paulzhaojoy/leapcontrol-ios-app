@@ -817,3 +817,68 @@ static void LPLoad(void) {
     });
   }
 }
+
+#pragma mark - Self-exit diagnostics (exit / _exit interpose)
+
+// 实测官方 1.22.78 在本机加载本 dylib 后：`[LeapInject] loaded into official app 1.22.78` 能打印出来，
+// 但进程随后主动退出（系统日志 RBSProcessExitContext| voluntary，wait4 status=256 即 exit(1)），
+// 不是崩溃也没有 .ips —— 典型的安全组件（如 JGBSDK 的越狱/Frida/注入检测）调用 exit(1)。
+//
+// 这里用 dyld interpose 拦截 exit / _exit：先把调用栈和已加载镜像写进系统日志（爱思实时日志可见），
+// 然后只把「调用退出的那个线程」永久挂起，不真正结束进程：
+//   1) 能拿到是谁（哪个镜像/函数）调用的 exit；
+//   2) 如果检测跑在后台线程，主线程会继续跑，App 反而可能正常进入界面。
+// 需要正式退出时删掉这段 interpose 即可。
+
+#import <execinfo.h>
+#import <mach-o/dyld.h>
+#import <unistd.h>
+
+static void LPLogExitBacktrace(NSString *tag, int status) {
+  void *frames[64];
+  int n = backtrace(frames, 64);
+  char **syms = backtrace_symbols(frames, n);
+  NSMutableString *m = [NSMutableString stringWithFormat:
+    @"[LeapInject] %@ status=%d thread=%@\n", tag, status, [NSThread isMainThread] ? @"main" : @"bg"];
+  if (syms) {
+    for (int i = 0; i < n; i++) [m appendFormat:@"  #%d %s\n", i, syms[i] ? syms[i] : "?"];
+    free(syms);
+  }
+  NSArray<NSString *> *callStack = [NSThread callStackSymbols];
+  if (callStack.count) {
+    [m appendString:@"  callStackSymbols:\n"];
+    for (NSString *line in callStack) [m appendFormat:@"    %@\n", line];
+  }
+  uint32_t cnt = _dyld_image_count();
+  [m appendFormat:@"  dyld images=%u:", cnt];
+  for (uint32_t i = 0; i < cnt; i++) {
+    const char *nm = _dyld_get_image_name(i);
+    const struct mach_header_64 *hdr = (const struct mach_header_64 *)_dyld_get_image_header(i);
+    [m appendFormat:@"\n    [%u] %s hdr=%p slide=%ld", i, nm ? nm : "?", hdr, (long)_dyld_get_image_vmaddr_slide(i)];
+  }
+  NSLog(@"%@", m);
+}
+
+static void LPExitSpy(int status) {
+  @autoreleasepool { LPLogExitBacktrace(@"exit() intercepted", status); }
+  for (;;) sleep(3600);
+}
+
+static void LPExitSpyFast(int status) {
+  @autoreleasepool { LPLogExitBacktrace(@"_exit() intercepted", status); }
+  for (;;) sleep(3600);
+}
+
+__attribute__((used)) static struct {
+  const void *replacement;
+  const void *replacee;
+} _lpinject_interpose_exit __attribute__((section("__DATA,__interpose"))) = {
+  (const void *)&LPExitSpy, (const void *)&exit
+};
+
+__attribute__((used)) static struct {
+  const void *replacement;
+  const void *replacee;
+} _lpinject_interpose__exit __attribute__((section("__DATA,__interpose"))) = {
+  (const void *)&LPExitSpyFast, (const void *)&_exit
+};

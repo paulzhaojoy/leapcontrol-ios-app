@@ -229,3 +229,17 @@ python3 official-inject/pack_injected_ipa.py <完整官方IPA> <LeapInject.dylib
   重打包 81.4MB；对产物 `check` 显示 `cryptid!=0 共 0 处`，并正确告警合成包自带的 1 处残页（`0xbe1000`）。
   桌面新 `LeapInject.dylib`（22:01 构建）检查：arm64 / MH_DYLIB / `LC_ID_DYLIB @executable_path/Frameworks/LeapInject.dylib` /
   minos 15.0 / 链接 Foundation、UIKit、WebKit、CoreGraphics、libobjc、libSystem、CoreFoundation。
+
+## 注入后「点开就闪退且无 .ips」的定位（2026-12-31 晚）
+
+用爱思助手「实时日志」抓官方 1.22.78 加载本 dylib 的启动过程，结论：
+
+- `[LeapInject] loaded into official app 1.22.78` 正常打印，AMFI 显示 `LeapInject.dylib` 经 `App Store Fast Path` 通过
+  —— 注入本身（TrollFools 或注入版 IPA）和 dylib 加载都没有问题；
+- 随后 `runningboardd` 记录 `termination reported by launchd (0, 0, 256)`、
+  `RBSProcessExitContext| voluntary`：进程是**自己调用 `exit(1)` 主动退出**，不是崩溃，所以没有 `.ips`；
+- 官方包内的安全组件（如 `JGBSDK`，带越狱/Frida/`DYLD_INSERT_LIBRARIES` 检测）在检测到注入后会走这一步。
+
+诊断手段（已加进 `LeapInject.m` 末尾）：用 `__DATA,__interpose` 拦截 `exit` / `_exit`，被调用时把
+`backtrace`、`callStackSymbols`、已加载镜像列表写进系统日志（爱思实时日志过滤 `LeapInject` 可见），
+然后只把调用线程挂起不真正退出——既能看到是谁调用的 `exit(1)`，若检测在后台线程执行，主线程还能继续启动 App。
