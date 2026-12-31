@@ -4,6 +4,7 @@
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
 > 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.57**）。变更日志按时间顺序追加在文末，最新为 **v0.1.83 / build 106**（魔搭服务端 **6.0.57**）。
+> 另有**官方零跑 App 注入改造**（`official-inject/`，2026-12-31 新增）：往官方 App（`com.leapmotor.developer` 1.22.78）注入 `LeapInject.dylib`，在官方 App 内提供「零控」悬浮球 → 面板读取官方登录态并推送到魔搭，同时可直接打开魔搭工作台，不再依赖零控 App。详见文末「官方 App 注入改造」与 [`official-inject/README.md`](official-inject/README.md)；App 主工程版本不变（仍 v0.1.83 / build 106）。
 
 ## 改了什么
 
@@ -615,3 +616,25 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | **0.1.81** | **104** | **通知点击立即进入消息并带登录态打开官方 H5（强制 sr=app/兼容 LMGetID1 Promise）；App 行程轨迹与长图车速色阶统一为魔搭红慢绿快 5 档** |
 | **0.1.82** | **105** | **官方 UGC 资讯/动态详情页隐藏「下载App」底栏并补齐「写评论...」底栏与评论数；补社区 H5 LeapJSBridge 版本/媒体桥接** |
 | **0.1.83** | **106** | **修复官方UGC详情页写评论报「评论对象不存在」：资讯按 commentStatus 控制写评论入口；/comment/save 表单对齐官方 13 字段（pid=-1/apiCommentId=0/deviceId/token）** |
+
+
+## 增补：官方 App 注入改造（LeapInject）—— 完全用官方 App 提供凭据（2026-12-31）
+
+> 新增目录 `official-inject/`，详见 [`official-inject/README.md`](official-inject/README.md)。App 主工程与魔搭服务端无改动（仍 v0.1.83 / build 106、魔搭 6.0.57）。
+
+- 目标：不再使用零控 App；官方零跑 App（`com.leapmotor.developer` 1.22.78）同时作为魔搭云端采集的登录凭据来源和记录/统计入口。
+- 方案：往官方 IPA 注入 `Frameworks/LeapInject.dylib`（主程序增加 `LC_LOAD_DYLIB @executable_path/Frameworks/LeapInject.dylib`，ad-hoc 重签后重打包）。
+- 功能：
+  - 可拖动「零控」悬浮球 → 全屏面板（原生栏「关闭 / 零控 · 记录与统计 / 同步凭据」+ 内嵌 `home.html`，空白区域点击穿透到官方 App）；
+  - 面板内填魔搭服务地址、管理密码（`X-Tracker-Secret`）、可选手机号 / VIN、自动同步开关，存 `NSUserDefaults`；
+  - 「同步凭据到魔搭」：runtime 读取 `LMLoginToolsManager` / `LMLoginDataServiceManager` 旧 token，`LMVLocalLoginManager → LMVLocalLoginInfoManager.localLocalInfo → LMVLocalLoginModel` 新网关 accessToken / refreshToken / signR2 / signR3 / HKDFDeriveKey，以及 `LPMDeviceIDManager getDeviceID`；按与魔搭 `derive_sign_key` 相同口径（JWT 第三段 XOR r2 XOR r3）派生 signKey（失败回退 HKDFDeriveKey），拼 `raw_auth`（顶层 + 内嵌 `newAuth`）POST `{魔搭地址}/api/session/import`（头 `X-Tracker-Secret`）；
+  - 「打开魔搭工作台」：WKWebView 打开魔搭页面，并用 `WKUserScript` 预先写入 `localStorage/sessionStorage` 的 `leapauto_tracker_secret_v1`，魔搭页面自动解锁；
+  - 前台启动 / 回到前台与每 5 分钟自动同步（20 秒节流）；
+  - 面板「同步诊断」展示 `oldSource / oldTokenLen / oldRefreshLen / account / newTokenLen / newRefreshLen / signKeyLen / signKeySource / device / phone / diag` 与云端响应详情，便于官方 App 升级后核对字段是否变化。
+- 工具：
+  - `official-inject/LeapInject.m`；`home.html` → `gen_home_html.py` → `home_html.h`（C 字符串内嵌）；
+  - `official-inject/inject_macho.py`：不移动已有数据，直接在 Mach-O 头部 padding 写入 `LC_LOAD_DYLIB`（本机实测：cmds_end 0x3ce0 → 0x3d28，ncmds 148 → 149，`__text` 字节不变，重复执行幂等）；
+  - `official-inject/build_injected_ipa.sh`（仅 macOS：生成头文件 → `xcrun --sdk iphoneos clang` 编译 arm64 / iOS 15+ dylib → 解包 IPA → 注入 → 沿用原 entitlements ad-hoc 重签 → 重打包）；
+  - CI：`.github/workflows/official-inject.yml`（Actions 手动填 `ipa_url` 下载官方原始 IPA，产物为 artifact `leapmotorCarOwner-injected`）；`codemagic.yaml` 新增 `official-inject` workflow（需在 Codemagic 环境变量设置 `OFFICIAL_IPA_URL`）。
+- 验证状态：`inject_macho.py` / `gen_home_html.py` 本地运行通过；`home.html` 内联 JS `node --check` 通过；`home_html.h` 解码回读与原 HTML 字节一致；bash / Python / YAML 语法检查通过。**`LeapInject.dylib` 需在 macOS Xcode 工具链上编译**（本地 Windows 无法编译），首次构建后按面板「同步诊断」确认官方登录管理器字段是否命中（`diag` 全 N = 类名不符；diag 有 Y 但 Token 长度为 0 = 属性名不符）。
+- 安装：产物为 ad-hoc 重签，需用爱思助手 / Sideloadly / AltStore 等以个人证书重签后安装；与官方 App 同 bundle id（`com.leapmotor.developer`），安装前需卸载官方 App，装好后重新登录一次官方账号。

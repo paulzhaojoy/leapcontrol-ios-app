@@ -1,0 +1,38 @@
+name: Official App Inject IPA
+
+# 把 LeapInject.dylib 注入官方零跑 IPA 并重新打包（macOS runner 上编译 + ad-hoc 重签）。
+# 触发: Actions -> Official App Inject IPA -> Run workflow，填写官方原始 IPA 的 https 直链。
+on:
+  workflow_dispatch:
+    inputs:
+      ipa_url:
+        description: '原始官方 IPA 直链（https，GitHub Release 资产 / 对象存储均可）'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  inject:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download official IPA
+        env:
+          IPA_URL: ${{ inputs.ipa_url }}
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --retry-delay 2 -o "$RUNNER_TEMP/official.ipa" "$IPA_URL"
+          ls -lh "$RUNNER_TEMP/official.ipa"
+      - name: Build & inject LeapInject.dylib
+        run: |
+          set -euo pipefail
+          bash official-inject/build_injected_ipa.sh "$RUNNER_TEMP/official.ipa" "$RUNNER_TEMP/leapmotorCarOwner-injected.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: leapmotorCarOwner-injected
+          path: ${{ runner.temp }}/leapmotorCarOwner-injected.ipa
+          if-no-files-found: error
+          retention-days: 14

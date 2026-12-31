@@ -27,3 +27,27 @@ workflows:
           pnpm package:ios
     artifacts:
       - app/ios/build/*.ipa
+  official-inject:
+    name: Official Leapmotor App Inject IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+    scripts:
+      - name: Download official IPA
+        script: |
+          set -euxo pipefail
+          if [ -z "${OFFICIAL_IPA_URL:-}" ]; then
+            echo "请先在 Codemagic 环境变量中设置 OFFICIAL_IPA_URL（原始官方 IPA 的 https 直链）"
+            exit 1
+          fi
+          cd "$CM_BUILD_DIR"
+          curl -fL --retry 3 --retry-delay 2 -o official.ipa "$OFFICIAL_IPA_URL"
+          ls -lh official.ipa
+      - name: Build injected IPA
+        script: |
+          set -euxo pipefail
+          cd "$CM_BUILD_DIR"
+          bash official-inject/build_injected_ipa.sh official.ipa official-inject/build/leapmotorCarOwner-injected.ipa
+    artifacts:
+      - official-inject/build/*.ipa
