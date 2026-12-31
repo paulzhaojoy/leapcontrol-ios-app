@@ -532,9 +532,13 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   .ov-progress-bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.1); overflow: hidden; }
   .ov-progress-fill { height: 100%; width: 0; border-radius: 3px; background: #38bdf8; transition: width 0.15s; }
   .charge-month-row > td { padding: 11px 8px 7px; background: rgba(255,255,255,0.02); border-bottom: 1px solid var(--border-soft); white-space: normal; }
-  .charge-month-inner { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+  .charge-month-inner { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; cursor: pointer; user-select: none; }
+  .charge-month-row:hover > td { background: rgba(255,255,255,0.05); }
+  .charge-month-caret { display: inline-block; width: 11px; font-size: 10px; color: var(--text-sub); transition: transform 0.16s ease; }
+  .charge-month-caret.open { transform: rotate(90deg); color: #4ade80; }
   .charge-month-title { font-size: 12.5px; font-weight: 700; color: var(--text-main); }
   .charge-month-sum { margin-left: auto; color: var(--text-sub); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .health-month-row > td { padding: 9px 10px 6px; }
   .charge-cross-month { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 600; color: var(--accent-blue); background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.32); vertical-align: 1px; }
   .charge-summary { cursor: pointer; transition: background 0.12s; }
   .charge-summary:hover { background: rgba(255,255,255,0.05); }
@@ -4065,6 +4069,8 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   });
 
   const chargeOpenIds = new Set();
+  const chargeCollapsedMonths = new Set();
+  const healthCollapsedGroups = new Set();
   const chargeTrackOn = { power: true, temp: true, cltc: true };
   let chargeLedgerCache = null;
   let chargeAcPricing = null;
@@ -4267,11 +4273,13 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
       if (!monthGroups.has(key)) monthGroups.set(key, []);
       monthGroups.get(key).push(c);
     }
-    const rows = [...monthGroups].map(([key, group]) => {
+    const rows = [...monthGroups].map(([monthKey, group]) => {
       const kwh = group.reduce((s, c) => s + Number(c.energy_kwh || 0), 0);
       const cost = group.reduce((s, c) => s + ((c.ext && c.ext.cost_cny != null && isFinite(Number(c.ext.cost_cny))) ? Number(c.ext.cost_cny) : 0), 0);
-      const head = '<tr class="charge-month-row"><td colspan="11"><div class="charge-month-inner">'
-        + '<span class="charge-month-title">' + chargeMonthLabel(key) + '</span>'
+      const monthCollapsed = chargeCollapsedMonths.has(monthKey);
+      const head = '<tr class="charge-month-row" data-month="' + escHtml(monthKey) + '"><td colspan="11"><div class="charge-month-inner">'
+        + '<span class="charge-month-caret' + (monthCollapsed ? '' : ' open') + '">▸</span>'
+        + '<span class="charge-month-title">' + chargeMonthLabel(monthKey) + '</span>'
         + '<span class="tag-slow">' + group.length + ' 次</span>'
         + '<span class="charge-month-sum">充入 ' + kwh.toFixed(1) + ' kWh · 费用 ¥' + cost.toFixed(2) + '</span></div></td></tr>';
       return head + group.map(c => {
@@ -4329,7 +4337,7 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
         : null);
       const crossMonth = chargeMonthKey(c.start_time_ms) !== chargeMonthKey(Math.max(Number(c.start_time_ms) || 0, Number(c.end_time_ms) || 0))
         ? '<span class="charge-cross-month">跨月</span>' : '';
-      const summary = '<tr class="charge-summary' + (isOpen ? ' open' : '') + '" data-ref="' + ref + '">'
+      const summary = '<tr class="charge-summary' + (isOpen ? ' open' : '') + '" data-ref="' + ref + '" data-month="' + escHtml(monthKey) + '"' + (monthCollapsed ? ' style="display:none"' : '') + '>'
         + '<td><span class="charge-caret">▸</span></td>'
         + '<td class="charge-time-cell">' + escHtml(fmtDateTimeFull(c.start_time_ms) + "~" + fmtDateTimeFull(c.end_time_ms)) + crossMonth + '</td>'
         + '<td>' + escHtml(chargeFmtDur(durMin)) + '</td>'
@@ -4341,7 +4349,7 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
         + '<td>' + (cltcGain != null ? "+" + Number(cltcGain).toFixed(0) + " km" : "—") + '</td>'
         + '<td>' + (e.dynamic_range_gain_km != null ? "+" + Number(e.dynamic_range_gain_km).toFixed(0) + " km" : "—") + '</td>'
         + '<td title="按充入电量 ÷ ΔSOC ÷ 标称容量估算，多次有效充电取加权均值">' + (e.soh_pct != null ? chargeNumTxt(e.soh_pct, 1, "%") : '—') + '</td></tr>';
-      const detail = '<tr class="charge-detail-row" data-detail="' + ref + '"' + (isOpen ? '' : ' style="display:none"') + '><td colspan="11">'
+      const detail = '<tr class="charge-detail-row" data-detail="' + ref + '" data-month="' + escHtml(monthKey) + '"' + ((isOpen && !monthCollapsed) ? '' : ' style="display:none"') + '><td colspan="11">'
         + '<div class="charge-detail-inner">'
         + '<div class="charge-detail-head"><b>' + escHtml(fmtDateTimeFull(c.start_time_ms) + "~" + fmtDateTimeFull(c.end_time_ms)) + '</b>'
         + '<span style="color:var(--text-sub);font-size:11.5px">再次点击上方简要行可收起</span></div>'
@@ -4382,6 +4390,24 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   });
 
   $("chargeModalBody").addEventListener("click", async function(ev) {
+    const monthRow = ev.target.closest("tr.charge-month-row[data-month]");
+    if (monthRow) {
+      const monthKey = monthRow.dataset.month;
+      const willCollapse = !chargeCollapsedMonths.has(monthKey);
+      if (willCollapse) chargeCollapsedMonths.add(monthKey); else chargeCollapsedMonths.delete(monthKey);
+      const caret = monthRow.querySelector(".charge-month-caret");
+      if (caret) caret.classList.toggle("open", !willCollapse);
+      document.querySelectorAll('#chargeModalBody tr[data-month="' + monthKey + '"]').forEach(tr => {
+        if (tr === monthRow) return;
+        if (tr.classList.contains("charge-detail-row")) {
+          const ref = Number(tr.dataset.detail);
+          tr.style.display = (!willCollapse && chargeOpenIds.has(ref)) ? "table-row" : "none";
+        } else {
+          tr.style.display = willCollapse ? "none" : "";
+        }
+      });
+      return;
+    }
     const bar = ev.target.closest("[data-bill]");
     if (bar) {
       const act = ev.target.dataset.act;
@@ -4605,8 +4631,8 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
     $("healthModalBody").textContent = "正在读取驻车掉电与每日健康快照...";
     try {
       const [dr, hs, lv] = await Promise.all([
-        apiFetch("./api/parked-drains?limit=30"),
-        apiFetch("./api/health-snapshots?limit=30"),
+        apiFetch("./api/parked-drains?limit=200"),
+        apiFetch("./api/health-snapshots?limit=120"),
         apiFetch("./api/parked-drains/live").catch(e => ({ active: false, error: e.message }))
       ]);
       const drains = (dr && Array.isArray(dr.items)) ? dr.items : [];
@@ -4649,12 +4675,40 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
           '<div style="color:var(--text-muted);font-size:11px;margin-top:9px;">实时观察不写库；累计掉电达到 0.1% SOC 且满足时长门槛后，才会写入下方归档表。' + (w.range_baseline_incomplete ? ' 起点剩余续航自本次升级后首次采样开始记录，此前变化无法回溯。' : '') + '</div>' +
           '</div>';
       }
-      html += '<h4 style="margin-bottom:8px;">1. 最近锁车静置 / 哨兵掉电记录</h4>';
+      // 按月分组的折叠表头：与充电账本月分组共用 .charge-month-row 样式，点击展开/收起整月
+      const ymOfMs = (ms) => {
+        const d = new Date(Number(ms || 0) + 8 * 3600000);
+        return d.getUTCFullYear() + "-" + pad2(d.getUTCMonth() + 1);
+      };
+      const ymLabel = (ym) => ym.slice(0, 4) + "年" + Number(ym.slice(5)) + "月";
+      const healthMonthHead = (kind, ym, count, sumTxt, cols) => {
+        const key = kind + ":" + ym;
+        const collapsed = healthCollapsedGroups.has(key);
+        return '<tr class="charge-month-row health-month-row" data-health-toggle="' + kind + '" data-month="' + escHtml(ym) + '"><td colspan="' + cols + '"><div class="charge-month-inner">'
+          + '<span class="charge-month-caret' + (collapsed ? '' : ' open') + '">▸</span>'
+          + '<span class="charge-month-title">' + ymLabel(ym) + '</span>'
+          + '<span class="tag-slow">' + count + ' 条</span>'
+          + '<span class="charge-month-sum">' + sumTxt + '</span></div></td></tr>';
+      };
+      const healthMonthAttr = (kind, ym) => {
+        const key = kind + ":" + ym;
+        return ' data-health-key="' + escHtml(key) + '"' + (healthCollapsedGroups.has(key) ? ' style="display:none"' : '');
+      };
+      html += '<h4 style="margin-bottom:8px;">1. 最近锁车静置 / 哨兵掉电记录（按月折叠）</h4>';
       if (!drains.length) {
         html += '<div style="color:var(--text-muted);margin-bottom:18px;">暂无长时驻车掉电记录</div>';
       } else {
-        html += '<table class="data-table" style="margin-bottom:20px;"><thead><tr><th>静置时段</th><th style="white-space:nowrap;">时长</th><th>SOC 变化</th><th>剩余续航变化</th><th style="white-space:nowrap;">驻车最低电池温</th><th style="white-space:nowrap;">哨兵占比</th></tr></thead><tbody>' +
-          drains.map(d => {
+        const drainGroups = new Map();
+        for (const d of drains) {
+          const ym = ymOfMs(d.start_time_ms);
+          if (!drainGroups.has(ym)) drainGroups.set(ym, []);
+          drainGroups.get(ym).push(d);
+        }
+        let drainRows = '';
+        for (const [ym, group] of drainGroups) {
+          const monthDrop = group.reduce((s2, d) => s2 + Number(d.soc_drop_pct || 0), 0);
+          drainRows += healthMonthHead("drain", ym, group.length, "累计掉电 " + monthDrop.toFixed(1) + "%", 6);
+          drainRows += group.map(d => {
             const drop = Number(d.soc_drop_pct || 0);
             const socSpan = (d.start_soc != null && d.end_soc != null)
               ? Number(d.start_soc).toFixed(1) + '% → ' + Number(d.end_soc).toFixed(1) + '%'
@@ -4671,7 +4725,7 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
               : '';
             const rangeDropColor = rangeDrop != null && rangeDrop < 0 ? '#86efac' : '#fca5a5';
             const tempTxt = d.min_battery_temp_c != null ? Number(d.min_battery_temp_c).toFixed(1) + ' °C' : '--';
-            return '<tr><td>' + fmtParkedPeriodHtml(d.start_time_ms, d.end_time_ms) +
+            return '<tr' + healthMonthAttr("drain", ym) + '><td>' + fmtParkedPeriodHtml(d.start_time_ms, d.end_time_ms) +
               '</td><td style="white-space:nowrap;">' + Number(d.duration_hours || 0).toFixed(1) + ' h</td><td>' +
               '<span style="white-space:nowrap;">' + socSpan + '</span> ' +
               '<span style="white-space:nowrap;color:' + dropColor + ';">' + dropTxt + '</span> ' +
@@ -4679,23 +4733,52 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
               '</td><td style="white-space:nowrap;">' + rangeSpan + (rangeDropTxt ? ' <span style="color:' + rangeDropColor + ';">' + rangeDropTxt + '</span>' : '') + '</td>' +
               '<td style="white-space:nowrap;">' + tempTxt + '</td>' +
               '<td style="white-space:nowrap;">' + Math.round((Number(d.sentry_active_ratio) || 0) * 100) + '%</td></tr>';
-          }).join("") + '</tbody></table>';
+          }).join("");
+        }
+        html += '<table class="data-table" style="margin-bottom:20px;"><thead><tr><th>静置时段</th><th style="white-space:nowrap;">时长</th><th>SOC 变化</th><th>剩余续航变化</th><th style="white-space:nowrap;">驻车最低电池温</th><th style="white-space:nowrap;">哨兵占比</th></tr></thead><tbody>' +
+          drainRows + '</tbody></table>';
       }
-      html += '<h4 style="margin-bottom:8px;">2. 每日四轮胎压与动力电池最低温快照</h4>' +
+      html += '<h4 style="margin-bottom:8px;">2. 每日四轮胎压与动力电池最低温快照（按月折叠）</h4>' +
         '<div style="color:var(--text-muted);font-size:12px;margin:-4px 0 8px;">电池最低温按自然日汇总行车、驻车与充电采样取最低值；胎压仅在车辆上报时记录，未上报显示 --（不影响温度记录）。</div>';
       if (!snaps.length) {
         html += '<div style="color:var(--text-muted);">暂无每日健康趋势快照</div>';
       } else {
         const fmtP = (v) => v != null ? (Number(v) / 100).toFixed(2) + " bar" : "--";
+        const snapGroups = new Map();
+        for (const s of snaps) {
+          const ym = String(s.day_key || "").slice(0, 7);
+          if (!/^\d{4}-\d{2}$/.test(ym)) continue;
+          if (!snapGroups.has(ym)) snapGroups.set(ym, []);
+          snapGroups.get(ym).push(s);
+        }
+        let snapRows = '';
+        for (const [ym, group] of snapGroups) {
+          const temps = group.map(s => s.min_battery_temp_c).filter(v => v != null && isFinite(Number(v))).map(Number);
+          const minTxt = temps.length ? "月最低 " + Math.min(...temps).toFixed(1) + " °C" : "月最低 --";
+          snapRows += healthMonthHead("snap", ym, group.length, minTxt, 4);
+          snapRows += group.map(s => '<tr' + healthMonthAttr("snap", ym) + '><td>' + escHtml(s.day_key) + '</td><td>' + fmtP(s.lf_kpa) + ' / ' + fmtP(s.rf_kpa) + '</td><td>' +
+            fmtP(s.lr_kpa) + ' / ' + fmtP(s.rr_kpa) + '</td><td>' + (s.min_battery_temp_c != null ? Number(s.min_battery_temp_c).toFixed(1) + ' °C' : '--') + '</td></tr>').join("");
+        }
         html += '<table class="data-table"><thead><tr><th>日期</th><th>左前/右前</th><th>左后/右后</th><th>电池最低温</th></tr></thead><tbody>' +
-          snaps.map(s => '<tr><td>' + escHtml(s.day_key) + '</td><td>' + fmtP(s.lf_kpa) + ' / ' + fmtP(s.rf_kpa) + '</td><td>' +
-            fmtP(s.lr_kpa) + ' / ' + fmtP(s.rr_kpa) + '</td><td>' + (s.min_battery_temp_c != null ? Number(s.min_battery_temp_c).toFixed(1) + ' °C' : '--') + '</td></tr>').join("") +
-          '</tbody></table>';
+          snapRows + '</tbody></table>';
       }
       $("healthModalBody").innerHTML = html;
     } catch (err) {
       $("healthModalBody").textContent = "读取失败：" + err.message;
     }
+  });
+
+  $("healthModalBody").addEventListener("click", function(ev) {
+    const head = ev.target.closest("tr[data-health-toggle]");
+    if (!head) return;
+    const key = head.dataset.healthToggle + ":" + head.dataset.month;
+    const willCollapse = !healthCollapsedGroups.has(key);
+    if (willCollapse) healthCollapsedGroups.add(key); else healthCollapsedGroups.delete(key);
+    const caret = head.querySelector(".charge-month-caret");
+    if (caret) caret.classList.toggle("open", !willCollapse);
+    document.querySelectorAll("#healthModalBody tr[data-health-key]").forEach(tr => {
+      if (tr.dataset.healthKey === key) tr.style.display = willCollapse ? "none" : "";
+    });
   });
 
   function redactStatusForAdminDisplay(st) {
@@ -4733,12 +4816,10 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
     const frame = $("officialStatsFrame");
     frame.onload = () => {
       try {
+        // 官方统计页内右上角不再显示「关闭」按钮（原「返回行程工作台」链接）：隐藏该链接，
+        // 关闭弹窗使用弹窗外层 × / 点击遮罩 / Esc，页内右上角仅保留「刷新」。
         const back = frame.contentDocument && frame.contentDocument.querySelector('.top-actions a[href="./"]');
-        if (back) {
-          back.textContent = "关闭";
-          back.href = "#";
-          back.addEventListener("click", ev => { ev.preventDefault(); closeOfficialStatsModal(); });
-        }
+        if (back) back.style.display = "none";
       } catch (_e) {}
     };
     frame.src = "./official-stats?t=" + Date.now();
