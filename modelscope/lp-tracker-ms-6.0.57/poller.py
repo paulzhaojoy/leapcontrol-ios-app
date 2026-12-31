@@ -519,7 +519,7 @@ class TripSegmentProcessor:
                         self._parked_watch_by_vin[vin] = pw
                 except Exception:
                     pass
-            elif cur_charge_state not in (1, 2, 4, 6):
+            elif cur_charge_state not in (1, 6):
                 # 蓝绿热部署或硬崩溃重启兜底：旧容器尚未停机刷盘时，自动从上一趟已完结行程终点（或最近停充终点）无缝恢复驻车起点
                 try:
                     fallback_pw = self.db.get_latest_parked_baseline_from_trips(
@@ -1526,8 +1526,9 @@ class TripSegmentProcessor:
                 self._parked_watch_by_vin.pop(vin, None)
             return
 
-        # 驻车态但开始插枪充电 / 预约等待 -> 先结算插枪前的静置掉电（避免整晚开哨兵后次日直接插枪导致掉电账单丢失），再清理基线
-        if sample.charge_state in (1, 2, 4, 6):
+        # 仅真正充电中（1）或对外放电（6）才结算并清理驻车基线；
+        # 插枪预约等待（4）与已充满未拔枪（2）仍属于驻车静置状态，继续累计掉电观察。
+        if sample.charge_state in (1, 6):
             if watch is not None:
                 _accumulate_sentry(watch, max(int(watch["last_ts_ms"]), event_ts), None)
                 _flush_watch(watch, int(watch["last_ts_ms"]), float(watch["last_soc"]))
@@ -1577,6 +1578,44 @@ class TripSegmentProcessor:
         if (event_ts - int(watch["last_flushed_ms"])) >= 6 * 3_600_000 and (float(watch["start_soc"]) - sample.soc) >= 0.1:
             if _flush_watch(watch, int(watch["last_ts_ms"]), sample.soc):
                 watch["last_flushed_ms"] = event_ts
+
+    def parked_watch_snapshot(self, vin: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """只读返回当前内存中的驻车观察基线（不落库、不触发归档），供 Web 展示实时掉电。"""
+        clean_vin = (vin or "").strip()
+        if not clean_vin:
+            return None
+        watch = self._parked_watch_by_vin.get(clean_vin)
+        if not watch:
+            return None
+        start_ts = int(watch.get("start_ts_ms") or 0)
+        last_ts = int(watch.get("last_ts_ms") or 0)
+        start_soc = watch.get("start_soc")
+        cur_soc = watch.get("last_soc")
+        start_range = watch.get("start_range_km")
+        cur_range = watch.get("last_range_km")
+        total_ms = int(watch.get("sentry_total_ms") or 0)
+        if total_ms > 0:
+            sentry_ratio = float(watch.get("sentry_on_ms") or 0) / total_ms
+        elif int(watch.get("sentry_samples_total") or 0) > 0:
+            sentry_ratio = float(watch.get("sentry_samples_on") or 0) / float(watch["sentry_samples_total"])
+        else:
+            sentry_ratio = 0.0
+        return {
+            "start_ts_ms": start_ts,
+            "last_ts_ms": last_ts,
+            "last_flushed_ms": int(watch.get("last_flushed_ms") or 0),
+            "start_soc": round(float(start_soc), 2) if start_soc is not None else None,
+            "current_soc": round(float(cur_soc), 2) if cur_soc is not None else None,
+            "soc_drop_pct": round(float(start_soc) - float(cur_soc), 2) if start_soc is not None and cur_soc is not None else None,
+            "start_range_km": round(float(start_range), 1) if start_range is not None else None,
+            "current_range_km": round(float(cur_range), 1) if cur_range is not None else None,
+            "range_drop_km": round(float(start_range) - float(cur_range), 1) if start_range is not None and cur_range is not None else None,
+            "range_baseline_incomplete": bool(watch.get("range_baseline_incomplete")),
+            "duration_hours": round(max(0, last_ts - start_ts) / 3_600_000.0, 2) if start_ts > 0 and last_ts > 0 else None,
+            "sentry_active_ratio": round(max(0.0, min(1.0, sentry_ratio)), 3),
+            "min_battery_temp_c": watch.get("min_temp_c"),
+            "odometer_km": watch.get("odometer_km"),
+        }
 
     def _observe_daily_health_snapshot(self, sample: TelemetrySample, effective_driving: bool) -> None:
         """按自然日摘取动力电池最低温（行车/驻车/充电均参与）与行车态胎压快照。"""
@@ -2095,41 +2134,7 @@ class BackgroundTrackPoller:
 
     def parked_watch_snapshot(self, vin: Optional[str] = None) -> Optional[Dict[str, Any]]:
         """只读返回当前内存中的驻车观察基线（不落库、不触发归档），供 Web 展示实时掉电。"""
-        clean_vin = (vin or "").strip()
-        if not clean_vin:
-            return None
-        watch = self.processor._parked_watch_by_vin.get(clean_vin)
-        if not watch:
-            return None
-        start_ts = int(watch.get("start_ts_ms") or 0)
-        last_ts = int(watch.get("last_ts_ms") or 0)
-        start_soc = watch.get("start_soc")
-        cur_soc = watch.get("last_soc")
-        start_range = watch.get("start_range_km")
-        cur_range = watch.get("last_range_km")
-        total_ms = int(watch.get("sentry_total_ms") or 0)
-        if total_ms > 0:
-            sentry_ratio = float(watch.get("sentry_on_ms") or 0) / total_ms
-        elif int(watch.get("sentry_samples_total") or 0) > 0:
-            sentry_ratio = float(watch.get("sentry_samples_on") or 0) / float(watch["sentry_samples_total"])
-        else:
-            sentry_ratio = 0.0
-        return {
-            "start_ts_ms": start_ts,
-            "last_ts_ms": last_ts,
-            "last_flushed_ms": int(watch.get("last_flushed_ms") or 0),
-            "start_soc": round(float(start_soc), 2) if start_soc is not None else None,
-            "current_soc": round(float(cur_soc), 2) if cur_soc is not None else None,
-            "soc_drop_pct": round(float(start_soc) - float(cur_soc), 2) if start_soc is not None and cur_soc is not None else None,
-            "start_range_km": round(float(start_range), 1) if start_range is not None else None,
-            "current_range_km": round(float(cur_range), 1) if cur_range is not None else None,
-            "range_drop_km": round(float(start_range) - float(cur_range), 1) if start_range is not None and cur_range is not None else None,
-            "range_baseline_incomplete": bool(watch.get("range_baseline_incomplete")),
-            "duration_hours": round(max(0, last_ts - start_ts) / 3_600_000.0, 2) if start_ts > 0 and last_ts > 0 else None,
-            "sentry_active_ratio": round(max(0.0, min(1.0, sentry_ratio)), 3),
-            "min_battery_temp_c": watch.get("min_temp_c"),
-            "odometer_km": watch.get("odometer_km"),
-        }
+        return self.processor.parked_watch_snapshot(vin)
 
     def live_vehicle_snapshot(self, vin: Optional[str] = None) -> Optional[Dict[str, Any]]:
         """从内存最新采样快照构建实时车况摘要（0 数据库查询、0 零跑接口调用）。"""

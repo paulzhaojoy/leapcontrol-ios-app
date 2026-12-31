@@ -4659,9 +4659,114 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
   });
 
+  // ===== 驻车实时掉电观察卡片（始终渲染：观察中 / 等待观察 / 暂不可用）=====
+  let healthLiveTimer = null;
+  let healthLiveLoading = false;
+
+  function stopHealthLiveTimer() {
+    if (healthLiveTimer) { clearInterval(healthLiveTimer); healthLiveTimer = null; }
+  }
+
+  function healthLiveInactiveText(lv) {
+    const live = (lv && lv.live_vehicle) || {};
+    const reason = (lv && lv.reason) || "";
+    if (reason === "driving" || live.is_driving) return "车辆正在行驶，驻车观察已暂停；停车锁车并完成一次云端采样后自动开始记录。";
+    if (reason === "charging" || live.charge_state === 1) return "车辆正在充电，充电期间不做驻车掉电观察；拔枪静置并完成一次云端采样后自动恢复。";
+    if (reason === "charged" || live.charge_state === 2) return "车辆已充满（充电枪可能仍连接），属于驻车静置状态；云端完成下一次驻车采样后会自动开始掉电观察。";
+    if (reason === "scheduled" || live.charge_state === 4) return "车辆已插枪、正在等待预约充电开始（尚未充电），仍属于驻车静置；云端完成下一次驻车采样后会自动开始掉电观察。";
+    if (reason === "discharging" || live.charge_state === 6) return "车辆处于对外放电状态，暂不做驻车掉电观察；停止放电并静置后自动恢复。";
+    if (reason === "no_sample") return "云端尚未获取到最新车况采样（服务可能刚唤醒或重启），通常完成首次轮询（1 分钟内）后自动开始观察。";
+    if (reason === "no_vin") return "云端尚未绑定车辆 VIN，无法开始驻车观察。";
+    return "车辆已驻车，等待云端完成下一次驻车采样后自动开始观察。";
+  }
+
+  function renderHealthLiveHtml(lv) {
+    const live = (lv && lv.live_vehicle) || {};
+    const updatedTxt = "更新于 " + fmtHHMMSS((lv && lv.server_ts_ms) || Date.now());
+    const refreshBtn = '<button id="healthLiveRefreshBtn" type="button" title="立即刷新实时驻车观察" style="margin-left:8px;padding:2px 9px;border-radius:999px;border:1px solid var(--border-soft);background:var(--bg-inset);color:var(--text-sub);font-size:11px;cursor:pointer;">刷新</button>';
+    if (lv && lv.error) {
+      return '<div style="margin-bottom:18px;padding:12px 14px;border-radius:10px;background:var(--bg-inset);border:1px solid var(--border-soft);">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">' +
+        '<strong style="font-size:13px;color:var(--text-sub);">⚠️ 当前驻车实时掉电（观察中）</strong>' +
+        '<span style="font-size:11px;color:var(--text-muted);white-space:nowrap;">' + updatedTxt + refreshBtn + '</span></div>' +
+        '<div style="font-size:12px;color:var(--text-muted);">实时驻车观察暂不可用：' + escHtml(lv.error) + '</div></div>';
+    }
+    if (lv && lv.active && lv.watch) {
+      const w = lv.watch;
+      const drop = w.soc_drop_pct != null ? Number(w.soc_drop_pct) : 0;
+      const dur = w.duration_hours != null ? Number(w.duration_hours) : 0;
+      const socSpan = (w.start_soc != null && w.current_soc != null)
+        ? Number(w.start_soc).toFixed(1) + '% → ' + Number(w.current_soc).toFixed(1) + '%'
+        : '--';
+      const dropTxt = (drop >= 0 ? '-' : '+') + Math.abs(drop).toFixed(1) + '%';
+      const dropColor = drop >= 0 ? '#fca5a5' : '#86efac';
+      const rangeSpan = (w.start_range_km != null && w.current_range_km != null)
+        ? Number(w.start_range_km).toFixed(0) + ' km → ' + Number(w.current_range_km).toFixed(0) + ' km'
+        : (w.current_range_km != null || live.remaining_range_km != null
+          ? Number(w.current_range_km != null ? w.current_range_km : live.remaining_range_km).toFixed(0) + ' km'
+          : '--');
+      const rangeDrop = w.range_drop_km != null ? Number(w.range_drop_km) : 0;
+      const rangeDropTxt = (rangeDrop >= 0 ? '-' : '+') + Math.abs(rangeDrop).toFixed(0) + ' km';
+      const rangeDropColor = rangeDrop >= 0 ? '#fca5a5' : '#86efac';
+      const tempTxt = w.min_battery_temp_c != null ? Number(w.min_battery_temp_c).toFixed(1) + ' °C' : '--';
+      const sentryTxt = Math.round((Number(w.sentry_active_ratio) || 0) * 100) + '%';
+      return '<div style="margin-bottom:18px;padding:12px 14px;border-radius:10px;background:var(--bg-inset);border:1px solid var(--border-soft);">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:9px;">' +
+        '<strong style="font-size:13px;">🟢 当前驻车实时掉电（观察中）</strong>' +
+        '<span style="font-size:11px;color:var(--text-muted);white-space:nowrap;">仅展示 · 不计入归档</span></div>' +
+        '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:9px;font-size:12px;">' +
+        '<div><div style="color:var(--text-muted);margin-bottom:3px;">驻车起点</div><div>' + escHtml(fmtDateTimeFull(w.start_ts_ms)) + '</div></div>' +
+        '<div><div style="color:var(--text-muted);margin-bottom:3px;">已驻车时长</div><div>' + dur.toFixed(1) + ' h</div></div>' +
+        '<div><div style="color:var(--text-muted);margin-bottom:3px;">SOC 变化</div><div>' + socSpan + ' <span style="color:' + dropColor + ';">' + dropTxt + '</span></div></div>' +
+        '<div><div style="color:var(--text-muted);margin-bottom:3px;">剩余续航变化</div><div>' + rangeSpan + (w.range_drop_km != null ? ' <span style="color:' + rangeDropColor + ';">' + rangeDropTxt + '</span>' : '') + '</div></div>' +
+        '<div><div style="color:var(--text-muted);margin-bottom:3px;">驻车最低电池温</div><div>' + tempTxt + '</div></div>' +
+        '<div><div style="color:var(--text-muted);margin-bottom:3px;">哨兵占比</div><div>' + sentryTxt + '</div></div>' +
+        '</div>' +
+        '<div style="color:var(--text-muted);font-size:11px;margin-top:9px;">实时观察不写库；累计掉电达到 0.1% SOC 且满足时长门槛后，才会写入下方归档表。' + (w.range_baseline_incomplete ? ' 起点剩余续航自本次升级后首次采样开始记录，此前变化无法回溯。' : '') + '</div>' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;padding-top:7px;border-top:1px dashed var(--border-soft);font-size:11px;color:var(--text-muted);">' +
+        '<span>每 15 秒自动刷新 · ' + updatedTxt + '</span>' + refreshBtn + '</div>' +
+        '</div>';
+    }
+    const parts = [];
+    if (live.soc != null) parts.push("SOC " + Number(live.soc).toFixed(1) + "%");
+    if (live.remaining_range_km != null) parts.push("续航 " + Math.round(Number(live.remaining_range_km)) + " km");
+    if (live.min_battery_temp_c != null) parts.push("电池最低温 " + Number(live.min_battery_temp_c).toFixed(1) + " °C");
+    if (live.sentry_mode === true) parts.push("哨兵开启");
+    const liveTs = live.received_at_ms || live.ts_ms;
+    const liveLine = parts.length
+      ? '<div style="margin-top:8px;font-size:11.5px;color:var(--text-sub);">当前车况：' + escHtml(parts.join(" · ")) + (liveTs ? '（采样于 ' + escHtml(fmtDateTimeFull(liveTs)) + '）' : '') + '</div>'
+      : '';
+    return '<div style="margin-bottom:18px;padding:12px 14px;border-radius:10px;background:var(--bg-inset);border:1px solid var(--border-soft);">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">' +
+      '<strong style="font-size:13px;color:var(--text-sub);">⚪ 当前驻车实时掉电（等待观察）</strong>' +
+      '<span style="font-size:11px;color:var(--text-muted);white-space:nowrap;">' + updatedTxt + refreshBtn + '</span></div>' +
+      '<div style="font-size:12px;color:var(--text-sub);line-height:1.55;">' + escHtml(healthLiveInactiveText(lv)) + '</div>' +
+      liveLine +
+      '<div style="color:var(--text-muted);font-size:11px;margin-top:8px;">实时观察不写库；驻车静置并完成采样后自动累计，累计掉电达到 0.1% SOC 且满足时长门槛后写入下方归档表。</div></div>';
+  }
+
+  async function refreshHealthLiveCard() {
+    if (healthLiveLoading) return;
+    if (!$("healthModal").classList.contains("open")) { stopHealthLiveTimer(); return; }
+    healthLiveLoading = true;
+    try {
+      const lv = await apiFetch("./api/parked-drains/live").catch(e => ({ active: false, error: e.message }));
+      const box = $("healthLiveCard");
+      if (box && $("healthModal").classList.contains("open")) box.innerHTML = renderHealthLiveHtml(lv);
+    } finally {
+      healthLiveLoading = false;
+    }
+  }
+
+  function startHealthLiveTimer() {
+    stopHealthLiveTimer();
+    healthLiveTimer = setInterval(refreshHealthLiveCard, 15000);
+  }
+
   $("btnHealthModal").addEventListener("click", async function() {
     $("healthModal").classList.add("open");
     $("healthModalBody").textContent = "正在读取驻车掉电与每日健康快照...";
+    stopHealthLiveTimer();
     try {
       const [dr, hs, lv] = await Promise.all([
         apiFetch("./api/parked-drains?limit=200"),
@@ -4670,44 +4775,7 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
       ]);
       const drains = (dr && Array.isArray(dr.items)) ? dr.items : [];
       const snaps = (hs && Array.isArray(hs.items)) ? hs.items : [];
-      let html = '';
-      if (lv && lv.error) {
-        html += '<div style="margin-bottom:16px;padding:10px 12px;border-radius:10px;background:var(--bg-inset);border:1px solid var(--border-soft);font-size:12px;color:var(--text-muted);">实时驻车观察暂不可用：' + escHtml(lv.error) + '</div>';
-      } else if (lv && lv.active && lv.watch) {
-        const w = lv.watch;
-        const live = lv.live_vehicle || {};
-        const drop = w.soc_drop_pct != null ? Number(w.soc_drop_pct) : 0;
-        const dur = w.duration_hours != null ? Number(w.duration_hours) : 0;
-        const socSpan = (w.start_soc != null && w.current_soc != null)
-          ? Number(w.start_soc).toFixed(1) + '% → ' + Number(w.current_soc).toFixed(1) + '%'
-          : '--';
-        const dropTxt = (drop >= 0 ? '-' : '+') + Math.abs(drop).toFixed(1) + '%';
-        const dropColor = drop >= 0 ? '#fca5a5' : '#86efac';
-        const rangeSpan = (w.start_range_km != null && w.current_range_km != null)
-          ? Number(w.start_range_km).toFixed(0) + ' km → ' + Number(w.current_range_km).toFixed(0) + ' km'
-          : (w.current_range_km != null || live.remaining_range_km != null
-            ? Number(w.current_range_km != null ? w.current_range_km : live.remaining_range_km).toFixed(0) + ' km'
-            : '--');
-        const rangeDrop = w.range_drop_km != null ? Number(w.range_drop_km) : 0;
-        const rangeDropTxt = (rangeDrop >= 0 ? '-' : '+') + Math.abs(rangeDrop).toFixed(0) + ' km';
-        const rangeDropColor = rangeDrop >= 0 ? '#fca5a5' : '#86efac';
-        const tempTxt = w.min_battery_temp_c != null ? Number(w.min_battery_temp_c).toFixed(1) + ' °C' : '--';
-        const sentryTxt = Math.round((Number(w.sentry_active_ratio) || 0) * 100) + '%';
-        html += '<div style="margin-bottom:18px;padding:12px 14px;border-radius:10px;background:var(--bg-inset);border:1px solid var(--border-soft);">' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:9px;">' +
-          '<strong style="font-size:13px;">🟢 当前驻车实时掉电（观察中）</strong>' +
-          '<span style="font-size:11px;color:var(--text-muted);white-space:nowrap;">仅展示 · 不计入归档</span></div>' +
-          '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:9px;font-size:12px;">' +
-          '<div><div style="color:var(--text-muted);margin-bottom:3px;">驻车起点</div><div>' + escHtml(fmtDateTimeFull(w.start_ts_ms)) + '</div></div>' +
-          '<div><div style="color:var(--text-muted);margin-bottom:3px;">已驻车时长</div><div>' + dur.toFixed(1) + ' h</div></div>' +
-          '<div><div style="color:var(--text-muted);margin-bottom:3px;">SOC 变化</div><div>' + socSpan + ' <span style="color:' + dropColor + ';">' + dropTxt + '</span></div></div>' +
-          '<div><div style="color:var(--text-muted);margin-bottom:3px;">剩余续航变化</div><div>' + rangeSpan + (w.range_drop_km != null ? ' <span style="color:' + rangeDropColor + ';">' + rangeDropTxt + '</span>' : '') + '</div></div>' +
-          '<div><div style="color:var(--text-muted);margin-bottom:3px;">驻车最低电池温</div><div>' + tempTxt + '</div></div>' +
-          '<div><div style="color:var(--text-muted);margin-bottom:3px;">哨兵占比</div><div>' + sentryTxt + '</div></div>' +
-          '</div>' +
-          '<div style="color:var(--text-muted);font-size:11px;margin-top:9px;">实时观察不写库；累计掉电达到 0.1% SOC 且满足时长门槛后，才会写入下方归档表。' + (w.range_baseline_incomplete ? ' 起点剩余续航自本次升级后首次采样开始记录，此前变化无法回溯。' : '') + '</div>' +
-          '</div>';
-      }
+      let html = '<div id="healthLiveCard">' + renderHealthLiveHtml(lv) + '</div>';
       // 按月分组的折叠表头：与充电账本月分组共用 .charge-month-row 样式，点击展开/收起整月
       const ymOfMs = (ms) => {
         const d = new Date(Number(ms || 0) + 8 * 3600000);
@@ -4796,12 +4864,14 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
           snapRows + '</tbody></table>';
       }
       $("healthModalBody").innerHTML = html;
+      startHealthLiveTimer();
     } catch (err) {
       $("healthModalBody").textContent = "读取失败：" + err.message;
     }
   });
 
   $("healthModalBody").addEventListener("click", function(ev) {
+    if (ev.target.closest("#healthLiveRefreshBtn")) { refreshHealthLiveCard(); return; }
     const head = ev.target.closest("tr[data-health-toggle]");
     if (!head) return;
     const key = head.dataset.healthToggle + ":" + head.dataset.month;

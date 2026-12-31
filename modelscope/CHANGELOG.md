@@ -1,8 +1,15 @@
 # 魔搭服务端 `lp-tracker-ms` 版本记录
 
-本目录保存当前已上线的魔搭创空间服务端完整源码 `lp-tracker-ms-6.0.56/`（12 文件平铺，直接上传替换即可）、部署步骤文档，以及近期版本变更记录。
+本目录保存当前已上线的魔搭创空间服务端完整源码 `lp-tracker-ms-6.0.57/`（12 文件平铺，直接上传替换即可）、部署步骤文档，以及近期版本变更记录。
 
 运行密钥仅通过魔搭「密文变量（Secrets）」配置，仓库内不含 `API_SECRET`、`MAKERS_API_TOKEN`、`LEAP_RELAY_SECRET` 等任何真实凭据。
+
+## 6.0.57（2026-12-31）修复驻车实时掉电监控在插枪预约/已充满时消失，弹窗实时卡片常显并自动刷新
+- 根因：`poller.py` 的 `_observe_parked_drain` 把 `charge_state in (1, 2, 4, 6)`（充电中 / 已充满 / 预约充电等待 / 放电）统一按「开始充电」处理并清除驻车观察基线；插枪预约充电（如 22 点开始）时车辆仍在静置掉电，但 watch 被清掉导致 `/api/parked-drains/live` 返回 `active:false`，`web_ui.py` 6.0.55 弹窗仅在 `active && watch` 时渲染实时卡片，卡片因此整块不显示。
+- `poller.py`：仅真正充电中（`charge_state == 1`）或对外放电（`charge_state == 6`）才结算并清理驻车基线；插枪预约等待（4）与已充满未拔枪（2）继续按驻车静置累计（并在重启恢复基线时同样放行这两种状态，仅排除 1 / 6）。新增 `TripSegmentProcessor.parked_watch_snapshot`（原仅挂在 `BackgroundTrackPoller` 上），`service.py` 调用 `self.poller.processor.parked_watch_snapshot(...)` 的行程续航兜底不再因缺方法静默失败。
+- `service.py`：`get_live_parked_drain` 无论是否处于观察态都返回 `server_ts_ms` 与 `reason`（`driving` / `charging` / `charged` / `scheduled` / `discharging` / `no_sample` / `no_vin` / `waiting_watch`），并补充 `live_vehicle` 的 `sentry_mode` / `locked` / `speed_kmh`；服务版本常量与 `tracker-version.json` 升为 6.0.57。
+- `web_ui.py` 驻车/健康弹窗：顶部「当前驻车实时掉电」卡片改为**始终渲染**——观察中显示绿点卡片（驻车起点 / 已驻车时长 / SOC 变化 / 剩余续航变化 / 驻车最低电池温 / 哨兵占比），无基线时显示「等待观察」卡片与具体原因（行驶中、充电中、预约等待、已充满、刚唤醒未采样等）及当前车况（SOC / 续航 / 电池最低温 / 哨兵），异常时显示原因；打开弹窗期间每 15 秒自动刷新该卡片（`healthLiveTimer`，弹窗关闭自动停止），卡片右上角/底部提供「刷新」按钮即时刷新，并显示「更新于 HH:MM:SS」。
+- 6.0.56 的卫星地图底图切换、6.0.55 的按月折叠与官方统计页去关闭按钮均不变。
 
 ## 6.0.56（2026-12-31）魔搭行程页面新增卫星地图底图切换
 - `web_ui.py` 地图左上角工具栏新增「卫星」按钮（`#btnMapSat`）：点击在普通路网底图与卫星影像底图之间切换，激活时按钮高亮（`.active`），开关状态写入 `localStorage`（`leapauto_web_map_sat_v1`），下次打开保持。

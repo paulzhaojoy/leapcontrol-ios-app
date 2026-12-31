@@ -18,8 +18,8 @@ from db import TrackerDatabase
 from leap_client import LeapClient, LeapSession
 from poller import BackgroundTrackPoller
 
-TRACKER_SERVICE_VERSION = "6.0.56"
-TRACKER_SERVICE_VERSION_CODE = 6_000_056
+TRACKER_SERVICE_VERSION = "6.0.57"
+TRACKER_SERVICE_VERSION_CODE = 6_000_057
 _OFFICIAL_LOG = logging.getLogger("leapauto-official-stats")
 _CN_TZ = _dt.timezone(_dt.timedelta(hours=8))
 WEB_AUTH_COOKIE_NAME = "lp_tracker_session"
@@ -589,10 +589,23 @@ class TrackerService:
         return {"vin": effective_vin, "items": items, "count": len(items)}
 
     def get_live_parked_drain(self, vin: Optional[str] = None) -> Dict[str, Any]:
-        """只读返回当前驻车观察实时掉电（不落库、不归档），供 Web 展示。"""
+        """只读返回当前驻车观察实时掉电（不落库、不归档），供 Web/App 展示。
+
+        无论是否处于观察态都返回明确的状态与原因（reason），避免前端因 active=false
+        而把整块实时卡片隐藏掉；同时附带最新车况摘要便于判断车辆当前状态。
+        """
         effective_vin = self._resolve_vin(vin)
-        base = {"vin": effective_vin, "active": False, "watch": None, "live_vehicle": None}
+        now_server_ms = int(time.time() * 1000)
+        base: Dict[str, Any] = {
+            "vin": effective_vin,
+            "active": False,
+            "watch": None,
+            "live_vehicle": None,
+            "server_ts_ms": now_server_ms,
+            "reason": "",
+        }
         if not effective_vin:
+            base["reason"] = "no_vin"
             return base
         try:
             snapshot_fn = getattr(self.poller, "parked_watch_snapshot", None)
@@ -612,10 +625,39 @@ class TrackerService:
                     "min_battery_temp_c": live.get("min_battery_temp_c"),
                     "is_driving": live.get("is_driving"),
                     "charge_state": live.get("charge_state"),
+                    "sentry_mode": live.get("sentry_mode"),
+                    "locked": live.get("locked"),
+                    "speed_kmh": live.get("speed_kmh"),
                 }
-            return {"vin": effective_vin, "active": watch is not None, "watch": watch, "live_vehicle": live_brief}
+            reason = ""
+            if watch is None:
+                if live_brief is None:
+                    reason = "no_sample"
+                elif live_brief.get("is_driving"):
+                    reason = "driving"
+                else:
+                    chg = live_brief.get("charge_state")
+                    if chg == 1:
+                        reason = "charging"
+                    elif chg == 2:
+                        reason = "charged"
+                    elif chg == 4:
+                        reason = "scheduled"
+                    elif chg == 6:
+                        reason = "discharging"
+                    else:
+                        reason = "waiting_watch"
+            return {
+                "vin": effective_vin,
+                "active": watch is not None,
+                "watch": watch,
+                "live_vehicle": live_brief,
+                "server_ts_ms": now_server_ms,
+                "reason": reason,
+            }
         except Exception as exc:
             base["error"] = f"{type(exc).__name__}: {exc}"
+            base["server_ts_ms"] = int(time.time() * 1000)
             return base
 
     def list_health_snapshots(self, vin: Optional[str] = None, limit: int = 90) -> Dict[str, Any]:
