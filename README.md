@@ -3,7 +3,7 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
-> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.79 / build 102**（魔搭服务端 **6.0.54**）。
+> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.80 / build 103**（魔搭服务端 **6.0.54**）。
 
 ## 改了什么
 
@@ -545,7 +545,12 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - 导出入口仍在详情页：行程详情头部下载图标不变；充电详情头部新增「导出充电记录」图标（`ChargeDetail` 自管 `ExportRecords` 单条导出 Sheet），避免移除左滑后单次充电无法单独导出。列表行单条删除入口一并取消，`记录设置 → 清理本地记录` 仍可清理本车本地记录与离线缓存。
   - 验证：typecheck、build 通过；`pnpm test` 全量 206 项中 203 通过，3 项既有 `harmony-release-paths` Windows 环境失败；待 Codemagic 出包真机确认列表左滑不再出现导出/删除按钮、详情页导出正常。
 
-### 版本与交付清单（v0.1.40～v0.1.79）
+- **v0.1.80 打开 App 距上次刷新超过 1 小时自动刷新车况，1 小时内保持缓存**：
+  - `stateCache.ts` 新增 `CAR_STATE_AUTO_REFRESH_MS = 60 * 60_000` 与 `isCarStateRefreshDue(fetchedAt, now)`：从未刷新（无缓存/`fetchedAt` 无效）或距上次成功刷新超过 1 小时才需要刷新；正好 1 小时及以内不自动刷新。
+  - `context.tsx` 在车况查询就绪后监听冷启动、`visibilitychange` 与原生 `appStateChange(isActive)`：触发时读取该车查询状态的 `dataUpdatedAt`（冷启动为缓存里的 `fetchedAt`），仅在到期且未在请求中时自动 `refetchQueries`（不弹 toast，刷新按钮正常显示 busy）；请求中/锁屏隐藏/切换车辆等不会重复触发。仍保留 `staleTime: Infinity`、`refetchOnMount/WindowFocus/Reconnect: false`，回到 App 未超 1 小时继续展示上次车况。首页刷新按钮提示文案同步更新。
+  - 验证：typecheck、build 通过；`tests/state-cache.test.ts` 新增到期边界单测（无缓存、30 分钟、恰好 1 小时、超 1 小时 1 毫秒、未来时间）；`pnpm test` 全量 207 项中 204 通过，3 项既有 `harmony-release-paths` Windows 环境失败；待 Codemagic 出包真机确认：1 小时内重开 App 不请求车况、超过 1 小时后重开/回前台自动刷新一次。
+
+### 版本与交付清单（v0.1.40～v0.1.80）
 
 | 版本 | build | 关键改动 |
 | --- | --- | --- |
@@ -587,3 +592,4 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | **0.1.77** | **100** | **消息通知修复：服务页签按实际条数显示且不再加载更多报错；车辆消息补齐 VIN 签名与错误明细；已读状态本地持久化、跳转前等待上报并自动补报** |
 | **0.1.78** | **101** | **车辆消息签名多组合重试（新旧网关/账号与车端身份/VIN/nonce）；每日签到有抽奖资格即带登录态直开官方抽奖页或签到页并自动尝试抽奖** |
 | **0.1.79** | **102** | **取消行程/充电记录列表左滑导出/删除交互（列表行仅点击进详情）；导出保留在详情页并补齐充电详情导出按钮** |
+| **0.1.80** | **103** | **打开 App / 回到前台时距上次车况刷新超过 1 小时自动刷新，1 小时内保持缓存不自动刷新** |

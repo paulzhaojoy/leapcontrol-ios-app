@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clearAllCachedCarStates, clearCachedCarState, readCachedCarState, saveCachedCarState } from '../src/data/cloud/stateCache.ts';
+import { CAR_STATE_AUTO_REFRESH_MS, clearAllCachedCarStates, clearCachedCarState, isCarStateRefreshDue, readCachedCarState, saveCachedCarState } from '../src/data/cloud/stateCache.ts';
 import type { CarState } from '../src/data/types.ts';
 
 class MemoryStorage {
@@ -42,4 +42,15 @@ test('损坏或旧格式缓存被忽略，清除只影响指定车辆', () => {
   clearAllCachedCarStates();
   assert.equal(readCachedCarState('user:A'), undefined);
   assert.equal(readCachedCarState('user:B'), undefined);
+});
+
+test('打开 App 时距上次刷新超过 1 小时才自动刷新车况，1 小时内保持缓存', () => {
+  const now = 10_000_000;
+  assert.equal(isCarStateRefreshDue(undefined, now), true);
+  assert.equal(isCarStateRefreshDue(null, now), true);
+  assert.equal(isCarStateRefreshDue(0, now), true);
+  assert.equal(isCarStateRefreshDue(now - 30 * 60_000, now), false);
+  assert.equal(isCarStateRefreshDue(now - CAR_STATE_AUTO_REFRESH_MS, now), false);
+  assert.equal(isCarStateRefreshDue(now - CAR_STATE_AUTO_REFRESH_MS - 1, now), true);
+  assert.equal(isCarStateRefreshDue(now + 60_000, now), false);
 });

@@ -29,10 +29,11 @@ import { applyConfirmedControls, awaitingControlEcho, confirmedStatePatch, contr
 import type { ConfirmedControl, RemoteCommand } from '../data/cloud/remote';
 import { CloudRateLimited, newestState, readDuringVehicleStateRecovery, recordingTime, retryVehicleStateRead,
   transientVehicleStateFailure, VehiclePolling, vehicleStateRecoveryMs, vehicleStateRetryDelay } from '../data/cloud/polling';
-import { clearAllCachedCarStates, readCachedCarState, saveCachedCarState } from '../data/cloud/stateCache';
+import { clearAllCachedCarStates, isCarStateRefreshDue, readCachedCarState, saveCachedCarState } from '../data/cloud/stateCache';
 import { useCloudRecords } from '../data/cloud/useRecords';
 import type { CarState, Powertrain, Vehicle } from '../data/types';
 import { useAutoCheckIn } from './settings/useAutoCheckIn';
+import { App as NativeApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { useHA } from '../data/useHA';
 import { useBackgroundVehicleRecorder } from '../data/phone';
@@ -301,7 +302,7 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
   function refreshChargePlan() {
     void qc.invalidateQueries({ queryKey: ['cloud', 'charge-plan', cloudKey] });
   }
-  const stateQueryKey = ['cloud', 'state', cloudKey] as const;
+  const stateQueryKey = useMemo(() => ['cloud', 'state', cloudKey] as const, [cloudKey]);
   const stateEnabled = !!currentId && mode === 'cloud' && !!client && !expired && !nativeSampling;
   const recovery = useMemo(() => ({ deadline: 0 }), [cloudKey]);
   const homeRecovery = useRef(false);
@@ -362,8 +363,8 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
     const previous = qc.getQueryData<CarState>(['cloud', 'state', cloudKey]);
     return newestState(previous, next);
   }
-  // 车况只在用户手动点击刷新时查询：打开 App、切回前台、恢复网络都不再自动请求，
-  // 避免每次启动都唤醒车机。首次渲染直接展示本机保存的上次车况。
+  // 车况默认展示本机保存的上次状态；仅手动刷新，或打开 App / 回到前台时距上次刷新
+  // 超过 1 小时才自动查询，1 小时内不自动请求，避免频繁唤醒车机。恢复网络不自动请求。
   const cachedState = useMemo(() => readCachedCarState(cloudKey), [cloudKey]);
   const cloudState = useQuery({
     queryKey: stateQueryKey, enabled: stateEnabled,
@@ -393,6 +394,40 @@ function useModel(widgetControl: boolean, setToast: (notice: Notice) => void) {
   useEffect(() => {
     if (cloudState.data && cloudState.dataUpdatedAt > 0) saveCachedCarState(cloudKey, cloudState.data, cloudState.dataUpdatedAt);
   }, [cloudKey, cloudState.data, cloudState.dataUpdatedAt]);
+  // 每次打开 App（冷启动）或回到前台时检查上次刷新时间：超过 1 小时才自动刷新车况。
+  const autoRefreshAvailable = stateEnabled && !widgetControl;
+  const autoRefreshBusy = useRef(false);
+  useEffect(() => {
+    if (!autoRefreshAvailable) return;
+    let active = true;
+    const removeListener = () => {};
+    let stopAppListener = removeListener;
+    function checkAndRefresh() {
+      if (!active || autoRefreshBusy.current) return;
+      const state = qc.getQueryState(stateQueryKey);
+      if (state?.fetchStatus === 'fetching') return;
+      if (!isCarStateRefreshDue(state?.dataUpdatedAt)) return;
+      autoRefreshBusy.current = true;
+      void qc.refetchQueries({ queryKey: stateQueryKey, exact: true })
+        .catch(() => {}).finally(() => { autoRefreshBusy.current = false; });
+    }
+    checkAndRefresh();
+    const visible = () => { if (!document.hidden) checkAndRefresh(); };
+    document.addEventListener('visibilitychange', visible);
+    if (Capacitor.isNativePlatform()) {
+      void NativeApp.addListener('appStateChange', ({ isActive }) => {
+        if (isActive && !document.hidden) checkAndRefresh();
+      }).then(listener => {
+        if (active) stopAppListener = () => { void listener.remove().catch(() => {}); };
+        else void listener.remove().catch(() => {});
+      }).catch(() => {});
+    }
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', visible);
+      stopAppListener();
+    };
+  }, [autoRefreshAvailable, stateQueryKey, qc]);
   const stateFailure = cloudState.failureReason ?? cloudState.error;
   const stateRecovering = mode === 'cloud' && !expired && !!stateFailure &&
     transientVehicleStateFailure(stateFailure) && cloudState.isFetching;

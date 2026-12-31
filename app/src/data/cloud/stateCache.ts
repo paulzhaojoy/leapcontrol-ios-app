@@ -1,10 +1,16 @@
 import type { CarState } from '../types';
 
 /**
- * 最近一次手动刷新得到的车况。仅用于展示，App 打开时不再主动向车辆发起查询，
- * 避免每次启动都唤醒车机、增加电耗。
+ * 最近一次刷新得到的车况。App 打开时先展示本机缓存；
+ * 仅当距上次成功刷新超过 1 小时才自动向云端重新查询，避免频繁唤醒车机、增加电耗。
  */
 const PREFIX = 'leapmore.last-car-state:';
+export const CAR_STATE_AUTO_REFRESH_MS = 60 * 60_000;
+
+/** 打开 App 时是否应自动刷新车况：从未刷新过或距上次成功刷新已超过 1 小时。 */
+export function isCarStateRefreshDue(fetchedAt: number | null | undefined, now = Date.now()) {
+  return !fetchedAt || !Number.isFinite(fetchedAt) || now - fetchedAt > CAR_STATE_AUTO_REFRESH_MS;
+}
 
 export interface CachedCarState {
   state: CarState;
