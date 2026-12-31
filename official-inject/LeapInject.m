@@ -1095,6 +1095,8 @@ static void LPInstallExitHook(void) {
     if (![name hasPrefix:bundlePath] && ![name hasPrefix:bundlePathPrivate]) continue;
     const struct mach_header_64 *mh = (const struct mach_header_64 *)_dyld_get_image_header(i);
     if (!mh || mh->magic != MH_MAGIC_64) continue;
+    // 只处理 arm64 镜像（cpusubtype 0）；arm64e 的 GOT 是带 PAC 的签名指针，写入裸地址会 PAC 校验失败
+    if ((mh->cpusubtype & 0x00FFFFFF) != 0) continue;
     LPPatchSlotsInImage(mh, _dyld_get_image_vmaddr_slide(i), gRealExit, gRealUnderExit, &patched, &failedWrites);
   }
   NSLog(@"[LeapInject] exit hook: patched=%d mprotectFail=%d in %d app images (%d bind-parsed) (realExit=%p real_exit=%p page=%ld) %@",
