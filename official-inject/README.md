@@ -298,3 +298,17 @@ python3 official-inject/pack_injected_ipa.py <完整官方IPA> <LeapInject.dylib
 
 预期下一步能看到 `[LeapInject] _exit() intercepted status=1 thread=main/bg` + 调用栈（定位 JGBSDK 哪个函数调用），
 若在后台线程挂起后 App 能正常进入界面，则直接可用；若卡黑屏，则按栈里的函数名做针对性绕过（swizzle 该方法）。
+
+2026-12-31 23:19 实测（545a142 版，`bind-parsed` 字段已打印）：
+
+```
+[LeapInject] exit hook: patched=0 mprotectFail=0 in 16 app images (0 bind-parsed) (realExit=0x0 real_exit=0x0 page=16384) JGBSDK
+```
+
+`0 bind-parsed` 的根因：`if (di && textVm)` 把 `textVm == 0` 当成「没找到 `__TEXT`」，但
+**dylib/framework 的 `__TEXT` vmaddr 通常就是 0**（主程序才是 `0x100000000`，而主程序用的是 chained fixups 没有
+`LC_DYLD_INFO`），于是 JGBSDK 等 framework 全部被跳过。槽地址公式 `mh + (segVm - textVm) + segOff` 在 textVm=0 时
+同样成立（`mh + segVm + segOff`），因此只要去掉 `textVm` 非零的要求即可。
+
+修复后预期日志：`exit hook: patched=2 mprotectFail=0 in 16 app images (1 bind-parsed) (realExit=0x... real_exit=0x...) JGBSDK`，
+接着出现 `[LeapInject] _exit() intercepted status=1 thread=...` 与调用栈。

@@ -1067,7 +1067,9 @@ static void LPInstallExitHook(void) {
       }
       lc = (const struct load_command *)((const char *)lc + lc->cmdsize);
     }
-    if (di && textVm) {
+    // 注意：dylib/framework 的 __TEXT vmaddr 通常是 0（不是 0x100000000），所以不能把 textVm==0 当作「没找到 __TEXT」。
+    // 槽的运行时地址 = mh + (segVm - textVm) + segOff；textVm 为 0 时就是 mh + segVm + segOff，公式仍成立。
+    if (di) {
       parsedBindImages++;
       LPScanBindOpcodesForExit(mh, di, segVm, segCount, textVm, &gRealExit, &gRealUnderExit);
     }
