@@ -162,4 +162,48 @@
   window.LMGetStaticWebUrl = function () { return []; };
   window.LPMDownloadFile = function () { return '{}'; };
   window.LPMHTTPSRequest = function () { return Promise.resolve('{}'); };
+  // 新版社区 H5（community.leapmotor.cn，Vue3）在 App 环境下用 window.LeapJSBridge（Proxy 指向 window）
+  // 取版本号/权限/媒体能力：getLpAppVersionData().versionName 用于版本门槛判断，缺失会直接抛错导致
+  // 页面（分享/活动/评论等）不渲染 App 能力；这里补齐官方 iOS 1.22.77 返回值及其他可选桥接。
+  window.getLpAppVersionData = function () {
+    return {
+      versionName: current.APPVersion || '1.22.77',
+      versionCode: 122077,
+      appVersion: current.APPVersion || '1.22.77',
+      platform: 'ios'
+    };
+  };
+  window.canScroll = function () {};
+  window.canVideoAutoplay = function () { return true; };
+  window.LPMGetThumbImg = function () { return ''; };
+  window.LPMOpenNativeNewPhotoPicker = function () {};
+  window.LPMPreviewImageAndVideo = function () {};
+  window.LPMUploadImageOrVideoToOSS = function () {};
+  // 在官方 App 内嵌 WebView 中隐藏「下载App」引导底栏（apptec 资讯/动态详情、community.leapmotor.cn
+  // 活动页的 .foot-box，以及 #downloadAppBtn 所在容器）。预订/门店页同样使用 .foot-box 作为下单底栏，
+  // 因此只隐藏带「下载App」文案或 #downloadAppBtn 的那些，避免误伤业务按钮。
+  window.__lpHideDownloadBars = function () {
+    var bars = document.querySelectorAll('.foot-box, .bottom-ad, [class*="download-bar"], [class*="downloadBar"]');
+    for (var i = 0; i < bars.length; i++) {
+      var bar = bars[i];
+      if (bar.getAttribute('data-lp-download-hidden') === '1') continue;
+      var isDownload = !!bar.querySelector('#downloadAppBtn') || /下载App/.test(bar.textContent || '');
+      if (!isDownload) continue;
+      bar.style.setProperty('display', 'none', 'important');
+      bar.setAttribute('data-lp-download-hidden', '1');
+    }
+  };
+  function scheduleHideDownloadBars() {
+    window.__lpHideDownloadBars();
+    if (window.__lpHideObserver || !document.documentElement) return;
+    try {
+      window.__lpHideObserver = new MutationObserver(function () { window.__lpHideDownloadBars(); });
+      window.__lpHideObserver.observe(document.documentElement, { childList: true, subtree: true });
+    } catch (e) {}
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', scheduleHideDownloadBars);
+  } else {
+    scheduleHideDownloadBars();
+  }
 })

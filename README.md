@@ -3,7 +3,7 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
-> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.81 / build 104**（魔搭服务端 **6.0.54**）。
+> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.82 / build 105**（魔搭服务端 **6.0.54**）。
 
 ## 改了什么
 
@@ -556,7 +556,14 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - 车速色阶：新增 `features/vehicle/speedScale.ts`（`speedColor()`、`SPEED_COLORS`、`SPEED_BANDS`），与魔搭 `web_ui.py` 的 `speedColor()` 完全一致——按绝对车速 km/h 分 5 档：0~15 `#ef4444` 红、15~30 `#f59e0b` 琥珀、30~55 `#22c55e`、55~95 `#16a34a`、>95 `#15803d` 深绿（慢=红、快=绿）。`AmapView.tsx` 轨迹分段不再按行程相对速度归一化，改用同一函数；`trackPoster.ts` 长图轨迹同样改用绝对阈值（无速度点仍用灰色）；地图左下角图例改为红→绿渐变并标 `0` / `95+ km/h`（`app.css` 同步改色）。
   - 验证：typecheck、build 通过；新增 `tests/speed-scale.test.ts` 与 `officialAppURL` 单测；`pnpm test` 全量 210 项中 207 通过，3 项既有 `harmony-release-paths` Windows 环境失败；待 Codemagic 出包真机验证通知首次点击即进入消息正文且不出现「下载App」提示、行程轨迹/长图车速配色与魔搭一致。
 
-### 版本与交付清单（v0.1.40～v0.1.81）
+- **v0.1.82 官方 UGC 详情页补齐「写评论」底栏并隐藏「下载App」底栏**：
+  - 根因：官方 App 在资讯详情（apptec `lpv/community-detail.html`）与动态详情（`lpv/dynamic-details.html`）外层提供原生「写评论… + 评论/收藏/点赞」底栏（IPA 中 `写评论...`、`LPMCommentBarWithDefaultInteractive`、`issueCommentWithpId:infoId:...`），H5 自身只有评论列表与「下载App」底栏；我们的 WKWebView 壳没有原生底栏，因此只能看评论不能写评论。
+  - 新增 `public/ugc-bridge.js`（`vite.config.ts` 构建白名单已加入，打包进 `dist/ugc-bridge.js`）：在官方 UGC 详情页隐藏带「下载App」的底栏，注入固定底栏 `#lp-ugc-bar`（「写评论...」输入框 + 评论气泡与评论数）与底部输入弹层 `#lp-ugc-mask`；提交调用 `POST /comment/save`（`pId/infoId/uIdReply/orgContent/source/businessSource/commentSource` 等表单字段，携带 `XFX-CDN-CROSS-NODE: APPToken` 与 `C-VERSIONS: H5`，401 时 `LPMRefreshToken` 后重试一次），成功后 toast「评论已发布」并刷新页面；启动时按 `businessSource`（动态 `userPost` GET / 资讯 `information` POST）请求 `/comment/list` 读取评论数，失败回退 `/comment/commentTotal`；含键盘避让（visualViewport）。
+  - `native/ios/LeapOfficialPagePlugin.swift`：`officialPageOpen` 在原有桥接脚本之外对所有官方页面注入 `ugc-bridge.js`（`.atDocumentEnd`，主框架；脚本内部按域名与路径自行判断，页内导航后同样生效）。
+  - `public/reservation-bridge.js`：① 补齐新版社区 H5（`community.leapmotor.cn`）`LeapJSBridge` 依赖的 `getLpAppVersionData()`（返回 `versionName: 1.22.77`、`versionCode: 122077` 等）、`canScroll`、`canVideoAutoplay`、`LPMGetThumbImg`、`LPMOpenNativeNewPhotoPicker`、`LPMPreviewImageAndVideo`、`LPMUploadImageOrVideoToOSS`；② 新增 `__lpHideDownloadBars()`（DOMContentLoaded + MutationObserver），只隐藏包含 `#downloadAppBtn` 或「下载App」文案的 `.foot-box` / `.bottom-ad`，不误伤预订、门店页同名的下单底栏。修复图1活动/资讯页底部仍出现「零跑汽车 购车·控车·聊车 + 下载App」的问题。
+  - 测试：新增 `tests/official-ugc-bridge.test.ts`（校验桥接脚本、构建白名单、Swift 注入点与社区 H5 桥接成员），清理 `tests/notifications.test.ts` 中重复的 `officialAppURL` 用例；typecheck、build 通过；`pnpm test` 全量 211 项中 208 通过，3 项既有 `harmony-release-paths` Windows 环境失败。待真机验证：资讯/动态详情底部显示「写评论...」、能发布评论且评论数正确、原「下载App」底栏消失。
+
+### 版本与交付清单（v0.1.40～v0.1.82）
 
 | 版本 | build | 关键改动 |
 | --- | --- | --- |
@@ -600,3 +607,4 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | **0.1.79** | **102** | **取消行程/充电记录列表左滑导出/删除交互（列表行仅点击进详情）；导出保留在详情页并补齐充电详情导出按钮** |
 | **0.1.80** | **103** | **打开 App / 回到前台时距上次车况刷新超过 1 小时自动刷新，1 小时内保持缓存不自动刷新** |
 | **0.1.81** | **104** | **通知点击立即进入消息并带登录态打开官方 H5（强制 sr=app/兼容 LMGetID1 Promise）；App 行程轨迹与长图车速色阶统一为魔搭红慢绿快 5 档** |
+| **0.1.82** | **105** | **官方 UGC 资讯/动态详情页隐藏「下载App」底栏并补齐「写评论...」底栏与评论数；补社区 H5 LeapJSBridge 版本/媒体桥接** |

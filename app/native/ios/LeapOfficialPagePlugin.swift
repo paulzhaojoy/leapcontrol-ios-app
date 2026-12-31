@@ -189,6 +189,14 @@ final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessage
                let energyJS = try? String(contentsOf: energySource, encoding: .utf8) {
                 content.addUserScript(WKUserScript(source: energyJS, injectionTime: .atDocumentStart, forMainFrameOnly: true))
             }
+            // 官方 UGC 详情页（apptec dynamic-details.html / community-detail.html）：官方 App 外层是原生
+            // 「写评论… + 评论/收藏/点赞」底栏，H5 自身只有评论列表与「下载App」底栏；这里注入 ugc-bridge.js
+            // 隐藏下载底栏并补齐同样的写评论输入栏，脚本内部会按域名与路径自行判断是否生效。
+            // 对所有导航都注入（不按首次 URL 过滤），点击页内相关链接跳转后同样生效。
+            if let ugcSource = Bundle.main.url(forResource: "ugc-bridge", withExtension: "js", subdirectory: "public"),
+               let ugcJS = try? String(contentsOf: ugcSource, encoding: .utf8) {
+                content.addUserScript(WKUserScript(source: ugcJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+            }
             config.userContentController = content
             let web = WKWebView(frame: .zero, configuration: config)
             web.translatesAutoresizingMaskIntoConstraints = false
