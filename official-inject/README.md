@@ -371,3 +371,22 @@ GOT 改写 / `__interpose` 全被绕过；svc 后是编译器给 noreturn 生成
 ```
 
 若 `writeFail>0`（代码页签名不允许运行时改），退到离线方案：在 `pack_injected_ipa.py` 里直接改 IPA 内 JGBSDK 二进制。
+
+2026-12-31 23:52 实测（05a2b64 版 dylib，TrollFools 注入）：`exit hook` 照常打印
+`patchedExit=2 patchedUnder=1 fail=0`，随后**没有任何 svc-exit 日志**，进程直接
+`termination reported by launchd (2, 10, 10)`（SIGBUS）+ ReportCrash 生成
+`leapmotorCarOwner-2026-12-31-235207.ips` —— 即 `LPInstallSvcExitPatch` 调
+`vm_protect(VM_PROT_COPY)`/`mprotect` 改 App Store 签名代码页时直接总线错误（写入即崩，
+不是返回失败）。结论：**签名 App 的 `__TEXT` 代码页无法在运行时改写**（iOS 代码页签名/TXM）。
+
+改为离线方案（提交 `e6f...`）：
+
+1. `LeapInject.m` 注释掉 `LPLoad` 里的 `LPInstallSvcExitPatch()` 调用（函数保留，不再运行时调用）；
+2. `pack_injected_ipa.py` 新增离线补丁（步骤 4/7）：遍历 `.app` 下全部 arm64 Mach-O，
+   扫完整 `__TEXT,__text`（addr 0x4000，size 0x2d7d0 一直到 __stubs 0x317d0，之前只扫到 0x2d7d0 漏了一半），
+   对所有 `svc #0x80` 且前 1-2 条为 `mov w16/x16,#1` 的位置按同样规则改写为 `b <目标>` 或 `ret`。
+   实测 JGBSDK：`hits=89 patched=89 (branch=37 ret=52) unresolved=0`（多出的 19 处在 0x2d7d0~0x317d0 区间），
+   其它二进制无命中；无残留 svc-exit。若 `unresolved>0` 脚本直接拒绝打包。
+
+使用流程：Codemagic 重编译 → `python pack_injected_ipa.py <官方IPA> LeapInject.dylib <输出IPA>`
+→ TrollStore 安装该 IPA（不再用 TrollFools 注入；代码页补丁只能离线做）。

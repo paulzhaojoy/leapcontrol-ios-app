@@ -794,7 +794,11 @@ static void LPLoad(void) {
     NSString *ver = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"";
     NSLog(@"[LeapInject] loaded into official app %@", ver);
     LPInstallExitHook();
-    LPInstallSvcExitPatch();
+    // 注意：不能在这里运行时改写 JGBSDK 的 __TEXT 代码页（inline svc SYS_exit 补丁）。
+    // 23:52 实测（05a2b64 版 dylib）：exit hook 打完日志后进程直接 SIGBUS（wait4 (2,10,10)），
+    // 说明 App Store 签名的代码页在 iOS 上不可写（vm_protect/mprotect 失败或写入即总线错误）。
+    // 70 处 svc exit 改为在 pack_injected_ipa.py 里对 IPA 内二进制做离线修补（安装时 TrollStore 重签）。
+    // LPInstallSvcExitPatch();
     atexit(LPAtExitLogger);
     NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
     [nc addObserverForName:UIApplicationDidFinishLaunchingNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) {
