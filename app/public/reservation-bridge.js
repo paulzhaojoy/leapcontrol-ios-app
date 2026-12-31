@@ -11,7 +11,35 @@
     return false;
   }
   window._userInfo = current;
-  window.LMGetID1 = function () { return json(); };
+  // 官方新版 H5 会直接 LMGetID1().then(info => ...)，老页面则同步读取 LMGetID1() 并
+  // JSON.parse / 直接当对象用。这里返回带 then/catch 且 toString 为 JSON 的对象，两种写法都兼容。
+  function identityResult() {
+    var snapshot = {};
+    for (var key in current) {
+      if (Object.prototype.hasOwnProperty.call(current, key)) snapshot[key] = current[key];
+    }
+    var plain = {};
+    for (var k in snapshot) plain[k] = snapshot[k];
+    var resolved = Promise.resolve(plain);
+    Object.defineProperty(snapshot, 'then', {
+      value: function (onFulfilled, onRejected) { return resolved.then(onFulfilled, onRejected); },
+      enumerable: false, configurable: true
+    });
+    Object.defineProperty(snapshot, 'catch', {
+      value: function (onRejected) { return resolved.catch(onRejected); },
+      enumerable: false, configurable: true
+    });
+    Object.defineProperty(snapshot, 'finally', {
+      value: function (onFinally) { return resolved.finally(onFinally); },
+      enumerable: false, configurable: true
+    });
+    Object.defineProperty(snapshot, 'toString', {
+      value: function () { return JSON.stringify(snapshot); },
+      enumerable: false, configurable: true
+    });
+    return snapshot;
+  }
+  window.LMGetID1 = function () { return identityResult(); };
   window.LMSyncGetID1 = function () { return current; };
   window.LMGetStatusBarHeight = function () { return 44; };
   window.LPMAPPGetAuthorizationForResource = function () { return Promise.resolve(true); };

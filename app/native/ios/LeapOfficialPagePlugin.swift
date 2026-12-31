@@ -21,17 +21,31 @@ final class LeapOfficialPagePlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessage
             || host.hasSuffix(".leapmotor.cn") || host.hasSuffix(".leapmotor.com")
     }
 
+    private static func withSRApp(_ items: [URLQueryItem]) -> [URLQueryItem] {
+        var result = items.filter { $0.name.lowercased() != "sr" }
+        result.append(URLQueryItem(name: "sr", value: "app"))
+        return result
+    }
+
     /// 官方 App 打开官网 H5 时会带上 `sr=app`（IPA 中 PostDetail/community-detail 等链接均拼接 `?sr=app`），
-    /// 社区/活动页据此隐藏「下载App」底栏并改用 LMGetID1 读取登录账号；未带时会被当成普通浏览器页面。
+    /// 社区/活动页据此隐藏「下载App」底栏并改用 LMGetID1 读取登录账号；未带（或带了 sr=h5 等分享值）时会被当成普通浏览器页面。
+    /// 同时覆盖 hash 路由页面（`#/path?id=1`）里由 `$route.query` 读取的 sr 参数。
     private static func appURL(_ url: URL) -> URL {
         guard let host = url.host?.lowercased(),
               host == "leapmotor.cn" || host == "leapmotor.com"
                 || host.hasSuffix(".leapmotor.cn") || host.hasSuffix(".leapmotor.com"),
               var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
-        var items = components.queryItems ?? []
-        if !items.contains(where: { $0.name.lowercased() == "sr" }) {
-            items.append(URLQueryItem(name: "sr", value: "app"))
-            components.queryItems = items
+        components.queryItems = withSRApp(components.queryItems ?? [])
+        if let fragment = components.fragment, fragment.hasPrefix("/") || fragment.contains("?") {
+            let parts = fragment.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+            let path = String(parts[0])
+            let query = parts.count > 1 ? String(parts[1]) : ""
+            var pairs = query.split(separator: "&", omittingEmptySubsequences: true).map(String.init).filter { pair in
+                let name = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init)?.lowercased()
+                return name != "sr"
+            }
+            pairs.append("sr=app")
+            components.fragment = path + "?" + pairs.joined(separator: "&")
         }
         return components.url ?? url
     }

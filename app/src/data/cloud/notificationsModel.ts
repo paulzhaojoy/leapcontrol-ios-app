@@ -241,6 +241,28 @@ export function isOfficialLeapmotorURL(url: string): boolean {
   } catch { return false; }
 }
 
+/**
+ * 官方 H5 以 `sr=app` 识别 App 环境（隐藏「下载App」提示并读取 LMGetID1 登录态）。
+ * 通知链接可能不带 sr 或带分享用的 sr=h5，这里统一强制改写为 sr=app；
+ * hash 路由页面（`#/path?id=1`）由前端路由从 hash 查询参数读取 sr，也一并补写。
+ */
+export function officialAppURL(url: string): string {
+  if (!isOfficialLeapmotorURL(url)) return url;
+  try {
+    const parsed = new URL(url);
+    parsed.searchParams.set('sr', 'app');
+    if (parsed.hash && (parsed.hash.startsWith('#/') || parsed.hash.includes('?'))) {
+      const raw = parsed.hash.slice(1);
+      const mark = raw.indexOf('?');
+      const path = mark >= 0 ? raw.slice(0, mark) : raw;
+      const params = new URLSearchParams(mark >= 0 ? raw.slice(mark + 1) : '');
+      params.set('sr', 'app');
+      parsed.hash = path + '?' + params.toString();
+    }
+    return parsed.toString();
+  } catch { return url; }
+}
+
 /** 官方 readTime / mark-read 接口格式：yyyy-MM-dd HH:mm:ss（北京时间）。 */
 export function formatReadTime(ms = Date.now()): string {
   return new Date(ms + 8 * 3_600_000).toISOString().slice(0, 19).replace('T', ' ');

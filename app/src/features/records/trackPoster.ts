@@ -3,10 +3,10 @@ import { cltcTripRangeMetrics, tripSampleGap, tripSampleMetrics, tripSocUsedText
 import { TrackMapError, type TrackData, type TrackMapOptions } from './trackExport.ts';
 import { mapPoint } from '../vehicle/mapPoint.ts';
 import { project, tileSize, unproject } from '../vehicle/amapProjection.ts';
+import { speedColor, SPEED_COLORS } from '../vehicle/speedScale.ts';
 
 type Pen = CanvasRenderingContext2D;
 const ink = '#192632', muted = '#5e6e7f', green = '#2b7767';
-const speedColors = ['#2b86ae', '#229486', '#9fa14a', '#dd9545', '#cc6355'];
 const laneColors = { speed: '#286bb5', power: '#228360', soc: '#8b5cf6', temp: '#d98200' };
 const mapLeft = 52, mapWidth = 976, mapTop = 340, mapHeight = 1348;
 const mapRight = mapLeft + mapWidth, mapBottom = mapTop + mapHeight;
@@ -173,8 +173,7 @@ async function map(c: Pen, data: TrackData, trip: Trip, options?: TrackMapOption
 
   let peak = 0;
   for (const p of route) peak = Math.max(peak, p.speed ?? 0);
-  const buckets = points.map(p => p.speed == null ? (peak ? '#8797a6' : green) :
-    speedColors[Math.min(4, Math.floor(5 * p.speed / (peak || 1)))]);
+  const buckets = points.map(p => p.speed == null ? (peak ? '#8797a6' : green) : (speedColor(p.speed) ?? green));
   // Batch by speed colour instead of issuing thousands of individual strokes.
   for (const color of [null, ...new Set(buckets)]) {
     c.beginPath();
@@ -189,12 +188,12 @@ async function map(c: Pen, data: TrackData, trip: Trip, options?: TrackMapOption
   if (peak) {
     const legend = mapBottom - 47;
     const scaleColor = c.createLinearGradient(642, 0, 790, 0);
-    speedColors.forEach((color, i) => scaleColor.addColorStop(i / 4, color));
+    SPEED_COLORS.forEach((color, i) => scaleColor.addColorStop(i / 4, color));
     c.strokeStyle = scaleColor; c.lineWidth = 12;
     c.beginPath(); c.moveTo(642, legend); c.lineTo(790, legend); c.stroke();
     text(c, '速度', 532, legend + 10, 26, '#506777', 500, 'left');
     text(c, '0', 621, legend + 10, 26, '#506777', 500, 'right');
-    text(c, compact(peak) + ' km/h', 812, legend + 10, 26, '#506777', 500, 'left', 180);
+    text(c, '95+ km/h', 812, legend + 10, 26, '#506777', 500, 'left', 180);
   }
   const start = points[0], end = points[points.length - 1];
   const offset = Math.hypot(start.x - end.x, start.y - end.y) < 74 ? (start.x < end.x ? -42 : 42) : 0;

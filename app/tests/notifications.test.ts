@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import test from 'node:test';
 import {
-  formatReadTime, isOfficialLeapmotorURL, normalNotificationReadFields, officialNotificationURL,
+  formatReadTime, isOfficialLeapmotorURL, normalNotificationReadFields, officialAppURL, officialNotificationURL,
   parseCarNotificationPage, parseNotificationPage, parseNotificationTime, serviceNotificationReadFields,
 } from '../src/data/cloud/notificationsModel.ts';
 
@@ -141,4 +141,24 @@ test('only allows http(s) links and detects official Leapmotor hosts', () => {
   assert.equal(isOfficialLeapmotorURL('https://apptec.leapmotor.cn/x'), true);
   assert.equal(isOfficialLeapmotorURL('https://lptestdrive.leapmotor.com/x'), true);
   assert.equal(isOfficialLeapmotorURL('https://leapmotor.cn.evil.com/x'), false);
+});
+
+test('forces sr=app on official links including hash routes so H5 treats in-app webview as App', () => {
+  assert.equal(officialAppURL('https://apptec.leapmotor.cn/lpv/maintain.html'),
+    'https://apptec.leapmotor.cn/lpv/maintain.html?sr=app');
+  assert.equal(officialAppURL('https://community.leapmotor.cn/community-detail.html?id=1&sr=h5'),
+    'https://community.leapmotor.cn/community-detail.html?id=1&sr=app');
+  assert.equal(officialAppURL('https://community.leapmotor.cn/#/article?id=1'),
+    'https://community.leapmotor.cn/?sr=app#/article?id=1&sr=app');
+  assert.equal(officialAppURL('https://example.com/x?sr=h5'), 'https://example.com/x?sr=h5');
+});
+
+test('forces sr=app on official links including hash routes so H5 treats in-app webview as App', () => {
+  assert.equal(officialAppURL('https://apptec.leapmotor.cn/lpv/maintain.html'),
+    'https://apptec.leapmotor.cn/lpv/maintain.html?sr=app');
+  assert.equal(officialAppURL('https://community.leapmotor.cn/community-detail.html?id=1&sr=h5'),
+    'https://community.leapmotor.cn/community-detail.html?id=1&sr=app');
+  assert.equal(officialAppURL('https://community.leapmotor.cn/#/article?id=1'),
+    'https://community.leapmotor.cn/?sr=app#/article?id=1&sr=app');
+  assert.equal(officialAppURL('https://example.com/x?sr=h5'), 'https://example.com/x?sr=h5');
 });

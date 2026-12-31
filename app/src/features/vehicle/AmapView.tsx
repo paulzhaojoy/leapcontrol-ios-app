@@ -13,6 +13,7 @@ import { maxTileZoom, project, tileSize as TILE, tileZoomFor, unproject } from '
 
 import { mapTiles } from './mapSources';
 import { headingAt, interpolateAt } from '../records/playbackMath';
+import { speedColor } from './speedScale';
 
 export type MapStyle = 'vector' | 'satellite' | 'dark';
 const mapChoices = ['vector', 'satellite', 'dark', 'system'] as const;
@@ -33,7 +34,6 @@ const zoomLimit = (zoom: number) => Math.max(3, Math.min(maxTileZoom, zoom));
 function spanBetween([a, b]: ScreenPoint[]) {
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, length: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
 }
-const speedColors = ['#2b86ae', '#229486', '#9fa14a', '#dd9545', '#cc6355'];
 const defaultLocationZoom = 16.35;
 const detailRouteZoomOffset = .35;
 const reducedMotionQuery = '(prefers-reduced-motion: reduce)';
@@ -203,17 +203,15 @@ export const AmapView = memo(function AmapView({ lat, lon, height = 240, marker 
   const trajectory = useMemo(() => {
     const anchor = route?.[0] ? project(route[0].lat, route[0].lon, routeZoom) : { x: 0, y: 0 };
     const timeIndex = new Map<number, number>();
-    let lo = Infinity, hi = -Infinity;
+    let withSpeed = false;
     const segments = route?.map((point, i) => {
-      if (point.speed != null) { lo = Math.min(lo, point.speed); hi = Math.max(hi, point.speed); }
+      if (point.speed != null) withSpeed = true;
       if (!timeIndex.has(point.at)) timeIndex.set(point.at, i);
       const projected = project(point.lat, point.lon, routeZoom);
       const previous = route[i - 1];
       const gap = !!previous && (point.gapBefore || point.at - previous.at > 180_000 || kmBetween(previous, point) > 2);
       return { x: projected.x - anchor.x, y: projected.y - anchor.y, at: point.at, speed: point.speed, gap };
     }) ?? [];
-    const withSpeed = Number.isFinite(lo);
-    if (withSpeed && hi - lo < 10) { lo = Math.max(0, lo - 5); hi += 5; }
     const paths = new Map<string, string>();
     let solid = '', gaps = '', trace = '';
     segments.forEach((point, i) => {
@@ -225,11 +223,10 @@ export const AmapView = memo(function AmapView({ lat, lon, height = 240, marker 
       if (point.gap) { gaps += line; return; }
       solid += line;
       const speed = point.speed != null && last.speed != null ? (point.speed + last.speed) / 2 : null;
-      const t = speed == null ? null : (speed - lo) / (hi - lo);
-      const color = t === null ? withSpeed ? '#858b94' : '#0ca1ee' : speedColors[t < .2 ? 0 : t < .45 ? 1 : t < .7 ? 2 : t < .9 ? 3 : 4];
+      const color = speed == null ? (withSpeed ? '#858b94' : '#0ca1ee') : (speedColor(speed) ?? '#858b94');
       paths.set(color, (paths.get(color) ?? '') + line);
     });
-    return { anchor, segments, timeIndex, solid, gaps, trace, paths: [...paths], withSpeed, lo, hi,
+    return { anchor, segments, timeIndex, solid, gaps, trace, paths: [...paths], withSpeed,
       hasLength: segments.some(point => point.x !== 0 || point.y !== 0) };
   }, [route, animateRoute]);
   // Mercator zoom is a uniform scale. Pan and pinch reuse the same SVG paths.
@@ -378,8 +375,8 @@ export const AmapView = memo(function AmapView({ lat, lon, height = 240, marker 
         </g>}
       </svg>}
       {picked && <span aria-hidden="true" className="map-sample-time" style={{ left: picked.x, top: picked.y }}>{pinTime}</span>}
-      {trajectory.withSpeed && segments.length > 1 && <div className="amap-speed-legend" aria-label="轨迹速度范围">
-        <span>{Math.round(trajectory.lo)}</span><i /><span>{Math.round(trajectory.hi)} km/h</span>
+      {trajectory.withSpeed && segments.length > 1 && <div className="amap-speed-legend" aria-label="轨迹车速色阶：红慢绿快（0 至 95+ km/h）">
+        <span>0</span><i /><span>95+ km/h</span>
       </div>}
       {pins?.map((favorite, i) => {
         const pin = project(favorite.point.lat, favorite.point.lon, z);

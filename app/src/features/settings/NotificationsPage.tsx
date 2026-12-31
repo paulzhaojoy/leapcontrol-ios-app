@@ -1,14 +1,14 @@
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { Browser } from '@capacitor/browser';
 import { Capacitor } from '@capacitor/core';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchOfficialCarNotifications } from '../../data/cloud/carNotifications';
 import {
   fetchOfficialNotifications, fetchOfficialServiceNotifications,
   markOfficialNotificationRead, markOfficialServiceNotificationRead,
 } from '../../data/cloud/notifications';
 import {
-  isOfficialLeapmotorURL, officialNotificationURL, type OfficialNotification,
+  isOfficialLeapmotorURL, officialAppURL, officialNotificationURL, type OfficialNotification,
 } from '../../data/cloud/notificationsModel';
 import { officialPage } from '../../platform/officialPage';
 import { Hint, Row, Seg } from '../../ui/components';
@@ -109,10 +109,6 @@ function errorDetail(error: unknown): string {
   return parts.length ? `${error.message}（${parts.join(' ')}）` : error.message;
 }
 
-function delay(ms: number) {
-  return new Promise<void>(resolve => { setTimeout(resolve, ms); });
-}
-
 export function NotificationsPage() {
   const m = useModelContext();
   const queryClient = useQueryClient();
@@ -209,23 +205,24 @@ export function NotificationsPage() {
     return syncReadToServer(entry).then(ok => { if (ok) markPending(entry, false); });
   }
 
-  async function openLink(item: OfficialNotification) {
-    const url = officialNotificationURL(item.url);
-    if (!url) return;
+  const openingRef = useRef(false);
+
+  async function openLink(url: string, item: OfficialNotification) {
     if (isOfficialLeapmotorURL(url) && officialPage.available) {
       try {
-        await officialPage.open({ url, title: item.title || '消息通知' });
+        await officialPage.open({ url: officialAppURL(url), title: item.title || '消息通知' });
       } catch {
         m.setToast('无法打开官方页面，请重新登录零跑账号。');
       }
       return;
     }
+    const target = officialAppURL(url);
     if (Capacitor.isNativePlatform()) {
-      try { await Browser.open({ url }); }
+      try { await Browser.open({ url: target }); }
       catch { m.setToast('无法打开链接。'); }
       return;
     }
-    window.open(url, '_blank', 'noopener,noreferrer');
+    window.open(target, '_blank', 'noopener,noreferrer');
   }
 
   async function handleItem(item: OfficialNotification) {
@@ -242,9 +239,12 @@ export function NotificationsPage() {
       if (!wasRead) void syncRead(item);
       return;
     }
-    // 先给已读上报留出完成时间，再跳转，避免页面切换/应用进入后台中断请求导致服务端仍为未读。
-    if (!wasRead) await Promise.race([syncRead(item), delay(2000)]);
-    await openLink(item);
+    // 已读上报放后台进行，立即打开消息，避免首次点击只去掉未读标记、等待上报而不跳转（看起来像闪一下）。
+    if (!wasRead) void syncRead(item);
+    if (openingRef.current) return;
+    openingRef.current = true;
+    try { await openLink(url, item); }
+    finally { openingRef.current = false; }
   }
 
   return <SettingsPage title="消息通知" className="notifications-page">

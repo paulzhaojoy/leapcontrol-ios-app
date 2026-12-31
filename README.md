@@ -3,7 +3,7 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
-> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.80 / build 103**（魔搭服务端 **6.0.54**）。
+> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.81 / build 104**（魔搭服务端 **6.0.54**）。
 
 ## 改了什么
 
@@ -550,7 +550,13 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - `context.tsx` 在车况查询就绪后监听冷启动、`visibilitychange` 与原生 `appStateChange(isActive)`：触发时读取该车查询状态的 `dataUpdatedAt`（冷启动为缓存里的 `fetchedAt`），仅在到期且未在请求中时自动 `refetchQueries`（不弹 toast，刷新按钮正常显示 busy）；请求中/锁屏隐藏/切换车辆等不会重复触发。仍保留 `staleTime: Infinity`、`refetchOnMount/WindowFocus/Reconnect: false`，回到 App 未超 1 小时继续展示上次车况。首页刷新按钮提示文案同步更新。
   - 验证：typecheck、build 通过；`tests/state-cache.test.ts` 新增到期边界单测（无缓存、30 分钟、恰好 1 小时、超 1 小时 1 毫秒、未来时间）；`pnpm test` 全量 207 项中 204 通过，3 项既有 `harmony-release-paths` Windows 环境失败；待 Codemagic 出包真机确认：1 小时内重开 App 不请求车况、超过 1 小时后重开/回前台自动刷新一次。
 
-### 版本与交付清单（v0.1.40～v0.1.80）
+- **v0.1.81 通知点击立即跳转并带登录态打开消息；App 行程车速色阶对齐魔搭**：
+  - `NotificationsPage.tsx`：点击通知改为立即打开链接，已读上报不再 `await Promise.race([syncRead, 2s])` 阻塞跳转（改为后台静默上报，失败仍写入 pending 下次补报），并加 `openingRef` 防止连点重复打开；修复未读通知第一次点击只闪一下（未读标记消失）却不进消息、第二次点击才打开的问题。
+  - 官方 H5 登录态/「下载App」提示：`notificationsModel.ts` 新增 `officialAppURL()`，对官方域名链接强制把 `sr` 改写为 `app`（覆盖已有的 `sr=h5` 等分享值），并同步写入 hash 路由查询参数（`#/path?id=1`）；`LeapOfficialPagePlugin.swift` 的 `appURL()` 做同样处理（官方页内 `LMPushURL`、`target=_blank` 跳转同样生效）。`reservation-bridge.js` 的 `LMGetID1()` 改为返回带 `then/catch/finally` 且 `toString()` 为身份 JSON 的混合对象，兼容新版 H5 `LMGetID1().then(...)` 与旧版同步读取两种调用方式，页面据此识别登录账号。
+  - 车速色阶：新增 `features/vehicle/speedScale.ts`（`speedColor()`、`SPEED_COLORS`、`SPEED_BANDS`），与魔搭 `web_ui.py` 的 `speedColor()` 完全一致——按绝对车速 km/h 分 5 档：0~15 `#ef4444` 红、15~30 `#f59e0b` 琥珀、30~55 `#22c55e`、55~95 `#16a34a`、>95 `#15803d` 深绿（慢=红、快=绿）。`AmapView.tsx` 轨迹分段不再按行程相对速度归一化，改用同一函数；`trackPoster.ts` 长图轨迹同样改用绝对阈值（无速度点仍用灰色）；地图左下角图例改为红→绿渐变并标 `0` / `95+ km/h`（`app.css` 同步改色）。
+  - 验证：typecheck、build 通过；新增 `tests/speed-scale.test.ts` 与 `officialAppURL` 单测；`pnpm test` 全量 210 项中 207 通过，3 项既有 `harmony-release-paths` Windows 环境失败；待 Codemagic 出包真机验证通知首次点击即进入消息正文且不出现「下载App」提示、行程轨迹/长图车速配色与魔搭一致。
+
+### 版本与交付清单（v0.1.40～v0.1.81）
 
 | 版本 | build | 关键改动 |
 | --- | --- | --- |
@@ -593,3 +599,4 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | **0.1.78** | **101** | **车辆消息签名多组合重试（新旧网关/账号与车端身份/VIN/nonce）；每日签到有抽奖资格即带登录态直开官方抽奖页或签到页并自动尝试抽奖** |
 | **0.1.79** | **102** | **取消行程/充电记录列表左滑导出/删除交互（列表行仅点击进详情）；导出保留在详情页并补齐充电详情导出按钮** |
 | **0.1.80** | **103** | **打开 App / 回到前台时距上次车况刷新超过 1 小时自动刷新，1 小时内保持缓存不自动刷新** |
+| **0.1.81** | **104** | **通知点击立即进入消息并带登录态打开官方 H5（强制 sr=app/兼容 LMGetID1 Promise）；App 行程轨迹与长图车速色阶统一为魔搭红慢绿快 5 档** |
