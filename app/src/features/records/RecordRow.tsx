@@ -10,7 +10,7 @@ import { ChargePlace } from './ChargePlace';
 import { TripThumbnail } from './TripThumbnail';
 import { chargeMinutes } from './RecordSummary';
 import { costText } from './Expenses';
-import { SwipeRecord } from './SwipeRecord';
+import { RecordLink } from './RecordLink';
 
 export const recordViews = [['simple', '列表', 'listView'], ['thumbnail', '缩略图', 'thumbView'], ['cards', '卡片', 'cardView']] as const;
 export type RecordView = typeof recordViews[number][0];
@@ -26,9 +26,8 @@ function placeName(address: string) {
   return address.length <= 7 ? address : '…' + address.slice(-7);
 }
 
-export function RecordRow({ row, view, mapStyle, places, onDelete, onExport }: {
-  row: Trip | Charge; view: RecordView; mapStyle: MapStyle; onDelete?: () => void;
-  places?: readonly [string, string]; onExport?: () => void;
+export function RecordRow({ row, view, mapStyle, places }: {
+  row: Trip | Charge; view: RecordView; mapStyle: MapStyle; places?: readonly [string, string];
 }) {
   const { simulated, canSee, chargeFees, tariff, source } = useModelContext();
   const trip = 'distanceKm' in row;
@@ -56,8 +55,8 @@ export function RecordRow({ row, view, mapStyle, places, onDelete, onExport }: {
   const visual = simple ? <Icon name={trip ? 'route' : 'plug'} size={21} /> : trip ?
     <TripThumbnail trips={previewTrips} mapStyle={mapStyle} /> : <ChargeThumbnail charge={row} combined={card} />;
   const amount = <span className="record-amount num">{value(trip ? row.distanceKm : row.kwh, 1)} <small>{trip ? 'km' : 'kWh'}</small></span>;
-  return <SwipeRecord className={'trip-row' + (card ? ' trip-card' : simple ? '' : ' trip-row-with-map')}
-    to={(trip ? '/trips/' : '/charges/') + encodeURIComponent(row.id)} onDelete={onDelete} onExport={onExport}>
+  return <RecordLink className={'trip-row' + (card ? ' trip-card' : simple ? '' : ' trip-row-with-map')}
+    to={(trip ? '/trips/' : '/charges/') + encodeURIComponent(row.id)}>
     {!card && <span className="record-visual">{visual}</span>}
     <span className="trip-main">
       <span className="trip-time num">{clock(row.startedAt)} – {!trip && row.active ? '充电中' : clock(row.endedAt)}</span>
@@ -73,5 +72,5 @@ export function RecordRow({ row, view, mapStyle, places, onDelete, onExport }: {
     {card ? <span className="record-visual">{visual}</span> :
       <span className="record-tail">{amount}{!trip ? cost : !simple && <small>{duration}</small>}</span>}
     {simple && <Icon name="chevron" size={15} />}
-  </SwipeRecord>;
+  </RecordLink>;
 }

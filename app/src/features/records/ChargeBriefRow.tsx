@@ -2,7 +2,7 @@ import type { Charge } from '../../data/ha/measurements';
 import { cloudChargeCost, displayedChargeFee } from '../../data/tariff';
 import { costText } from './Expenses';
 import { chargeMinutes } from './RecordSummary';
-import { SwipeRecord } from './SwipeRecord';
+import { RecordLink } from './RecordLink';
 import { Icon } from '../../ui/Icon';
 import { useModelContext } from '../context';
 
@@ -28,9 +28,7 @@ export function chargeDurationText(minutes: number | null | undefined) {
 }
 
 /** 魔搭充电账本小屏简洁行：默认只显示简要指标，点击进入充电详情页。 */
-export function ChargeBriefRow({ row, onDelete, onExport }: {
-  row: Charge; onDelete?: () => void; onExport?: () => void;
-}) {
+export function ChargeBriefRow({ row }: { row: Charge }) {
   const { chargeFees, tariff } = useModelContext();
   const ext = row.ext;
   const manual = chargeFees.get(row);
@@ -47,8 +45,7 @@ export function ChargeBriefRow({ row, onDelete, onExport }: {
   if (ext?.cltcGainKm != null) chips.push(['CLTC 增量', '+' + num(ext.cltcGainKm) + ' km']);
   if (ext?.dynamicRangeGainKm != null) chips.push(['动态续航增程', '+' + num(ext.dynamicRangeGainKm) + ' km']);
   if (ext?.sohPct != null) chips.push(['SOH', num(ext.sohPct, 1) + '%']);
-  return <SwipeRecord className="charge-brief-row" to={'/charges/' + encodeURIComponent(row.id)}
-    onDelete={onDelete} onExport={onExport}>
+  return <RecordLink className="charge-brief-row" to={'/charges/' + encodeURIComponent(row.id)}>
     <span className="charge-brief-main">
       <span className="charge-brief-top">
         <span className="charge-brief-time num">{chargeTimeWindow(row.startedAt, row.endedAt)}</span>
@@ -66,5 +63,5 @@ export function ChargeBriefRow({ row, onDelete, onExport }: {
       </span>}
     </span>
     <Icon name="chevron" size={15} />
-  </SwipeRecord>;
+  </RecordLink>;
 }

@@ -151,12 +151,9 @@ export function RecordsPage({ tab, active, view, changeView, readings }: {
   const savedView = useSavedPageView();
   const folds = active ? savedView?.folds : undefined;
   const { style: mapStyle } = useMapStyle();
-  const [pendingDelete, setPendingDelete] = useState<{ scope: string; row: Trip | Charge }>();
-  const [deleteIssue, setDeleteIssue] = useState('');
-  const [deleting, setDeleting] = useState(false);
   const [exportId, setExportId] = useState<string>();
   useEffect(() => {
-    if (!active) { setExportId(undefined); setPendingDelete(undefined); }
+    if (!active) setExportId(undefined);
   }, [active]);
   const kind = tab === 1 ? 'charges' : 'trips';
   const tripView = recordViews.some(([key]) => key === view) ? view : 'simple';
@@ -228,28 +225,7 @@ export function RecordsPage({ tab, active, view, changeView, readings }: {
   const permitted = m.canSee('mileage');
   const canExport = active && permitted && m.canSee('location') && !tab;
   const exporting = canExport && exportId ? m.findTrip(exportId) : undefined;
-  const exportingCharge = active && permitted && tab === 1 && exportId ? charges.find(row => row.id === exportId) : undefined;
-  const selected = active && permitted && !recent && pendingDelete?.scope === m.tripScope &&
-    ('kwh' in pendingDelete.row) === !!tab ? pendingDelete.row : undefined;
   const label = tab === 1 ? '充电' : '行程';
-  function requestDelete(row: Trip | Charge) {
-    setDeleteIssue('');
-    setPendingDelete({ scope: m.tripScope, row });
-  }
-  async function confirmDelete() {
-    if (!selected || deleting) return;
-    setDeleting(true);
-    setDeleteIssue('');
-    try {
-      if ('kwh' in selected) await m.deleteCharge(selected.id);
-      else await m.deleteTrip(selected.id);
-      setPendingDelete(undefined);
-    } catch (error) {
-      setDeleteIssue(error instanceof Error ? error.message : '暂时无法删除，请重试。');
-    } finally {
-      setDeleting(false);
-    }
-  }
   async function refresh() {
     if (refreshing) return;
     setRefreshing(true);
@@ -288,15 +264,6 @@ export function RecordsPage({ tab, active, view, changeView, readings }: {
       <ChildPageLink className="appbar-action icon-action" to="/records-source" aria-label="记录设置" title="记录设置"><Icon name="gear" size={21} /></ChildPageLink>
     </div>} />
     {exporting && <ExportTrack key={exporting.id} trip={exporting} close={() => setExportId(undefined)} />}
-    {exportingCharge && <ExportRecords key={exportingCharge.id} trips={[]} charges={[exportingCharge]} singleCharge
-      close={() => setExportId(undefined)} saved={() => { setExportId(undefined); m.setToast('已导出充电记录'); }} />}
-    {selected && <Sheet title={'删除' + label} dismissOnBackdrop={false} swipeToClose={!deleting} close={() => { if (!deleting) setPendingDelete(undefined); }}>
-      <p>{stamp(selected.startedAt)} · {'kwh' in selected ? liveReading(selected.kwh, 'kWh') : liveReading(selected.distanceKm, 'km')}</p>
-      <p className="muted">仅从本机的{label}列表和导出中移除。云端和 Home Assistant 上的记录会保留。</p>
-      {deleteIssue && <Hint kind="err">{deleteIssue}</Hint>}
-      <SheetButtons cancel={() => { if (!deleting) setPendingDelete(undefined); }} action={() => void confirmDelete()}
-        label={deleting ? '正在删除…' : '确认删除'} disabled={deleting} danger />
-    </Sheet>}
     <div className="page records-page" data-platform={Capacitor.getPlatform()}>
     {!permitted ? <MileageNotice /> : tab === 3 ? <HealthSnapshotsContent /> : tab === 2 ? <ParkedDrainsContent /> : <>
       {m.source === 'ha' && m.ha.error && <Hint kind="warn">{m.ha.error} <Link to="/ha" className="link">查看连接</Link></Hint>}
@@ -353,9 +320,7 @@ export function RecordsPage({ tab, active, view, changeView, readings }: {
             {!trips.length && !!sourceRecords.trips.length && <p className="muted record-period-empty">该时段暂无行程记录。</p>}
             {!sourceRecords.trips.length && <EmptyRecords kind="行程" />}
             <RecordDays active={active} key={JSON.stringify([m.tripScope, kind, period])} rows={trips} unit="段" byMonth={period === 'all'} view={tripView} folds={folds}
-              render={row => <RecordRow key={row.id} row={row} view={tripView} mapStyle={mapStyle} places={tripPlaces(row)}
-                onExport={canExport ? () => setExportId(row.id) : undefined}
-                onDelete={m.canDeleteTrip(row.id) ? () => requestDelete(row) : undefined} />} />
+              render={row => <RecordRow key={row.id} row={row} view={tripView} mapStyle={mapStyle} places={tripPlaces(row)} />} />
           </> : <>
             <ManualTripCard charging metrics={showChargeInRecorder ? chargeMetrics : undefined} />
             {activeCharge && !showChargeInRecorder && <RecordingCard title="正在记录充电" metrics={chargeMetrics} />}
@@ -367,9 +332,7 @@ export function RecordsPage({ tab, active, view, changeView, readings }: {
               {cloudRecords && m.cloudRecords.error && <button className="btn secondary sm" onClick={() => void m.cloudRecords.refreshCharges()}>重试</button>}</div>)}
             <RecordDays active={active} key={JSON.stringify([m.tripScope, kind, period])} rows={charges} unit="次" byMonth={period === 'all'} view="simple" folds={folds}
               monthSummary={chargeMonthSummary}
-              render={row => <ChargeBriefRow key={row.id} row={row}
-                onExport={active && !row.active ? () => setExportId(row.id) : undefined}
-                onDelete={m.canDeleteCharge(row) ? () => requestDelete(row) : undefined} />} />
+              render={row => <ChargeBriefRow key={row.id} row={row} />} />
           </>}
       </div>
     </>}
@@ -381,8 +344,8 @@ function RecordDate({ row, date, showSoc = false }: { row: Trip | Charge; date: 
     {showSoc && (row.socStart != null || row.socEnd != null) && <span className="record-date-soc">电量 {socText(row.socStart)} → {socText(row.socEnd)}</span>}</span>;
 }
 
-function ExportButton({ open }: { open: () => void }) {
-  return <button type="button" className="iconbtn" aria-label="导出轨迹" onClick={open}><Icon name="download" size={20} /></button>;
+function ExportButton({ open, label = '导出轨迹' }: { open: () => void; label?: string }) {
+  return <button type="button" className="iconbtn" aria-label={label} onClick={open}><Icon name="download" size={20} /></button>;
 }
 
 function RecordMeta({ status, row, tripId, onExport }: { status?: string; row: Trip | Charge; tripId?: string; onExport?: () => void }) {
@@ -509,7 +472,7 @@ function DetailHeader({ row, charging = false, loading, active, onExport }: {
   const trip = 'distanceKm' in row;
   const calendar = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
   const nextDay = row.endedAt != null && localDay(row.endedAt) !== localDay(row.startedAt);
-  return <AppBar className="record-detail-header" back={back} returnToOrigin action={onExport && <ExportButton open={onExport} />} title={<span className="record-detail-title">
+  return <AppBar className="record-detail-header" back={back} returnToOrigin action={onExport && <ExportButton open={onExport} label={charging ? '导出充电记录' : '导出轨迹'} />} title={<span className="record-detail-title">
     <span className="sr-only">{title}，</span>
     <b>{value(trip ? row.distanceKm : row.kwh, 1)}</b> {trip ? 'km' : 'kWh'} <span>·</span>
     <b>{trip ? value(row.durationMin) + ' 分钟' : chargeDurationText(chargeMinutes(row))}</b>
@@ -757,7 +720,12 @@ export function ChargeDetail({ restoringSession = false }: { restoringSession?: 
   const { id } = useParams();
   const charge = m.findCharge(id);
   const loadingCharge = restoringSession || (!charge && m.chargesLoading);
-  return <><DetailHeader row={charge} charging loading={loadingCharge} active={charge?.active} />
+  const [exporting, setExporting] = useState(false);
+  const key = JSON.stringify([m.profileScope, m.tripScope, id]);
+  const openExport = !loadingCharge && charge && !charge.active && m.canSee('mileage') ? () => setExporting(true) : undefined;
+  return <>{openExport && exporting && charge && <ExportRecords key={key} trips={[]} charges={[charge]} singleCharge
+      close={() => setExporting(false)} saved={() => { setExporting(false); m.setToast('已导出充电记录'); }} />}
+    <DetailHeader row={charge} charging loading={loadingCharge} active={charge?.active} onExport={openExport} />
     <div className="page no-nav record-detail">{!restoringSession && !m.canSee('mileage') ? <MileageNotice /> : !charge && !loadingCharge ?
       <Hint>未找到这次充电记录。</Hint> : <ChargeDetailContent key={id} charge={restoringSession ? undefined : charge} loading={loadingCharge} />}</div></>;
 }

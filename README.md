@@ -3,7 +3,7 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
-> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.78 / build 101**（魔搭服务端 **6.0.54**）。
+> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.54**）。变更日志按时间顺序追加在文末，最新为 **v0.1.79 / build 102**（魔搭服务端 **6.0.54**）。
 
 ## 改了什么
 
@@ -539,7 +539,13 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - 每日签到「提示正在打开页面但一直打不开」（`luckyDraw.ts`、`pages.tsx`）：截图显示连续签到 84 天、`check-lottery` 已返回有资格，但 `sign-homepage-info` 未解析出 `lotteryUrl`，原逻辑 `hasChance = eligible && !!lotteryUrl` 误判为「今日无抽签机会」，所以只显示文案、从未调用打开。现改为只要有抽奖资格（`eligible`）就打开：优先 `lotteryUrl`（扩展从 `rewardList[].luckyDraw`、`signInfo.luckyDrawDtoList[]`、`signReward`、`luckyDraw` 等字段提取），取不到则回退官方每日签到页 `signInURL`；两处均通过 `LeapOfficialPage` 打开并注入登录身份（`LMAccID`/`APPToken`/`LMImei` 等）且带 `autoDraw` 自动尝试点击抽奖，标题按目标页区分「幸运大抽奖」/「每日签到」，失败时仍给出明确状态提示。
   - 验证：typecheck、build 通过；`pnpm test` 全量 206 项中 203 通过，3 项既有 `harmony-release-paths` Windows 环境失败；待 Codemagic 出包真机验证车辆页签可读取落锁/充电等消息与每日签到有资格时直接弹开带登录态的官方抽奖/签到页。
 
-### 版本与交付清单（v0.1.40～v0.1.78）
+- **v0.1.79 取消记录列表左滑导出/删除交互，导出保留在详情页**：
+  - 记录列表（`RecordRow.tsx`、`ChargeBriefRow.tsx`、`pages.tsx`）：行程行与充电简洁行不再接收 `onExport`/`onDelete`，不再绑定左滑、长按、右键、Delete 键等动作，也不渲染 `.record-row-actions` 导出/删除按钮；列表行只负责点击进入行程/充电详情。
+  - 新增 `RecordLink.tsx` 取代原 `SwipeRecord.tsx`（已删除），保留 `.record-swipe` 外层容器以维持列表分隔线与卡片阴影样式；`records.css` 清除左滑动作区、拖动位移与 `--record-drag`/`--action-width` 相关样式。
+  - 导出入口仍在详情页：行程详情头部下载图标不变；充电详情头部新增「导出充电记录」图标（`ChargeDetail` 自管 `ExportRecords` 单条导出 Sheet），避免移除左滑后单次充电无法单独导出。列表行单条删除入口一并取消，`记录设置 → 清理本地记录` 仍可清理本车本地记录与离线缓存。
+  - 验证：typecheck、build 通过；`pnpm test` 全量 206 项中 203 通过，3 项既有 `harmony-release-paths` Windows 环境失败；待 Codemagic 出包真机确认列表左滑不再出现导出/删除按钮、详情页导出正常。
+
+### 版本与交付清单（v0.1.40～v0.1.79）
 
 | 版本 | build | 关键改动 |
 | --- | --- | --- |
@@ -580,3 +586,4 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | **0.1.76** | **99** | **长图版式调整：地图加高一倍、去掉点数/页脚/Logo 卡、行程数据两列化（删起点电量）、速度/功率标题标最高最低（保留功率负号）、补齐电池温度曲线** |
 | **0.1.77** | **100** | **消息通知修复：服务页签按实际条数显示且不再加载更多报错；车辆消息补齐 VIN 签名与错误明细；已读状态本地持久化、跳转前等待上报并自动补报** |
 | **0.1.78** | **101** | **车辆消息签名多组合重试（新旧网关/账号与车端身份/VIN/nonce）；每日签到有抽奖资格即带登录态直开官方抽奖页或签到页并自动尝试抽奖** |
+| **0.1.79** | **102** | **取消行程/充电记录列表左滑导出/删除交互（列表行仅点击进详情）；导出保留在详情页并补齐充电详情导出按钮** |
