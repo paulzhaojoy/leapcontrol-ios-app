@@ -785,6 +785,7 @@ static void LPAutoSyncIfNeeded(void) {
 }
 
 static void LPInstallExitHook(void);
+static void LPInstallSvcExitPatch(void);
 static void LPAtExitLogger(void);
 
 __attribute__((constructor))
@@ -793,6 +794,7 @@ static void LPLoad(void) {
     NSString *ver = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"";
     NSLog(@"[LeapInject] loaded into official app %@", ver);
     LPInstallExitHook();
+    LPInstallSvcExitPatch();
     atexit(LPAtExitLogger);
     NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
     [nc addObserverForName:UIApplicationDidFinishLaunchingNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) {
@@ -1146,4 +1148,152 @@ static void LPInstallExitHook(void) {
 
 static void LPAtExitLogger(void) {
   @autoreleasepool { LPLogExitBacktrace(@"[LeapInject] atexit handler (exit() 路径)", -1); }
+}
+
+#pragma mark - JGBSDK 用 svc #0x80 内联 SYS_exit(1) 的修补
+
+// 2026-12-31 23:39 实测（43b42c0 版）：exit hook 日志 patchedExit=2 patchedUnder=1 fail=0，
+// 但进程仍 wait4 status=256 退出，且没有任何 intercepted 日志。
+// 静态分析 JGBSDK.framework：它根本不调用 libc 的 exit/_exit，而是 70 处内联
+//     mov x0, #1 ; mov w16, #1 ; svc #0x80        ; arm64 Darwin x16=1=SYS_exit, x0=1
+// 直接进内核退出，绕过一切 GOT / interpose 改写（这就是 why 之前全部 hook 都没命中的原因）。
+// svc 后紧跟编译器为 noreturn 生成的占位块
+//     mov x1,#0 ; mov sp,x1 ; mov x29,x1 ; mov x30,x1 ; ret
+// 只把 svc 改成 nop 会掉进 mov sp,#0 直接崩，所以按上下文把 svc 改写成跳过退出分支的跳转：
+//   a) 前面是 b.cond target（检测失败分支）→ 改 `b target`（走正常路径）
+//   b) 前面是 b target 且 target 在 __stubs/__stub_helper（函数 epilogue 已恢复 x29/x30 的尾调用）→ 改 `ret`
+//   c) 前面是 b target（函数内，跳过 exit 块到正常路径）→ 改 `b target`
+//   d) 前面是 ret（整块是独立 exit(1) thunk）→ 改 `ret`
+
+#import <mach/mach.h>
+#import <mach/mach_vm.h>
+#import <libkern/OSCacheControl.h>
+
+static int gSvcHits = 0, gSvcBranch = 0, gSvcRet = 0, gSvcUnresolved = 0, gSvcWriteFail = 0;
+
+static BOOL LPInsIsRet(uint32_t w)   { return (w & 0xFFFFFC1Fu) == 0xD65F0000u; }
+static BOOL LPInsIsB(uint32_t w)     { return (w & 0xFC000000u) == 0x14000000u; }
+static BOOL LPInsIsBCond(uint32_t w) { return (w & 0xFF000010u) == 0x54000000u; }
+static BOOL LPInsIsBL(uint32_t w)    { return (w & 0xFC000000u) == 0x94000000u; }
+
+static BOOL LPWriteCodeWord(uint32_t *addr, uint32_t word) {
+  const long pageSize = sysconf(_SC_PAGESIZE);
+  uintptr_t page = (uintptr_t)addr & ~(uintptr_t)(pageSize - 1);
+  BOOL viaVm = NO;
+  if (vm_protect(mach_task_self(), (vm_address_t)page, (vm_size_t)pageSize, FALSE,
+                 VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY) == KERN_SUCCESS) {
+    viaVm = YES;
+  } else if (mprotect((void *)page, (size_t)pageSize, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
+    gSvcWriteFail++;
+    return NO;
+  }
+  *addr = word;
+  sys_icache_invalidate((void *)page, (size_t)pageSize);
+  if (viaVm) vm_protect(mach_task_self(), (vm_address_t)page, (vm_size_t)pageSize, FALSE, VM_PROT_READ | VM_PROT_EXECUTE);
+  else mprotect((void *)page, (size_t)pageSize, PROT_READ | PROT_EXEC);
+  return YES;
+}
+
+static void LPPatchSvcExitsInImage(const struct mach_header_64 *mh, const char *imgName) {
+  uintptr_t textStart = 0, textEnd = 0;
+  uintptr_t stubLo = 0, stubHi = 0;
+  const struct load_command *lc = (const struct load_command *)((const char *)mh + sizeof(struct mach_header_64));
+  for (uint32_t j = 0; j < mh->ncmds && lc->cmdsize >= 8; j++) {
+    if (lc->cmd == LC_SEGMENT_64) {
+      const struct segment_command_64 *seg = (const struct segment_command_64 *)lc;
+      if (strcmp(seg->segname, "__TEXT") == 0) {
+        const struct section_64 *sect = (const struct section_64 *)(seg + 1);
+        for (uint32_t k = 0; k < seg->nsects; k++, sect++) {
+          uintptr_t a = (uintptr_t)mh + (uintptr_t)(sect->addr - seg->vmaddr);
+          if (strcmp(sect->sectname, "__text") == 0) {
+            textStart = a;
+            textEnd = a + (uintptr_t)sect->size;
+          } else if (strcmp(sect->sectname, "__stubs") == 0 || strcmp(sect->sectname, "__stub_helper") == 0) {
+            if (!stubLo || a < stubLo) stubLo = a;
+            if (a + (uintptr_t)sect->size > stubHi) stubHi = a + (uintptr_t)sect->size;
+          }
+        }
+      }
+    }
+    lc = (const struct load_command *)((const char *)lc + lc->cmdsize);
+  }
+  if (!textStart || textEnd <= textStart) return;
+  int hits = 0, branchN = 0, retN = 0;
+  for (uintptr_t p = textStart; p + 4 <= textEnd; p += 4) {
+    if (*(const uint32_t *)p != 0xD4001001u) continue;                 // svc #0x80
+    if (p < textStart + 8) continue;
+    uint32_t p1 = *(const uint32_t *)(p - 4);
+    uint32_t p2 = *(const uint32_t *)(p - 8);
+    BOOL isExit = (p1 == 0x52800030u || p1 == 0xD2800030u ||               // mov w16/x16, #1
+                   p2 == 0x52800030u || p2 == 0xD2800030u);
+    if (!isExit) continue;
+    hits++;
+    uintptr_t q = p - 8;
+    BOOL done = NO;
+    for (int step = 0; step < 12 && q >= textStart + 4; step++, q -= 4) {
+      uint32_t ins = *(const uint32_t *)q;
+      if (LPInsIsBCond(ins)) {
+        int32_t imm = (int32_t)((ins >> 5) & 0x7FFFF);
+        if (imm & 0x40000) imm -= 0x80000;
+        uintptr_t target = (uintptr_t)((int64_t)q + (int64_t)imm * 4);
+        int64_t delta = (int64_t)target - (int64_t)p;
+        if (delta % 4 == 0 && delta >= -(1LL << 27) && delta < (1LL << 27)) {
+          uint32_t nw = 0x14000000u | (uint32_t)((delta >> 2) & 0x03FFFFFFu);
+          if (LPWriteCodeWord((uint32_t *)p, nw)) branchN++;
+        }
+        done = YES;
+        break;
+      }
+      if (LPInsIsB(ins)) {
+        int32_t imm = (int32_t)(ins & 0x3FFFFFF);
+        if (imm & 0x2000000) imm -= 0x4000000;
+        uintptr_t target = (uintptr_t)((int64_t)q + (int64_t)imm * 4);
+        if (stubLo && target >= stubLo && target < stubHi) {
+          if (LPWriteCodeWord((uint32_t *)p, 0xD65F03C0u)) retN++;
+        } else {
+          int64_t delta = (int64_t)target - (int64_t)p;
+          if (delta % 4 == 0 && delta >= -(1LL << 27) && delta < (1LL << 27)) {
+            uint32_t nw = 0x14000000u | (uint32_t)((delta >> 2) & 0x03FFFFFFu);
+            if (LPWriteCodeWord((uint32_t *)p, nw)) branchN++;
+          }
+        }
+        done = YES;
+        break;
+      }
+      if (LPInsIsRet(ins)) {
+        if (LPWriteCodeWord((uint32_t *)p, 0xD65F03C0u)) retN++;
+        done = YES;
+        break;
+      }
+      if (LPInsIsBL(ins)) continue;   // x30 可能被 bl 改写：继续往前找包住这段的 b.cond
+    }
+    if (!done) gSvcUnresolved++;
+  }
+  gSvcHits += hits;
+  gSvcBranch += branchN;
+  gSvcRet += retN;
+  if (hits) {
+    NSLog(@"[LeapInject] svc-exit %s: hits=%d patched=%d (branch=%d ret=%d)",
+          imgName, hits, branchN + retN, branchN, retN);
+  }
+}
+
+static void LPInstallSvcExitPatch(void) {
+  NSString *bundlePath = [[NSBundle mainBundle] bundlePath] ?: @"";
+  NSString *bundlePathPrivate = [@"/private" stringByAppendingString:bundlePath];
+  uint32_t cnt = _dyld_image_count();
+  int scanned = 0;
+  for (uint32_t i = 0; i < cnt; i++) {
+    const char *nm = _dyld_get_image_name(i);
+    if (!nm) continue;
+    NSString *name = [NSString stringWithUTF8String:nm];
+    if (![name hasPrefix:bundlePath] && ![name hasPrefix:bundlePathPrivate]) continue;
+    if ([name rangeOfString:@"LeapInject"].location != NSNotFound) continue;
+    const struct mach_header_64 *mh = (const struct mach_header_64 *)_dyld_get_image_header(i);
+    if (!mh || mh->magic != MH_MAGIC_64) continue;
+    scanned++;
+    LPPatchSvcExitsInImage(mh, nm);
+  }
+  NSLog(@"[LeapInject] svc-exit hook: hits=%d patched=%d (branch=%d ret=%d) unresolved=%d writeFail=%d in %d app images",
+        gSvcHits, gSvcBranch + gSvcRet, gSvcBranch, gSvcRet, gSvcUnresolved, gSvcWriteFail, scanned);
 }

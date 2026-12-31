@@ -339,3 +339,35 @@ python3 official-inject/pack_injected_ipa.py <完整官方IPA> <LeapInject.dylib
 ```
 
 预期随后出现 `[LeapInject] _exit() intercepted status=1 thread=...` 或 `exit() intercepted`（附调用栈）。
+
+2026-12-31 23:39 实测（43b42c0 版，注入后跑到 UI 初始化阶段才退）：
+
+```
+[LeapInject] exit hook: patchedExit=2 patchedUnder=1 fail=0 in 15 app images (classic=13 chained=2 skippedFmt=0)
+...
+runningboardd: termination reported by launchd (0, 0, 256)
+```
+
+三个 exit 槽都改成功了，但没有任何 `intercepted` 日志，仍是 `wait4 status=256`（退出码 1）。
+**静态分析 JGBSDK.framework 找到真因**：它压根不调用 libc 的 `exit()`/`_exit()`，而是 70 处内联
+`mov x0,#1; mov w16,#1; svc #0x80`（arm64 Darwin x16=1 = SYS_exit，x0=1），直接进内核退出，
+GOT 改写 / `__interpose` 全被绕过；svc 后是编译器给 noreturn 生成的
+`mov x1,#0; mov sp,x1; mov x29,x1; mov x30,x1; ret` 占位块（只把 svc 改成 nop 会掉进 `mov sp,#0` 崩溃）。
+
+新版 `LPLoad` 在 `LPInstallExitHook()` 之后加 `LPInstallSvcExitPatch()`：扫描 App 包内每个镜像的 `__TEXT,__text`，
+对每处 `mov w16,#1; svc #0x80` 按上下文把 svc 改写成跳过退出分支的跳转（`vm_protect(VM_PROT_COPY)` + `sys_icache_invalidate`）：
+
+- 前面是 `b.cond` → 改 `b <b.cond 目标>`（走正常路径）
+- 前面是 `b <__stubs/__stub_helper>`（epilogue 已恢复 x29/x30 的尾调用）→ 改 `ret`
+- 前面是 `b <函数内>` → 改 `b <目标>`
+- 前面是 `ret`（整个块是独立 exit(1) thunk）→ 改 `ret`
+
+离线模拟（JGBSDK 70 处）：`branch=31 ret=39 unresolved=0`，补丁后无残留 svc-exit。
+
+预期新日志：
+
+```
+[LeapInject] svc-exit hook: hits=70 patched=70 (branch=31 ret=39) unresolved=0 writeFail=0 in 15 app images
+```
+
+若 `writeFail>0`（代码页签名不允许运行时改），退到离线方案：在 `pack_injected_ipa.py` 里直接改 IPA 内 JGBSDK 二进制。
