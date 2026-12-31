@@ -370,6 +370,20 @@ static NSDictionary *LPSyncNow(void (^completion)(NSDictionary *result)) {
 
 #pragma mark - Overlay UI
 
+// 悬浮窗是一个全屏的 UIWindow（level = Alert + 100）。即使根视图 hitTest 返回 nil，
+// UIView.hitTest 在没命中子视图时会回退返回 window 自身，UIKit 就把事件交给这个 window，
+// 导致官方 App 页面所有触摸都被挡住、只有悬浮球能点。
+// 覆写 UIWindow 的 hitTest：命中自身（空白区域）时返回 nil，让事件穿透到底层窗口。
+@interface LPOverlayWindow : UIWindow
+@end
+@implementation LPOverlayWindow
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+  UIView *hit = [super hitTest:point withEvent:event];
+  if (hit == self) return nil;
+  return hit;
+}
+@end
+
 @interface LPOverlayRootView : UIView
 @property (nonatomic, weak) UIButton *button;
 @end
@@ -754,7 +768,7 @@ static void LPInstallOverlayUnsafe(void) {
   }
   if (!scene) return;
   if (!gLPWindow) {
-    gLPWindow = [[UIWindow alloc] initWithWindowScene:scene];
+    gLPWindow = [[LPOverlayWindow alloc] initWithWindowScene:scene];
     gLPWindow.windowLevel = UIWindowLevelAlert + 100;
     gLPWindow.backgroundColor = [UIColor clearColor];
     gLPWindow.opaque = NO;

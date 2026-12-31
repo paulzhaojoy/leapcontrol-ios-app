@@ -390,3 +390,13 @@ GOT 改写 / `__interpose` 全被绕过；svc 后是编译器给 noreturn 生成
 
 使用流程：Codemagic 重编译 → `python pack_injected_ipa.py <官方IPA> LeapInject.dylib <输出IPA>`
 → TrollStore 安装该 IPA（不再用 TrollFools 注入；代码页补丁只能离线做）。
+
+2027-01-01 00:13 实测（离线补丁注入版 IPA，8991491 + 23:58 dylib）：App 成功启动并出现右下角绿色「零控」悬浮球，
+但官方 App 页面所有元素都无法触摸，只有悬浮球能点。
+
+原因：悬浮窗是 `windowLevel = UIWindowLevelAlert + 100` 的全屏 `UIWindow`，`UIView.hitTest` 在
+子视图都没命中时会返回 window 自身，UIKit 把触摸事件交给该 window 就不再往下层窗口传递
+（根视图 `LPOverlayRootView` 的 hitTest 返回 nil 不够，window 本身仍会吞事件）。
+
+修复：新增 `LPOverlayWindow : UIWindow`，覆写 `hitTest:withEvent:`，命中自身时返回 nil，
+`gLPWindow` 改用该类。面板打开时子视图（panel/webView）命中非自身，交互正常；关闭时空白区域穿透到官方 App。
