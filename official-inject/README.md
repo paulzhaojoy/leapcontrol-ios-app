@@ -35,6 +35,7 @@
 | `gen_home_html.py` | `home.html` → `home_html.h`（改动 `home.html` 后必须重新生成） |
 | `inject_macho.py` | 向 64 位 Mach-O 注入 `LC_LOAD_DYLIB`（利用 header 与首个 section 之间约 14KB 的零填充，不移动已有数据） |
 | `ipa_encryption.py` | 检查 / 清零 IPA、`.app` 目录或单个 Mach-O 文件的 `LC_ENCRYPTION_INFO(_64)` 加密标记；报错 180 与残页诊断（见「安装报错 180」） |
+| `pack_injected_ipa.py` | **不依赖 macOS**：给定官方 IPA + `LeapInject.dylib`，自动注入 + 放 Frameworks + 清零加密标记 + 删旧签名 + 重打包（TrollStore 直接装） |
 | `build_injected_ipa.sh` | macOS 一键脚本：生成头文件 → 编译 dylib → 解包 IPA → 注入 → 清零加密标记 → ad-hoc 重签 → 重打包 |
 | `build_dylib.sh` | macOS 脚本：只生成头文件并编译 `LeapInject.dylib`（arm64 / iOS 15+），供 TrollFools 注入 |
 | `build/` | 构建中间目录与产物（已 gitignore） |
@@ -140,6 +141,20 @@ bash official-inject/build_injected_ipa.sh /path/to/official.ipa \
 
 脚本输出各步骤日志、主程序签名校验结果与 `otool -L` 注入检查。
 
+### 方式 D：不依赖 macOS 的本地注入打包（Windows 也可，TrollStore 安装）
+
+不经过 `codesign`，纯 Python 产出「注入 + 已清零加密标记」的 IPA，拿给 TrollStore 安装（安装时由 TrollStore 按平台签名）：
+
+```bash
+python3 official-inject/pack_injected_ipa.py <完整官方IPA> <LeapInject.dylib> [输出IPA]
+```
+
+流程：解压 IPA → 用 `inject_macho.py` 给主程序加 `LC_LOAD_DYLIB @executable_path/Frameworks/LeapInject.dylib` →
+放入 `Frameworks/LeapInject.dylib` → `ipa_encryption.fix_app_dir` 清零加密标记（有残页会警告）→
+删除 `_CodeSignature` → 重新打包（默认 `<输入名>-injected.ipa`）。
+**输入 IPA 必须是可运行的完整包**（`ipa_encryption.py check` 无残页）；若输入本身有残页，产物装上后仍会闪退。
+适用于无法用 TrollFools（注入闪退/想排除 TrollFools 因素）时做对照验证。
+
 ### 方式二安装（需自签重签）
 
 构建产物只是 ad-hoc 重签，不能直接装到未越狱 iPhone。请用 Apple ID / 开发者证书的重签工具安装：
@@ -209,3 +224,8 @@ bash official-inject/build_injected_ipa.sh /path/to/official.ipa \
 - `ipa_encryption.py`：对 dump 包实测 `check` 输出 `LC_ENCRYPTION_INFO_64 @0x15e8 cryptoff=0xbe1000
   cryptsize=4096 cryptid=1`、熵 7.96、残页 1 处（exit 1）；`fix` 后 `cryptid=0`（仅改 4 字节，其余数据不变）、
   残页仍 1 处并打印警告；IPA 分支（zip 读写）与 `.app` 目录分支均验证通过。
+- `pack_injected_ipa.py`：合成 IPA（主程序 + Info.plist，1.22.78）实测通过 —— 注入后
+  `cmds_end 0x3ce0 -> 0x3d28`、`Frameworks/LeapInject.dylib` 139,952 字节、`cryptid=0`、删除 `_CodeSignature`、
+  重打包 81.4MB；对产物 `check` 显示 `cryptid!=0 共 0 处`，并正确告警合成包自带的 1 处残页（`0xbe1000`）。
+  桌面新 `LeapInject.dylib`（22:01 构建）检查：arm64 / MH_DYLIB / `LC_ID_DYLIB @executable_path/Frameworks/LeapInject.dylib` /
+  minos 15.0 / 链接 Foundation、UIKit、WebKit、CoreGraphics、libobjc、libSystem、CoreFoundation。
