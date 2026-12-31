@@ -34,9 +34,57 @@
 | `home_html.h` | 由 `gen_home_html.py` 从 `home.html` 生成的 C 字符串头（供 `LeapInject.m` 内嵌） |
 | `gen_home_html.py` | `home.html` → `home_html.h`（改动 `home.html` 后必须重新生成） |
 | `inject_macho.py` | 向 64 位 Mach-O 注入 `LC_LOAD_DYLIB`（利用 header 与首个 section 之间约 14KB 的零填充，不移动已有数据） |
-| `build_injected_ipa.sh` | macOS 一键脚本：生成头文件 → 编译 dylib → 解包 IPA → 注入 → ad-hoc 重签 → 重打包 |
+| `ipa_encryption.py` | 检查 / 清零 IPA（或 .app）内所有 Mach-O 的 `LC_ENCRYPTION_INFO(_64)` 加密标记；报错 180 与残页诊断（见「安装报错 180」） |
+| `build_injected_ipa.sh` | macOS 一键脚本：生成头文件 → 编译 dylib → 解包 IPA → 注入 → 清零加密标记 → ad-hoc 重签 → 重打包 |
 | `build_dylib.sh` | macOS 脚本：只生成头文件并编译 `LeapInject.dylib`（arm64 / iOS 15+），供 TrollFools 注入 |
 | `build/` | 构建中间目录与产物（已 gitignore） |
+
+## 安装报错 180：dump 的 IPA 装不上（TrollStore 拒绝加密二进制）
+
+TrollStore 安装时提示「错误 180 / Error 180」不是签名或证书问题，源码 `TSApplicationsManager.m` 对它写得
+很明确：**待安装 App 的主二进制仍带 `LC_ENCRYPTION_INFO(_64)` 且 `cryptid != 0`**，TrollStore 2.0.9+ 会直接
+拒绝（「The app you tried to install has an encrypted main binary...」）。用 `ipa_encryption.py` 可以自己验：
+
+```bash
+python3 official-inject/ipa_encryption.py check /path/to/dump.ipa
+# 或对解包后的目录：
+python3 official-inject/ipa_encryption.py check /path/to/Payload/leapmotorCarOwner.app
+```
+
+输出会列出每个 Mach-O 的 `cryptoff / cryptsize / cryptid`，并计算加密区间的信息熵：
+
+- `cryptid=1` → TrollStore 必报 180；
+- `熵 >= 7.5` → 该区间仍是密文（**残次砸壳包**）。即使把 `cryptid` 清零装上，程序执行到那一页也会闪退。
+
+对 2026-12-31 拿到的 dump 包实测（`com.leapmotor.developer` 1.22.78，主程序 207,100,048 字节）：
+
+```
+LC_ENCRYPTION_INFO_64 @0x15e8: cryptoff=0xbe1000 cryptsize=4096 cryptid=1  <- cryptid!=0; 熵 7.96，仍为密文残页
+页内函数入口：0x100be15bc / 0x100be19b4 / 0x100be1fb4，另有一个函数从 0x100be0fcc 跨入该页
+```
+
+即这个包是**没砸完整的残次包**：只有 1 页（4KB）没解开，但这一页里正好有 3 个函数入口 —— 清零标记能让
+TrollStore 装上，但启动/使用过程中执行到这 3 个函数就会闪退。**根治办法是重新砸壳**：
+
+1. 在已装 TrollStore 的 iOS 17.0 设备上装 **TrollDecrypt**（pixelomer/TrollDecrypt 的 `.tipa`；同类还有
+   wh1te4ever/TrollDecryptor、mljxxx/TrollDecrypt2）；
+2. 先打开一次官方零跑 App 并登录（让系统把加密页载入内存）；
+3. 在砸壳工具里选中 `com.leapmotor.developer` 导出 IPA；
+4. 把导出的 IPA 放进工作区（或本机）跑 `ipa_encryption.py check`，**exit 0（无 `cryptid!=0`、无残页）** 才算干净包；
+5. 干净包才能走「方式一 TrollFools 注入」或「方式二 注入版 IPA」。
+
+**临时应急（不推荐，只用于验证/救急）**：
+
+```bash
+python3 official-inject/ipa_encryption.py fix /path/to/dump.ipa /path/to/dump-fixed.ipa
+```
+
+把 `cryptid` 全部清零后重打包（不改任何密文数据）。TrollStore 装 `dump-fixed.ipa` 不会再报 180；但若 check
+结果为「残页 > 0」，运行到残页仍会闪退（脚本会再次打印警告）。**注意**：`fix` 不会把密文变明文，只是让
+TrollStore 的安装检查放行，不能修复残次包。
+
+`build_injected_ipa.sh`（方式二）已在注入后自动调用 `ipa_encryption.py fix <App.app>`，所以构建出的注入版
+IPA 不会再触发 180；但如果输入本身是残次包，安装后仍会在运行到残页时闪退 —— 请先用 check 验输入包。
 
 ## 方式一：TrollFools 注入（推荐，iOS 17.0 + 巨魔 TrollStore）
 
@@ -46,7 +94,8 @@ TrollFools 直接在设备上把 dylib 注入到已安装的官方 App（`insert
 
 > ⚠️ **重要：注入对象必须是「已砸壳的官方 App」，不能是 App Store 直接安装的那份**
 > App Store 安装的官方 App 主程序是 FairPlay 加密的，TrollFools 改写主程序并重签后，启动时加密页无法解密 → **点开就闪退**，且往往来不及生成崩溃日志。TrollFools 官方也只支持「已解密的 App Store 应用（TrollStore 应用）」或「自带未加密动态库的加密应用」。
-> 正确做法：先用 TrollStore 安装**砸壳版官方 IPA**（如那份 `com.leapmotor.developer_零跑_duplicated(1).ipa`），确认能正常打开并登录，再用 TrollFools 对**这个 TrollStore 里装的零跑** 注入。装完砸壳版后 TrollFools 列表里可能同时存在两个零跑，选 TrollStore 安装的那个（或先卸载 App Store 版）。
+> 正确做法：先用 TrollStore 安装**已完整砸壳的官方 IPA**，确认能正常打开并登录，再用 TrollFools 对**这个 TrollStore 里装的零跑** 注入。装完砸壳版后 TrollFools 列表里可能同时存在两个零跑，选 TrollStore 安装的那个（或先卸载 App Store 版）。
+> ⚠️ 2026-12-31 实测那份 `com.leapmotor.developer_零跑_duplicated(1).ipa` 是**没砸完整的残次包**（主程序 `cryptid=1` + 4KB 密文残页），TrollStore 会报「错误 180」、装不上；请先用 `ipa_encryption.py check` 验包，详见下面「安装报错 180」一节。
 
 1. 构建 `LeapInject.dylib`（三选一）：
    - **GitHub Actions**：仓库 **Actions → Official App Inject Dylib (TrollFools) → Run workflow**，完成后下载 Artifact `LeapInject-dylib`（即 `LeapInject.dylib`）；
@@ -157,3 +206,6 @@ bash official-inject/build_injected_ipa.sh /path/to/official.ipa \
 - `home_html.h` 经 Python 解码回读与 `home.html` 字节一致；内联 JS 通过 `node --check`。
 - `LeapInject.m` 需要在 macOS Xcode 工具链编译（本地 Windows 无法编译）；首次真机构建后按同步诊断确认
   登录管理器字段是否命中。
+- `ipa_encryption.py`：对 dump 包实测 `check` 输出 `LC_ENCRYPTION_INFO_64 @0x15e8 cryptoff=0xbe1000
+  cryptsize=4096 cryptid=1`、熵 7.96、残页 1 处（exit 1）；`fix` 后 `cryptid=0`（仅改 4 字节，其余数据不变）、
+  残页仍 1 处并打印警告；IPA 分支（zip 读写）与 `.app` 目录分支均验证通过。

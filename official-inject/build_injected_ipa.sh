@@ -81,6 +81,9 @@ mkdir -p "$APP_DIR/Frameworks"
 cp -f "$BUILD_DIR/LeapInject.dylib" "$APP_DIR/$DYLIB_REL"
 python3 "$SCRIPT_DIR/inject_macho.py" "$APP_DIR/$EXE_NAME" "$DYLIB_INSTALL_PATH"
 
+echo "==> 4.5/6 清零加密标记（TrollStore 安装报错 180 的直接原因）"
+python3 "$SCRIPT_DIR/ipa_encryption.py" fix "$APP_DIR"
+
 echo "==> 5/6 重新签名（ad-hoc）"
 codesign --force --sign - "$APP_DIR/$DYLIB_REL"
 ENT_PLIST="$BUILD_DIR/entitlements.plist"
