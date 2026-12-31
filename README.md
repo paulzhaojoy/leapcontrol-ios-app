@@ -3,8 +3,8 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
-> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.57**）。变更日志按时间顺序追加在文末，最新为 **v0.1.83 / build 106**（魔搭服务端 **6.0.57**）。
-> 另有**官方零跑 App 注入改造**（`official-inject/`，2026-12-31 新增）：往官方 App（`com.leapmotor.developer` 1.22.78）注入 `LeapInject.dylib`，在官方 App 内提供「零控」悬浮球 → 面板读取官方登录态并推送到魔搭，同时可直接打开魔搭工作台，不再依赖零控 App。详见文末「官方 App 注入改造」与 [`official-inject/README.md`](official-inject/README.md)；App 主工程版本不变（仍 v0.1.83 / build 106）。
+> 魔搭服务端当前已上线源码与版本记录见 [`modelscope/`](modelscope/)（最新 **6.0.57**）。变更日志按时间顺序追加在文末，最新为 **v0.1.84 / build 107**（魔搭服务端 **6.0.57**）。
+> 另有**官方零跑 App 注入改造**（`official-inject/`，2026-12-31 新增）：往官方 App（`com.leapmotor.developer` 1.22.78）注入 `LeapInject.dylib`，在官方 App 内提供「零控」悬浮球 → 面板读取官方登录态并推送到魔搭，同时可直接打开魔搭工作台，不再依赖零控 App。详见文末「官方 App 注入改造」与 [`official-inject/README.md`](official-inject/README.md)；该目录独立于 App 主工程，不随 App 版本号变化。
 
 ## 改了什么
 
@@ -570,7 +570,14 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - `public/ugc-bridge.js`：① 先请求详情（资讯 `/information/getInformationDetail {id, source:'app'}`、动态 `/infoUserPosted/get {id, uId:'', source:'h5'}`），`commentStatus` 非 `1` 或资讯详情不存在时只隐藏「下载App」底栏、不挂写评论底栏（与官方一致），可评论时用详情 `inputBoxTitle` 作占位文案；② 提交表单改为官方 13 字段（`pid:'-1'`、`uIdReply:'-1'`、`apiCommentId:'0'`、`deviceId` 取身份 `LMImei`、`topRankId=infoId`，去掉 `pId`/`content`/`delegationToken`/`versionNumber`/`commentSource:'app'`）。
   - 测试：`tests/official-ugc-bridge.test.ts` 增补断言（13 字段、评论开关判断、详情接口、旧字段不再出现）；typecheck、build 通过（`dist/ugc-bridge.js` 已含 `getInformationDetail`）；`pnpm test` 全量 211 项中 208 通过，3 项既有 `harmony-release-paths` Windows 环境失败。待真机验证：评论已关闭资讯不再显示写评论底栏；可评论的资讯/动态可正常发布评论并刷新评论数。
 
-### 版本与交付清单（v0.1.40～v0.1.83）
+- **v0.1.84 修复「关闭蓝牙钥匙」一直卡在「正在关闭…」**：
+  - 根因：iOS `native/ios/VehicleBluetoothPlugin.swift` 的 `disableKey` 在无就绪链路（界面「蓝牙未连接」）时会新建 pending 链路去连车端同步关闭配置，并把 `CAPPluginCall` 挂在 `link.disableCall` 上；期间只要 `close()` 被调用（`didFailToConnect` 连接失败、`didDisconnectPeripheral` 断链、切后台 `backgrounded`、旧 `.auth/.config` 超时等），`close()` 只 reject 了 `link.connecting` 与 `link.pending?.call`，从未结算 `disableCall`，且 `self.link` 被清空后 `.disable` 兜底定时器的 `self.link === pending` 守卫也失效 —— JS 侧 `disableKey()` Promise 永不返回，`busy` 恒为 true，按钮停在「正在关闭…」，弹窗 X 也因 `busy` 失效。
+  - `app/native/ios/VehicleBluetoothPlugin.swift`：① `close()` 补 `if let call = link.disableCall` 结算——清 `disableCall/pendingDisable`、`VehicleKeyEnrollment.remove()` 停用本机钥匙并 `call.resolve(["enabled": false, "pendingDisable": true])`（等价「车端未确认关闭设置」兜底）；② `sendDisableConfiguration` 发送关闭配置帧前 `cancel(.auth)`、`cancel(.config)`，避免旧阶段超时提前打断关闭流程。
+  - `app/src/features/vehicle/vehicleBluetooth.ts`：`disableKey()` 加 20 秒 `Promise.race` 超时保护，超时抛「关闭蓝牙钥匙超时，请靠近车辆后重试。」，界面不再无限转圈。
+  - `app/src/features/vehicle/BluetoothKeyCard.tsx`：`close()` 改为 `if (busy && sheet !== 'disable') return;`，关闭进行中也能点 X 退出确认弹窗。
+  - 测试：新增 `tests/bluetooth-disable.test.ts`（iOS close 结算 disableCall、发送前取消旧超时、20s 超时保护、弹窗守卫）；typecheck、build 通过；`pnpm test` 仅 3 项既有 harmony Windows 环境失败。待真机：蓝牙未连接时点「关闭蓝牙钥匙」10 秒内完成并提示「已停用本机蓝牙钥匙。车辆未确认关闭设置，请靠近车辆后重试。」，弹窗可随时关闭。
+
+### 版本与交付清单（v0.1.40～v0.1.84）
 
 | 版本 | build | 关键改动 |
 | --- | --- | --- |
@@ -616,11 +623,12 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | **0.1.81** | **104** | **通知点击立即进入消息并带登录态打开官方 H5（强制 sr=app/兼容 LMGetID1 Promise）；App 行程轨迹与长图车速色阶统一为魔搭红慢绿快 5 档** |
 | **0.1.82** | **105** | **官方 UGC 资讯/动态详情页隐藏「下载App」底栏并补齐「写评论...」底栏与评论数；补社区 H5 LeapJSBridge 版本/媒体桥接** |
 | **0.1.83** | **106** | **修复官方UGC详情页写评论报「评论对象不存在」：资讯按 commentStatus 控制写评论入口；/comment/save 表单对齐官方 13 字段（pid=-1/apiCommentId=0/deviceId/token）** |
+| **0.1.84** | **107** | **修复「关闭蓝牙钥匙」一直卡在「正在关闭…」：iOS 关闭流程被断链/连接失败/切后台打断时兜底结算 disableCall 并停用本机钥匙；发送关闭配置前取消旧超时；JS 加 20 秒超时保护；关闭中可退出弹窗** |
 
 
 ## 增补：官方 App 注入改造（LeapInject）—— 完全用官方 App 提供凭据（2026-12-31）
 
-> 新增目录 `official-inject/`，详见 [`official-inject/README.md`](official-inject/README.md)。App 主工程与魔搭服务端无改动（仍 v0.1.83 / build 106、魔搭 6.0.57）。
+> 新增目录 `official-inject/`，详见 [`official-inject/README.md`](official-inject/README.md)。`official-inject/` 独立于 App 主工程与魔搭服务端，不随 App 版本号变化。
 
 - 目标：不再使用零控 App；官方零跑 App（`com.leapmotor.developer` 1.22.78）同时作为魔搭云端采集的登录凭据来源和记录/统计入口。
 - 方案：往官方 IPA 注入 `Frameworks/LeapInject.dylib`（主程序增加 `LC_LOAD_DYLIB @executable_path/Frameworks/LeapInject.dylib`，ad-hoc 重签后重打包）。

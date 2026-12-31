@@ -655,6 +655,9 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
                 zone: enrollment?.preferredZone ?? link.zone,
                 enabled: false, seconds: seconds)
             link.phase = .configuring
+            // 关闭流程接管链路：取消此前认证/配置阶段的超时，避免旧超时提前 close 打断关闭并让调用方悬空。
+            cancel(.auth)
+            cancel(.config)
             record("发送关闭配置帧 minor=\(link.minor) enabled=false")
             after(.disable, 6, "车端未确认关闭配置，请靠近车辆后重试。") { [weak self] in
                 guard let self, self.link === link, link.pendingDisable, let call = link.disableCall else { return }
@@ -1451,6 +1454,16 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
         }
         link.connecting?.reject(message)
         link.pending?.call.reject("蓝牙指令结果未确认，请先核对车辆锁状态。")
+        if let call = link.disableCall {
+            // 关闭途中链路断开/连接失败/切后台/旧定时器触发：按「车端未确认」兜底停用本机钥匙并回传结果。
+            // 此前这里只清 link 不回调用方，JS 的 disableKey 永不返回，界面会一直卡在「正在关闭…」。
+            record("关闭流程被中断，按车端未确认停用本机蓝牙钥匙")
+            link.disableCall = nil
+            link.pendingDisable = false
+            _ = VehicleKeyEnrollment.remove()
+            enrollment = nil
+            call.resolve(["enabled": false, "pendingDisable": true])
+        }
         if !link.restoring && link.phase == .configuring && enrollment != nil && enrollment?.pending != true { downgradeToManualMode() }
         else if retry { scheduleReconnect() }
         notify("sessionChanged", [:])

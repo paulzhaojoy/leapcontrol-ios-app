@@ -278,13 +278,20 @@ export function useVehicleBluetooth() {
 
   async function disableKey(): Promise<KeyRuntime> {
     if (!current('key')) throw new Error('蓝牙钥匙不可用。');
-    const status = await driver.disableKey({ vin, accountId });
-    if (current('key')) {
-      ++revision.current;
-      setSession(null);
-      setKey({ ...status, vin, accountId });
-    }
-    return status;
+    // 原生层关闭流程最长约 10 秒会自行兜底；这里再加一层上限，避免任何异常路径让界面永远停在「正在关闭…」。
+    let timer = 0;
+    const guard = new Promise<never>((_, reject) => {
+      timer = window.setTimeout(() => reject(new Error('关闭蓝牙钥匙超时，请靠近车辆后重试。')), 20000);
+    });
+    try {
+      const status = await Promise.race([driver.disableKey({ vin, accountId }), guard]);
+      if (current('key')) {
+        ++revision.current;
+        setSession(null);
+        setKey({ ...status, vin, accountId });
+      }
+      return status;
+    } finally { window.clearTimeout(timer); }
   }
   async function selectKeyDevice(candidateId: string) {
     const operation = connecting.current;

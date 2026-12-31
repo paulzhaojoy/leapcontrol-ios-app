@@ -101,7 +101,8 @@ export function BluetoothKeyCard({ bluetooth, scope, compact }: { bluetooth: Veh
   }
 
   function close() {
-    if (busy) return;
+    // 「关闭蓝牙钥匙」进行中仍允许退出弹窗（后台会继续完成或超时报错），避免被锁死在「正在关闭…」。
+    if (busy && sheet !== 'disable') return;
     setNotice('');
     show(undefined);
   }
