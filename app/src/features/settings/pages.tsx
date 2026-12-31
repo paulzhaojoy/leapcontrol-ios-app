@@ -29,7 +29,7 @@ import { Diagnostics } from './Diagnostics';
 import { useHomeTileButtons } from '../appearance/VehicleModel';
 import { AccountProfile } from './AccountProfile';
 import { reservation } from '../../platform/reservation';
-import { myEnergyURL, myEquityURL, myMaintenanceURL, myReservationsURL, officialPage } from '../../platform/officialPage';
+import { myEnergyURL, myEquityURL, myMaintenanceURL, myReservationsURL, officialPage, signInURL } from '../../platform/officialPage';
 import { checkLuckyDraw } from '../../data/cloud/luckyDraw';
 import { fetchMyEnergy } from '../../data/cloud/myEnergy';
 import { cloudDay } from '../../data/cloud/records';
@@ -102,7 +102,9 @@ export function Experiments({ liquidGlass, setLiquidGlass }: { liquidGlass: bool
         }
         setLastShown(day);
         setDrawStatus(`连续签到 ${result.days} 天，${result.reason}。`);
-        void officialPage.open({ url: result.url, title: '幸运大抽奖', autoDraw: true }).catch(() => {
+        const title = result.url === signInURL ? '每日签到' : '幸运大抽奖';
+        // 官方页由原生插件注入登录身份（LMAccID/APPToken 等），直接以当前账号打开并尝试点击抽奖。
+        void officialPage.open({ url: result.url, title, autoDraw: true }).catch(() => {
           setDrawStatus('检测到抽签机会，但官方页面打开失败，请稍后重试。');
         });
       } else {

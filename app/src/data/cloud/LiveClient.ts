@@ -361,7 +361,7 @@ export async function renewVehicleCredentials(session: Pick<LiveVehicles, 'accou
   }
 }
 
-export async function signedHeaders(car: CarLogin, userId: string, deviceId: string, payload: Record<string, unknown>, vin?: string, carType?: string): Promise<Record<string, string>> {
+export async function signedHeaders(car: CarLogin, userId: string, deviceId: string, payload: Record<string, unknown>, vin?: string, carType?: string, extra?: Record<string, string>): Promise<Record<string, string>> {
   const signed: Record<string, string> = {
     acceptLanguage: LANGUAGE,
     channel: '1',
@@ -370,6 +370,7 @@ export async function signedHeaders(car: CarLogin, userId: string, deviceId: str
     timestamp: String(Date.now()),
     version: APP_VERSION,
     deviceId,
+    ...(extra ?? {}),
   };
   const sign = await hmacSha256Hex(car.hkdfKeyHex, sortAndConcat({ ...payload, ...signed }));
   return {

@@ -89,37 +89,48 @@ async function query(token: string): Promise<LuckyDrawCheck> {
   let lotteryUrl: string | undefined;
   let label = '';
   let hasTags = false;
-  for (const item of rewardList) {
-    const draw = asRecord(asRecord(item).luckyDraw);
-    const url = officialURL(draw.lotteryUrl ?? draw.luckyDrawLink ?? draw.url);
-    if (url) {
+  const consider = (source: Record<string, unknown>) => {
+    for (const key of ['lotteryUrl', 'luckyDrawLink', 'lotteryLink', 'url', 'link']) {
+      const url = officialURL(source[key]);
+      if (!url) continue;
       lotteryUrl = url;
-      label = typeof draw.label === 'string' ? draw.label : '';
-      hasTags = draw.hasTags === true;
-      break;
+      label = typeof source.label === 'string' ? source.label : '';
+      hasTags = source.hasTags === true;
+      return true;
     }
+    return false;
+  };
+  for (const item of rewardList) {
+    const reward = asRecord(item);
+    const draw = { ...reward, ...asRecord(reward.luckyDraw) };
+    if (consider(draw)) break;
   }
   if (!lotteryUrl && Array.isArray(signInfo.luckyDrawDtoList)) {
     for (const item of signInfo.luckyDrawDtoList) {
-      const draw = asRecord(item);
-      const url = officialURL(draw.lotteryUrl ?? draw.luckyDrawLink ?? draw.url);
-      if (url) {
-        lotteryUrl = url;
-        label = typeof draw.label === 'string' ? draw.label : '';
-        hasTags = draw.hasTags === true;
-        break;
-      }
+      if (consider(asRecord(item))) break;
+    }
+  }
+  if (!lotteryUrl) {
+    winner: for (const source of [
+      asRecord(home.signReward), asRecord(signInfo.signReward),
+      asRecord(home.luckyDraw), asRecord(signInfo.luckyDraw),
+    ]) {
+      if (consider(source)) break winner;
     }
   }
 
+  // check-lottery is the authoritative qualification gate. The official H5 resolves the real
+  // lotteryUrl from account-specific fields; when those are missing we still open the official
+  // daily sign-in page with the logged-in identity bridge and let it route the genuine chance.
   const eligible = num(check.code) === 200 && check.data === true;
-  const hasChance = eligible && !!lotteryUrl;
+  const hasChance = eligible;
   // Mirror official tag2draw: tag the account with the reward label before opening lotteryUrl.
-  if (hasChance && !hasTags && label) {
+  if (hasChance && lotteryUrl && !hasTags && label) {
     await requestJson('POST', userTagsURL, { headers, body: 'label=' + encodeURIComponent(label) }).catch(() => {});
   }
-  const reason = hasChance ? '已具备连续签到抽奖资格，正在打开官方幸运大抽奖页'
-    : eligible ? '已具备抽奖资格，正在打开官方每日签到页'
+  const reason = hasChance
+    ? (lotteryUrl ? '已具备连续签到抽奖资格，正在打开带登录信息的官方幸运大抽奖页'
+      : '已具备抽奖资格，正在打开带登录信息的官方每日签到页')
     : '连续签到奖励今日抽奖机会已用完或未满足资格';
   return { hasChance, days, drawCount, signed, url: lotteryUrl ?? signInURL, label, reason };
 }

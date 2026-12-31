@@ -1,7 +1,7 @@
 {
   "name": "leapmore",
-  "version": "0.1.77",
-  "buildNumber": 100,
+  "version": "0.1.78",
+  "buildNumber": 101,
   "private": true,
   "license": "GPL-3.0-only",
   "type": "module",
