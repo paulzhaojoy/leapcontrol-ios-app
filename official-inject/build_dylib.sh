@@ -46,6 +46,7 @@ xcrun --sdk iphoneos clang \
   -framework Foundation \
   -framework UIKit \
   -framework WebKit \
+  -framework CoreGraphics \
   -o "$OUT_ABS" \
   "$SCRIPT_DIR/LeapInject.m"
 

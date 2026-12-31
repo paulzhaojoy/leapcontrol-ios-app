@@ -138,6 +138,9 @@ bash official-inject/build_injected_ipa.sh /path/to/official.ipa \
 - 改原生逻辑：编辑 `LeapInject.m` → 重新构建。
 - 官方 App 升级后：类名/字段名可能变化，先看同步诊断的 `diag` 与长度字段再调整；
   `inject_macho.py` 依赖头部 padding，若新版不够会直接报错（不会破坏原文件）。
+- 链接报错 `Undefined symbols: _CGPointZero / _CGRectZero`：`CGPointZero` / `CGRectZero` 是 CoreGraphics 的
+  外部符号，已改用编译器内联的 `CGPointMake(0, 0)` / `CGRectMake(0, 0, 0, 0)`，并在两个构建脚本里补上
+  `-framework CoreGraphics`。
 
 ## 验证记录（2026-12-31）
 

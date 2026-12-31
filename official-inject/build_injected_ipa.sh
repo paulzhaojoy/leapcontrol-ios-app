@@ -54,6 +54,7 @@ xcrun --sdk iphoneos clang \
   -framework Foundation \
   -framework UIKit \
   -framework WebKit \
+  -framework CoreGraphics \
   -o "$BUILD_DIR/LeapInject.dylib" \
   "$SCRIPT_DIR/LeapInject.m"
 ls -lh "$BUILD_DIR/LeapInject.dylib"

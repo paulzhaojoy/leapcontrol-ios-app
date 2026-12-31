@@ -459,7 +459,7 @@ static NSDictionary *LPSyncNow(void (^completion)(NSDictionary *result)) {
   CGPoint t = [pan translationInView:self.view];
   if (pan.state == UIGestureRecognizerStateBegan || pan.state == UIGestureRecognizerStateChanged) {
     v.center = CGPointMake(v.center.x + t.x, v.center.y + t.y);
-    [pan setTranslation:CGPointZero inView:self.view];
+    [pan setTranslation:CGPointMake(0, 0) inView:self.view];
     if (fabs(t.x) > 2 || fabs(t.y) > 2) self.moved = YES;
     [self.view setNeedsLayout];
   }
@@ -483,7 +483,7 @@ static NSDictionary *LPSyncNow(void (^completion)(NSDictionary *result)) {
   [self.view addSubview:panel];
   self.panel = panel;
 
-  UIView *bar = [[UIView alloc] initWithFrame:CGRectZero];
+  UIView *bar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 0)];
   bar.translatesAutoresizingMaskIntoConstraints = NO;
   bar.backgroundColor = [UIColor colorWithRed:0.97 green:0.98 blue:0.98 alpha:1.0];
   [panel addSubview:bar];
@@ -495,7 +495,7 @@ static NSDictionary *LPSyncNow(void (^completion)(NSDictionary *result)) {
   [close addTarget:self action:@selector(closePanel) forControlEvents:UIControlEventTouchUpInside];
   [bar addSubview:close];
 
-  UILabel *title = [[UILabel alloc] initWithFrame:CGRectZero];
+  UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 0, 0)];
   title.translatesAutoresizingMaskIntoConstraints = NO;
   title.text = @"零控 · 记录与统计";
   title.font = [UIFont boldSystemFontOfSize:16];
@@ -514,7 +514,7 @@ static NSDictionary *LPSyncNow(void (^completion)(NSDictionary *result)) {
   cfg.userContentController = [[WKUserContentController alloc] init];
   [cfg.userContentController addScriptMessageHandler:self name:@"leapInject"];
   cfg.allowsInlineMediaPlayback = YES;
-  WKWebView *web = [[WKWebView alloc] initWithFrame:CGRectZero configuration:cfg];
+  WKWebView *web = [[WKWebView alloc] initWithFrame:CGRectMake(0, 0, 0, 0) configuration:cfg];
   web.translatesAutoresizingMaskIntoConstraints = NO;
   web.navigationDelegate = self;
   web.backgroundColor = [UIColor whiteColor];
@@ -522,7 +522,7 @@ static NSDictionary *LPSyncNow(void (^completion)(NSDictionary *result)) {
   [panel addSubview:web];
   self.webView = web;
 
-  UILabel *toast = [[UILabel alloc] initWithFrame:CGRectZero];
+  UILabel *toast = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 0, 0)];
   toast.backgroundColor = [UIColor colorWithWhite:0 alpha:0.82];
   toast.textColor = [UIColor whiteColor];
   toast.font = [UIFont systemFontOfSize:13];
