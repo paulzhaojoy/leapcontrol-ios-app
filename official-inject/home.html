@@ -4918,7 +4918,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   /* ================= 同步凭据 / 连接配置 ================= */
   let syncWatchTimer = 0;
   let CFG_KEY_LAST = '';
-  let CHECKIN = { enabled: true, drawEnabled: true, status: '', day: '', drawDay: '' };
+  let CHECKIN = { enabled: true, drawEnabled: true, status: '', detail: '', day: '', drawDay: '' };
   const CHECKIN_LABELS = {
     done: '今日已签到', 'already-signed': '今日已签到', signed: '今日已签到',
     'manual-captcha': '需手动完成验证', manual: '需手动完成签到',
@@ -4992,8 +4992,12 @@ input, textarea { -webkit-user-select: text; user-select: text; }
       const line3 = '设备 ' + esc(sum.device || '—') + ' · 手机 ' + esc(sum.phone || '—');
       const line4 = '魔搭会话：' + (sess ? (sess.logged_in ? '已登录' : '未登录') + (sess.vin_masked ? ' · 车辆 ' + esc(sess.vin_masked) : '') : '—') +
         (SERVER_STATUS && SERVER_STATUS.server_version ? ' · 服务 ' + esc(String(SERVER_STATUS.server_version)) : '');
+      const ciToday = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+      const ciLabel = CHECKIN.day === ciToday ? (CHECKIN_LABELS[CHECKIN.status] || CHECKIN.status) : '今日尚未检查';
+      const ciLine = '<br>签到检查：' + esc(ciLabel) +
+        (CHECKIN.detail ? ' · <code>' + esc(String(CHECKIN.detail).slice(0, 240)) + '</code>' : '');
       diag.innerHTML = (parts.length ? parts.join('<br>') + '<br>' : '') + line2 + '<br>' + line3 + '<br>' + line4 +
-        (SYNC.detail ? '<br><code>' + esc(String(SYNC.detail).slice(0, 360)) + '</code>' : '');
+        (SYNC.detail ? '<br><code>' + esc(String(SYNC.detail).slice(0, 360)) + '</code>' : '') + ciLine;
     }
     renderCheckInUI();
     updateBanners();
@@ -5010,7 +5014,10 @@ input, textarea { -webkit-user-select: text; user-select: text; }
     const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
     const cur = CHECKIN.day === today ? CHECKIN.status : '';
     const label = CHECKIN_LABELS[cur] || (cur || '今日尚未检查');
-    setNodeText('#checkInStatus', en ? label + (CHECKIN.drawDay === today ? ' · 已弹抽奖页' : '') : '已关闭');
+    const text = en ? label + (CHECKIN.drawDay === today ? ' · 已弹抽奖页' : '') : '已关闭';
+    setNodeText('#checkInStatus', text);
+    const stEl = $('#checkInStatus');
+    if (stEl) stEl.title = CHECKIN.detail || '';
   }
 
   function openSync(opts) {
@@ -5107,6 +5114,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
       enabled: ci.enabled !== false,
       drawEnabled: ci.drawEnabled !== false,
       status: typeof ci.status === 'string' ? ci.status : '',
+      detail: typeof ci.detail === 'string' ? ci.detail : '',
       day: typeof ci.day === 'string' ? ci.day : '',
       drawDay: typeof ci.drawDay === 'string' ? ci.drawDay : ''
     };

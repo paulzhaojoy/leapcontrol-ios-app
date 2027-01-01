@@ -27,6 +27,7 @@ static NSString *const kLPAuto = @"lp_inject_auto_sync";
 static NSString *const kLPCheckInEnabled = @"lp_inject_checkin_enabled";
 static NSString *const kLPDrawEnabled = @"lp_inject_draw_enabled";
 static NSString *const kLPCheckInStatus = @"lp_inject_checkin_status";
+static NSString *const kLPCheckInDetail = @"lp_inject_checkin_detail";
 static NSString *const kLPCheckInDay = @"lp_inject_checkin_day";
 static NSString *const kLPDrawShownDay = @"lp_inject_draw_shown_day";
 static void LPCheckInSchedule(BOOL force);
@@ -717,6 +718,7 @@ static NSString *LPSafeFileName(NSString *raw, NSString *fallback) {
       @"enabled": @([ud objectForKey:kLPCheckInEnabled] ? [ud boolForKey:kLPCheckInEnabled] : YES),
       @"drawEnabled": @([ud objectForKey:kLPDrawEnabled] ? [ud boolForKey:kLPDrawEnabled] : YES),
       @"status": LPString([ud stringForKey:kLPCheckInStatus]) ?: @"",
+      @"detail": LPString([ud stringForKey:kLPCheckInDetail]) ?: @"",
       @"day": LPString([ud stringForKey:kLPCheckInDay]) ?: @"",
       @"drawDay": LPString([ud stringForKey:kLPDrawShownDay]) ?: @""
     },
@@ -1022,6 +1024,9 @@ static NSString *LPSafeFileName(NSString *raw, NSString *fallback) {
 
 #define LPCheckInLog(fmt, ...) NSLog(@"[LeapInject][checkin] " fmt, ##__VA_ARGS__)
 static void LPCheckInRun(void);
+static void LPCheckInFlushStatus(void);
+static void LPCheckInSetStatus(NSString *status, NSString *detail);
+static void LPCheckInFinish(BOOL forceAgain);
 
 static NSString *const LPCheckInGateway = @"https://app-front-gateway.leapmotor.cn/app-usergrow/";
 static NSString *const LPCheckInH5InfoURL = @"https://app-front-gateway.leapmotor.cn/app-usergrow/app/user-growth/h5-info";
@@ -1117,17 +1122,28 @@ static NSDictionary *LPCheckInAuthHeaders(NSString *token) {
            @"Content-Type": @"application/x-www-form-urlencoded; charset=UTF-8"};
 }
 
-static BOOL LPCheckInSigned(NSString *token, BOOL *expired) {
+static BOOL LPCheckInSigned(NSString *token, BOOL *expired, NSString **detailOut) {
   if (expired) *expired = NO;
+  if (detailOut) *detailOut = @"";
   NSInteger status = 0;
   NSDictionary *r = LPCheckInRequest(@"GET", LPCheckInH5InfoURL, LPCheckInAuthHeaders(token), nil, &status);
-  if (status == 401) { if (expired) *expired = YES; return NO; }
-  if (!r) return NO;
+  if (status == 401) {
+    if (expired) *expired = YES;
+    if (detailOut) *detailOut = @"h5-info HTTP 401";
+    return NO;
+  }
+  if (!r) {
+    if (detailOut) *detailOut = [NSString stringWithFormat:@"h5-info 无响应 HTTP %ld", (long)status];
+    return NO;
+  }
   NSDictionary *d = LPCheckInFlat(r);
   id state = d[@"signInState"];
   NSString *s = LPString(state);
+  if (detailOut) *detailOut = [NSString stringWithFormat:@"h5-info HTTP %ld code=%@ signInState=%@",
+                               (long)status, LPString(d[@"code"]) ?: @"?", s ?: @"?"];
+  LPCheckInLog(@"h5-info HTTP %ld code=%@ signInState=%@", (long)status, LPString(d[@"code"]) ?: @"?", s ?: @"?");
   if ([s isEqualToString:@"1"]) return YES;
-  if ([s isEqualToString:@"0"]) return NO;
+  if ([state respondsToSelector:@selector(boolValue)] && [state boolValue]) return YES;
   return NO;
 }
 
@@ -1453,16 +1469,52 @@ static void LPCheckInInstallMidnightTimer(void) {
   }];
 }
 
+static BOOL LPCheckInPendingForce = NO;
+
+static void LPCheckInFlushStatus(void) {
+  void (^flush)(void) = ^{
+    LPOverlayController *vc = (LPOverlayController *)gLPWindow.rootViewController;
+    if (vc && vc.panel && !vc.panel.hidden) [vc sendStatus];
+  };
+  if ([NSThread isMainThread]) flush();
+  else dispatch_async(dispatch_get_main_queue(), flush);
+}
+
+static void LPCheckInSetStatus(NSString *status, NSString *detail) {
+  NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+  [ud setObject:LPCheckInTodayBeijing() forKey:kLPCheckInDay];
+  [ud setObject:status ?: @"" forKey:kLPCheckInStatus];
+  if (detail) [ud setObject:detail forKey:kLPCheckInDetail];
+  [ud synchronize];
+  LPCheckInFlushStatus();
+}
+
+static void LPCheckInFinish(BOOL forceAgain) {
+  LPCheckInInFlight = NO;
+  if (forceAgain || LPCheckInPendingForce) {
+    LPCheckInPendingForce = NO;
+    LPCheckInSchedule(YES);
+  }
+}
+
 static void LPCheckInSchedule(BOOL force) {
   dispatch_async(dispatch_get_main_queue(), ^{
     NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
     BOOL enabled = [ud objectForKey:kLPCheckInEnabled] ? [ud boolForKey:kLPCheckInEnabled] : YES;
-    if (!enabled || LPCheckInInFlight) return;
+    if (!enabled) return;
     if ([UIApplication sharedApplication].applicationState != UIApplicationStateActive) return;
+    if (LPCheckInInFlight) {
+      if (force) {
+        LPCheckInPendingForce = YES;
+        LPCheckInSetStatus(@"checking", @"已有检查进行中，完成后再执行一次");
+      }
+      return;
+    }
     NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
     if (!force && now - LPCheckInLastTrigger < 20.0) return;
     LPCheckInLastTrigger = now;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    LPCheckInSetStatus(@"checking", force ? @"手动检查中" : @"自动检查中");
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((force ? 0.3 : 3.0) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
       if ([UIApplication sharedApplication].applicationState != UIApplicationStateActive) return;
       dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         LPCheckInRun();
@@ -1474,24 +1526,30 @@ static void LPCheckInSchedule(BOOL force) {
 static void LPCheckInRun(void) {
   if (LPCheckInInFlight) return;
   LPCheckInInFlight = YES;
-  NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
   NSString *day = LPCheckInTodayBeijing();
   NSDictionary *cred = LPExtractCredentials();
   NSString *token = LPString(cred[@"token"]);
   if (!token.length) {
     LPCheckInLog(@"未读取到官方登录态，跳过");
-    [ud setObject:@"login" forKey:kLPCheckInStatus];
-    LPCheckInInFlight = NO;
+    LPCheckInSetStatus(@"login", @"未读取到官方登录态");
+    LPCheckInFinish(NO);
     return;
   }
   LPCheckInLog(@"开始检查 account=%@ tokenLen=%ld", LPMask(cred[@"account"]), (long)token.length);
   NSDictionary *identity = LPCheckInIdentity(cred);
   BOOL expired = NO;
-  BOOL didSign = LPCheckInSigned(token, &expired);
+  NSString *detail = @"";
+  BOOL didSign = LPCheckInSigned(token, &expired, &detail);
   if (expired) {
     LPCheckInLog(@"官方网关返回 401，等待重新登录");
-    [ud setObject:@"login" forKey:kLPCheckInStatus];
-    LPCheckInInFlight = NO;
+    LPCheckInSetStatus(@"login", detail);
+    LPCheckInFinish(NO);
+    return;
+  }
+  if (!didSign && [detail containsString:@"无响应"]) {
+    LPCheckInLog(@"官方网关无响应: %@", detail);
+    LPCheckInSetStatus(@"offline", detail);
+    LPCheckInFinish(NO);
     return;
   }
   NSString *status = didSign ? @"already-signed" : @"unsigned";
@@ -1513,8 +1571,9 @@ static void LPCheckInRun(void) {
     }
     LPCheckInActiveRunner = nil;
     LPCheckInLog(@"签到页结果: %@", result);
+    detail = [NSString stringWithFormat:@"%@ · 签到页 %@", detail, result];
     if ([result isEqualToString:@"signed"] || [result isEqualToString:@"submitted"]) {
-      didSign = LPCheckInSigned(token, &expired);
+      didSign = LPCheckInSigned(token, &expired, &detail);
       status = didSign ? @"done" : @"unconfirmed";
     } else if ([result isEqualToString:@"manual"]) {
       status = @"manual-captcha";
@@ -1522,29 +1581,29 @@ static void LPCheckInRun(void) {
       status = result;
     }
   }
-  [ud setObject:status forKey:kLPCheckInStatus];
-  if (didSign) [ud setObject:day forKey:kLPCheckInDay];
-  LPCheckInLog(@"签到状态: %@", status);
+  LPCheckInSetStatus(status, detail);
+  LPCheckInLog(@"签到状态: %@ (%@)", status, detail);
 
-  BOOL drawEnabled = [ud objectForKey:kLPDrawEnabled] ? [ud boolForKey:kLPDrawEnabled] : YES;
-  if (drawEnabled && [[ud stringForKey:kLPDrawShownDay] isEqualToString:day]) {
-    LPCheckInInFlight = NO;
+  BOOL drawEnabled = [NSUserDefaults.standardUserDefaults objectForKey:kLPDrawEnabled]
+      ? [NSUserDefaults.standardUserDefaults boolForKey:kLPDrawEnabled] : YES;
+  if (!drawEnabled || [[NSUserDefaults.standardUserDefaults stringForKey:kLPDrawShownDay] isEqualToString:day]) {
+    LPCheckInFinish(NO);
     return;
   }
-  if (drawEnabled) {
-    NSDictionary *draw = LPCheckInQueryLuckyDraw(token);
-    if ([draw[@"login"] boolValue]) { LPCheckInInFlight = NO; return; }
-    if ([draw[@"hasChance"] boolValue]) {
-      LPCheckInLog(@"具备抽奖资格（连签 %@ 天），打开官方抽奖页", draw[@"days"] ?: @"?");
-      [ud setObject:day forKey:kLPDrawShownDay];
-      LPCheckInPresentDrawPage(LPString(draw[@"url"]) ?: LPCheckInFallbackDrawURL, identity);
-    } else {
-      LPCheckInLog(@"今日无抽奖资格（连签 %@ 天）", draw[@"days"] ?: @"?");
-    }
+  NSDictionary *draw = LPCheckInQueryLuckyDraw(token);
+  if ([draw[@"login"] boolValue]) {
+    LPCheckInFinish(NO);
+    return;
   }
-  LPCheckInInFlight = NO;
-  LPOverlayController *vc = (LPOverlayController *)gLPWindow.rootViewController;
-  if (vc && vc.panel && !vc.panel.hidden) [vc sendStatus];
+  if ([draw[@"hasChance"] boolValue]) {
+    LPCheckInLog(@"具备抽奖资格（连签 %@ 天），打开官方抽奖页", draw[@"days"] ?: @"?");
+    [NSUserDefaults.standardUserDefaults setObject:day forKey:kLPDrawShownDay];
+    LPCheckInPresentDrawPage(LPString(draw[@"url"]) ?: LPCheckInFallbackDrawURL, identity);
+  } else {
+    LPCheckInLog(@"今日无抽奖资格（连签 %@ 天）", draw[@"days"] ?: @"?");
+  }
+  LPCheckInFlushStatus();
+  LPCheckInFinish(NO);
 }
 
 #pragma mark - Install / lifecycle

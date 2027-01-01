@@ -538,3 +538,10 @@ GOT 改写 / `__interpose` 全被绕过；svc 后是编译器给 noreturn 生成
 - 回归：75/75 主回归、7/7 地图交互、诊断换行、缓存 16/16、导出长图及新增签到菜单 4 项检查全部通过，0 JS 错误；
   `home_html.h` 216 段，解码回读与 `home.html`（331,330 字节）逐字节一致。
 - 编译修复（2027-01-01 17:12）：`LPCheckInRun` 内局部变量 `signed` 与 C 类型关键字冲突，重命名为 `didSign`（6 处），静态校验通过。
+
+## 修复（2027-01-01 17:25，签到检查状态不刷新）
+
+- 根因 1：`LPCheckInRun` 在后台队列直接调用 `sendStatus`（WKWebView `evaluateJavaScript` 必须在主线程），且 `kLPCheckInDay` 仅在签到成功时写入，而 H5 用 `day === 今日` 决定是否显示状态，导致失败/进行中/网络异常状态全被吞成「今日尚未检查」。
+- 根因 2：`LPCheckInSchedule` 延迟 3 秒才执行，若 `LPCheckInInFlight` 为真则手动点击直接被丢弃，且没有「正在检查」反馈。
+- 修复：新增 `LPCheckInSetStatus` / `LPCheckInFlushStatus`（强制主线程刷新） / `LPCheckInFinish`（支持手动检查排队重跑），每次检查都写当天日期与状态；手动检查延迟缩至 0.3 秒并立即显示「正在检查签到」；`h5-info` 记录 HTTP/code/signInState 详情，通过 `__lpInjectStatus.checkIn.detail` 回传，H5 在「同步诊断」追加签到检查行。
+- 回归：75/75 主回归、7/7 地图、16/16 缓存、诊断换行、导出长图及签到菜单 4 项全通过，0 JS 错误；`home_html.h` 216 段，解码回读与 `home.html`（331,901 字节）逐字节一致。
