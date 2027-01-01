@@ -1,8 +1,19 @@
 # 魔搭服务端 `lp-tracker-ms` 版本记录
 
-本目录保存当前待上线的魔搭创空间服务端完整源码 `lp-tracker-ms-6.0.59/`（12 文件平铺，直接上传替换即可）、部署步骤文档，以及近期版本变更记录（线上当前为已上线的 6.0.58）。
+本目录保存当前待上线的魔搭创空间服务端完整源码 `lp-tracker-ms-6.0.60/`（12 文件平铺，直接上传替换即可）、部署步骤文档，以及近期版本变更记录（线上当前为已上线的 6.0.58）。
 
 运行密钥仅通过魔搭「密文变量（Secrets）」配置，仓库内不含 `API_SECRET`、`MAKERS_API_TOKEN`、`LEAP_RELAY_SECRET` 等任何真实凭据。
+
+## 6.0.60（2027-01-01）云端会话多级自动续签：手机无需重复点同步
+- 现象：插件刚点「去同步」成功，几分钟后再打开 App 又提示「同步官方登录信息失败，点去同步重试」，且魔搭点「立即采集」报「车辆路由响应缺少 appRegion」（退避 240s）。
+- 根因：① `import_raw_auth` 每次导入都先清空云端现有 `new_auth`，再用手机导出的旧 token 重新换票；手机距上次短信登录超过约 6 小时后旧 token 过期，换票/旧 token 续期/内嵌 newAuth 兜底三条链路可能同时失败，把云端原本仍有效的会话冲掉；② 导入末尾强制 `getCarRoute()` 验证，路由接口以业务错误码响应缺少 appRegion 时直接让 `/api/session/import` 返回 400，插件误报同步失败；③ 云端 `ensure_fresh_access_token` 仅在 accessToken 到期前 5 分钟被动刷新，`getCarRoute` 缺 appRegion 时不触发重签，失败后退避卡死。
+- `leap_client.py`：
+  - `LeapSession` 新增 `backupNewAuth` / `lastTokenRefreshMs` 持久化字段（兼容无字段旧会话），`masked_summary()` 新增脱敏 `auto_renew`（`has_refresh_token` / `has_backup` / `last_refresh_at_ms`）。
+  - `import_raw_auth` 导入时把内嵌 `newAuth` 与云端现有有效 `newAuth` 一起作为备用凭据；换票/旧 token 续期失败时优先用备用 `newAuth.refreshToken` 续签而不是清空会话；`getCarRoute()` 验证失败不再让导入报错（交给轮询自愈）。
+  - `refresh_access_token_with_fallback` 升级为多级回退：主 `newAuth.refreshToken` → 备用 `newAuth.refreshToken` → 旧 `refreshToken + 手机号`（`getnewtoken`）→ 旧 token 换票，成功即加密写回并唤醒轮询；失败时保留原会话。
+  - `ensure_fresh_access_token` 提前窗口 5→10 分钟，无法解析 JWT 过期时间时按 45 分钟保守周期续签；`gateway_fetch` 同时识别新旧鉴权失败码；`getCarRoute` 缺 appRegion 时强制续签一次并重试。
+- `poller.py`：新增 `_seconds_until_token_refresh`，`_loop` 在无错误退避时把等待时间截断到续签窗口，保证深夜 10 分钟静默期也按时自动续签。
+- 服务版本常量与 `tracker-version.json` 升为 6.0.60（6000060）。验证：`_work/check_auto_renew.py` 19 项断言（多级续签、备用凭据、重复同步保护、隐性鉴权自愈、旧会话兼容、脱敏、轮询窗口）与 `_work/check_vehicle_profile_600.py` 17 项车型管理回归全通过；12 文件平铺打包 `lp-tracker-ms-6.0.60.zip`（220,579 字节）。纯服务端改动，无需重编译 dylib 或重打 IPA。
 
 ## 6.0.59（2027-01-01）工作台新增「车型管理」（车型/电池容量/充电效率与历史估算值重算）
 - 背景：零控 App 的「车辆管理 → 电池与充电」设置只存在 App 本地，改用官方 App 注入插件后没有入口；线上 6.0.58 的 `/api/vehicle-profile` 为 `null`，只能按车系粗估（A10 一律 53 kWh，不区分 403/505 续航版本），且魔搭电费按电池侧电量直接乘单价，缺少充电损耗折算。

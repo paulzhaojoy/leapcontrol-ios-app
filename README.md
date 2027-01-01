@@ -675,11 +675,13 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
   - `f8443f5`（误报「请在官方 App 重新登录」修复）：`LPExtractCredentials()` 返回 `{summary, rawAuth, phone}`，token / accountId 在 `rawAuth` JSON 内、无顶层 `token` 键，签到代码读 `cred[@"token"]` 恒空导致从未请求官方网关。新增 `LPCheckInCredAuth()` 解析 `rawAuth`（token 回退 `newAuth.accessToken`），`LPCheckInIdentity()` 对齐零控 `LeapCheckInPlugin.swift`（`LMAccID=accountId`、`APPToken=token`、`APPPlatform=ios`），`h5-info` GET 去掉多余 `Content-Type`，`LPCheckInSigned` 同时识别 HTTP 401 与 JSON `code=401`。
   - 验证与产物：`home_html.h` 216 段，解码回读与 `home.html`（331,901 字节）逐字节一致；75/75 主回归、7/7 地图交互、16/16 缓存、诊断换行、行程导出长图及签到菜单 4 项检查全通过，0 JS 错误。桌面 Codemagic 基于 `f8443f5` 编译的 `LeapInject.dylib`（519,248 字节，sha256 `65fdaaa6…`）已重打注入版 IPA（189,487,530 字节，4960 文件，`LC_LOAD_DYLIB` 已注入、JGBSDK 89 处 svc-exit 全修补 unresolved=0、cryptid 清零 1 处、主 App `_CodeSignature` 已删除、zip 校验通过；仅 Widget 扩展 `0x6d9000` 4096B 残页不影响主 App/插件）。变更明细见 `official-inject/README.md` 文末三节。
 
-## 当前三方同步状态（2027-01-01 17:38）
+- **2027-01-01 23:45 魔搭 6.0.60（纯服务端）**：修复「刚点同步、几分钟后又提示需同步」与「车辆路由响应缺少 appRegion」，实现云端自动续签、手机无需重复点同步。`import_raw_auth` 不再清空云端仍有效的 `new_auth`，导入时保存内嵌 `newAuth` 为备用凭据，且路由验证失败不再让导入返回 400；`refresh_access_token_with_fallback` 扩展为四级回退（主 newAuth → 备用 newAuth → 旧 refreshToken + 手机号 → 旧 token 换票）；accessToken 到期前 10 分钟主动续签（无过期时间按 45 分钟保守周期），轮询等待截断到续签窗口，`getCarRoute` 缺 appRegion 时强制续签重试；`/api/status` 新增脱敏 `session.auto_renew`。`_work/check_auto_renew.py` 19 项与车型管理 17 项回归全通过。
+
+## 当前三方同步状态（2027-01-01 23:45）
 
 | 模块 | 最新版本 | 代码位置 | 当前状态 |
 | --- | --- | --- | --- |
-| 魔搭服务端 | **6.0.59**（6000059，待上线）/ 线上 **6.0.58** | `modelscope/lp-tracker-ms-6.0.59/`（12 文件平铺）+ `modelscope/CHANGELOG.md` + `modelscope/魔搭云端采集部署步骤.md` | 6.0.58 已上线运行；6.0.59「车型管理」已提交 GitHub 并打包 `lp-tracker-ms-6.0.59.zip`（216,502 字节），待上传魔搭创空间根目录并重启生效 |
+| 魔搭服务端 | **6.0.60**（6000060，待上线）/ 线上 **6.0.58** | `modelscope/lp-tracker-ms-6.0.60/`（12 文件平铺）+ `modelscope/CHANGELOG.md` + `modelscope/魔搭云端采集部署步骤.md` | 6.0.58 已上线运行；6.0.60 含 6.0.59「车型管理」与「云端会话多级自动续签」（备用 newAuth、重复同步不清空云端有效会话、提前 10 分钟主动续签、隐性鉴权自愈），已打包 `lp-tracker-ms-6.0.60.zip`（220,579 字节），待上传魔搭创空间根目录并重启生效；纯服务端改动，无需重编 dylib |
 | 零控 App | **v0.1.85 / build 108** | `app/`（`app/package.json`） | 无新改动，已同步 |
 | 官方 App 注入插件 | **`f8443f5`**（含 15 分钟持久化缓存 + 自动签到/抽奖资格弹窗 + 状态刷新与 rawAuth token 修复） | `official-inject/`（`LeapInject.m`、`home.html`、`home_html.h`、`README.md`、编译/打包/注入脚本） | 源码与 `home_html.h` 已同步；桌面 dylib（519,248B，`65fdaaa6…`）与注入版 IPA（189,487,530B）均已基于 `f8443f5` 重打，待 TrollStore 覆盖安装验证真实签到网关请求 |
 | 变更记录 | — | 根 `README.md` 文末、`modelscope/CHANGELOG.md`、`official-inject/README.md` | 均已更新至最新 |

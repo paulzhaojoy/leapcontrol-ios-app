@@ -1,0 +1,11 @@
+{
+  "latestVersion": "6.0.60",
+  "latestVersionCode": 6000060,
+  "summary": "云端会话多级自动续签：保存备用 newAuth、提前主动续签、隐性鉴权失败自愈，手机无需重复点同步",
+  "highlights": [
+    "导入凭据时持久化插件内嵌的 newAuth 为备用网关凭据，刷新成功自动轮换保留，兼容旧会话",
+    "多级自动续签：主 newAuth.refreshToken → 备用 newAuth.refreshToken → 旧 refreshToken + 手机号 → 旧 token 换票，任一级成功即加密写回并唤醒轮询",
+    "accessToken 到期前 10 分钟主动续签，无法解析到期时间时按 45 分钟保守周期续签；轮询等待截断到续签窗口，深夜静默期也不错过",
+    "getCarRoute 缺少 appRegion 等隐性鉴权失败时强制续签重试；/api/status 的 session.auto_renew 暴露脱敏续签状态"
+  ]
+}
