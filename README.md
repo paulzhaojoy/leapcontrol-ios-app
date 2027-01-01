@@ -669,13 +669,19 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 
 - **2027-01-01 13:10 补充：注入版面板新增 15 分钟持久化缓存与 WebView 复用**。`01-base.js` 将 `/api/status`、6 个列表接口与最多 14 条行程轨迹点按 `{baseUrl, secret, vin}` 分键存入 `localStorage`（`lp_dash_cache_v1:` 前缀，保存原始响应、读回时按当前映射函数重建），TTL 15 分钟内重复打开零请求秒显缓存；过期先显缓存再后台静默刷新；手动刷新 / 凭据同步成功 / 配置变更强制穿透；弱网或离线降级显示缓存并标注「缓存」，主动刷新失败仍显示错误与重试。`LeapInject.m` 的 `loadHome` baseURL 从 `about:blank` 改为固定同源 `https://leapmore.local/` 以持久化 `localStorage`，`openPanel` 增加 `homeLoaded` 判定复用已加载 WKWebView，不再每次开关重建 JS 上下文；仅从魔搭工作台返回后重新 `loadHome`。`home_html.h` 重生成（213 段，328,300 字节，逐字节一致）。`_work/check_cache.mjs` 16/16 + 主回归 75/75 + 地图 7/7 + 诊断换行 + 行程导出长图全通过，0 JS 错误。需 Codemagic 基于 `main` 重编 dylib 并重打注入 IPA。
 
-## 当前三方同步状态（2027-01-01 13:10）
+- **2027-01-01 17:10～17:38 补充（`663bf88` / `b924756` / `7eb9594` / `f8443f5`）：自动签到与连续 7 日抽奖资格弹窗合入主插件，并连续修复编译、状态刷新与 token 来源三处问题**。按用户方案 B 取消独立 `LeapAutoCheckIn.dylib`（`daily-draw/` 与 `codemagic.yaml` 对应 workflow 已移除），能力统一合入 `LeapInject.m`（`LPCheckIn*` 前缀）：官方 App 启动 / 回前台 / 跨零点（UTC+8 00:00:05）/ 同步凭据成功后自动触发（延迟 3s、20s 节流、防重入，仅前台），`GET h5-info` 查 `signInState`，未签则用隐藏 WKWebView 打开官方签到页、注入 `LMGetID1` 身份桥点击「签到」，遇极验验证码转人工；签到后 `POST sign-homepage-info` + `check-lottery`，`code==200 && data===true` 时按北京日期每天最多弹一次官方抽奖页（全屏 WKWebView，`sr=app` + 身份桥 + 一次自动点击，展示时临时隐藏「零控」悬浮窗，关闭后恢复）。面板「同步凭据」新增「每日签到与抽奖」设置区（`fCheckIn` / `fDraw` 开关、最近状态、「立即检查」按钮），新增桥接 `checkInConfig` / `checkInNow`，`__lpInjectStatus.checkIn` 回传状态与网关详情，配置存官方 App `NSUserDefaults` 的 `lp_inject_checkin_*` 键，默认开启，无需手动点插件即自动执行。
+  - `b924756`（编译修复）：`LPCheckInRun` 局部变量 `BOOL signed` 撞 C 类型关键字，改名 `didSign`（6 处）；同时核实 Codemagic 日志 `home_html.h` 210 段 / 325,972B 与本地 216 段 / 331,330B 的差异仅因为 `core.autocrlf=true`（本地 CRLF 多 5358 字节），用仓库 LF 版 `home.html` 现场重生成与日志逐项一致，解码回读功能等价，非旧代码。
+  - `7eb9594`（状态刷新修复）：`LPCheckInRun` 在后台队列直接调用 `sendStatus`（WKWebView `evaluateJavaScript` 必须主线程）且 `kLPCheckInDay` 仅在签到成功时写，导致检查中/异常状态全被吞成「今日尚未检查」；手动点击延迟 3s 且 `LPCheckInInFlight` 时直接被丢弃。新增 `LPCheckInSetStatus` / `LPCheckInFlushStatus`（主线程强制刷新）/ `LPCheckInFinish`（手动排队重跑），每次检查写当天日期与状态、点击即时「正在检查签到」、手动延迟缩至 0.3s，`h5-info` 记录 HTTP/code/signInState 并经 `__lpInjectStatus.checkIn.detail` 显示在「同步诊断」。
+  - `f8443f5`（误报「请在官方 App 重新登录」修复）：`LPExtractCredentials()` 返回 `{summary, rawAuth, phone}`，token / accountId 在 `rawAuth` JSON 内、无顶层 `token` 键，签到代码读 `cred[@"token"]` 恒空导致从未请求官方网关。新增 `LPCheckInCredAuth()` 解析 `rawAuth`（token 回退 `newAuth.accessToken`），`LPCheckInIdentity()` 对齐零控 `LeapCheckInPlugin.swift`（`LMAccID=accountId`、`APPToken=token`、`APPPlatform=ios`），`h5-info` GET 去掉多余 `Content-Type`，`LPCheckInSigned` 同时识别 HTTP 401 与 JSON `code=401`。
+  - 验证与产物：`home_html.h` 216 段，解码回读与 `home.html`（331,901 字节）逐字节一致；75/75 主回归、7/7 地图交互、16/16 缓存、诊断换行、行程导出长图及签到菜单 4 项检查全通过，0 JS 错误。桌面 Codemagic 基于 `f8443f5` 编译的 `LeapInject.dylib`（519,248 字节，sha256 `65fdaaa6…`）已重打注入版 IPA（189,487,530 字节，4960 文件，`LC_LOAD_DYLIB` 已注入、JGBSDK 89 处 svc-exit 全修补 unresolved=0、cryptid 清零 1 处、主 App `_CodeSignature` 已删除、zip 校验通过；仅 Widget 扩展 `0x6d9000` 4096B 残页不影响主 App/插件）。变更明细见 `official-inject/README.md` 文末三节。
+
+## 当前三方同步状态（2027-01-01 17:38）
 
 | 模块 | 最新版本 | 代码位置 | 当前状态 |
 | --- | --- | --- | --- |
-| 魔搭服务端 | **6.0.59**（6000059，待上线）/ 线上 **6.0.58** | `modelscope/lp-tracker-ms-6.0.59/`（12 文件平铺）+ `modelscope/CHANGELOG.md` + `modelscope/魔搭云端采集部署步骤.md` | 6.0.58 已上线运行；6.0.59 已提交 GitHub，待上传 12 文件并重启生效 |
+| 魔搭服务端 | **6.0.59**（6000059，待上线）/ 线上 **6.0.58** | `modelscope/lp-tracker-ms-6.0.59/`（12 文件平铺）+ `modelscope/CHANGELOG.md` + `modelscope/魔搭云端采集部署步骤.md` | 6.0.58 已上线运行；6.0.59「车型管理」已提交 GitHub 并打包 `lp-tracker-ms-6.0.59.zip`（216,502 字节），待上传魔搭创空间根目录并重启生效 |
 | 零控 App | **v0.1.85 / build 108** | `app/`（`app/package.json`） | 无新改动，已同步 |
-| 官方 App 注入插件 | 待 Codemagic 重编（源码含 15 分钟缓存，上一版 dylib `971df5d`） | `official-inject/`（含 `README.md`、编译/打包/注入脚本） | 源码已同步；`home_html.h` 已更新，需重编 dylib 并重打注入 IPA（现有桌面 dylib 与 IPA 仍为缓存改造前的 `971df5d`） |
+| 官方 App 注入插件 | **`f8443f5`**（含 15 分钟持久化缓存 + 自动签到/抽奖资格弹窗 + 状态刷新与 rawAuth token 修复） | `official-inject/`（`LeapInject.m`、`home.html`、`home_html.h`、`README.md`、编译/打包/注入脚本） | 源码与 `home_html.h` 已同步；桌面 dylib（519,248B，`65fdaaa6…`）与注入版 IPA（189,487,530B）均已基于 `f8443f5` 重打，待 TrollStore 覆盖安装验证真实签到网关请求 |
 | 变更记录 | — | 根 `README.md` 文末、`modelscope/CHANGELOG.md`、`official-inject/README.md` | 均已更新至最新 |
 
 GitHub 远端 `https://github.com/paulzhaojoy/leapcontrol-ios-app.git` 的 `main` 与 `master` 均指向同一最新提交；Codemagic 固定选 `main` 编译 `official-dylib`。
