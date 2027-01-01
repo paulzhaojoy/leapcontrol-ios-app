@@ -545,3 +545,8 @@ GOT 改写 / `__interpose` 全被绕过；svc 后是编译器给 noreturn 生成
 - 根因 2：`LPCheckInSchedule` 延迟 3 秒才执行，若 `LPCheckInInFlight` 为真则手动点击直接被丢弃，且没有「正在检查」反馈。
 - 修复：新增 `LPCheckInSetStatus` / `LPCheckInFlushStatus`（强制主线程刷新） / `LPCheckInFinish`（支持手动检查排队重跑），每次检查都写当天日期与状态；手动检查延迟缩至 0.3 秒并立即显示「正在检查签到」；`h5-info` 记录 HTTP/code/signInState 详情，通过 `__lpInjectStatus.checkIn.detail` 回传，H5 在「同步诊断」追加签到检查行。
 - 回归：75/75 主回归、7/7 地图、16/16 缓存、诊断换行、导出长图及签到菜单 4 项全通过，0 JS 错误；`home_html.h` 216 段，解码回读与 `home.html`（331,901 字节）逐字节一致。
+
+## 修复（2027-01-01 17:35，签到误报「请在官方 App 重新登录」）
+
+- 根因：`LPExtractCredentials()` 返回 `{summary, rawAuth, phone}`，token/accountId 在 `rawAuth` JSON 内，并无顶层 `token` 键；签到代码直接读 `cred[@"token"]` 恒为空，导致每次都走 `login` 分支，从未真正请求官方网关。
+- 修复：新增 `LPCheckInCredAuth()` 解析 `rawAuth`，`LPCheckInRun` 从 `token`（回退 `newAuth.accessToken`）取鉴权 token；`LPCheckInIdentity()` 与零控 `LeapCheckInPlugin.swift` 对齐为 `LMAccID=accountId`、`APPToken=token`、`APPPlatform=ios`；`h5-info` GET 去掉多余 `Content-Type`（原版只带 `XFX-CDN-CROSS-NODE`、`C-VERSIONS`）；`LPCheckInSigned` 同时识别 HTTP 401 与 JSON `code=401`。

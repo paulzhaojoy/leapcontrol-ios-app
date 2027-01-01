@@ -1066,18 +1066,21 @@ static NSString *LPCheckInTodayBeijing(void) {
   f.dateFormat = @"yyyy-MM-dd";
   return [f stringFromDate:[NSDate date]];
 }
-static NSDictionary *LPCheckInIdentity(NSDictionary *cred) {
+// LPExtractCredentials 返回 {summary, rawAuth, phone}；token/accountId 在 rawAuth JSON 内
+static NSDictionary *LPCheckInCredAuth(void) {
+  NSDictionary *cred = LPExtractCredentials();
+  NSString *raw = LPString(cred[@"rawAuth"]);
+  NSData *data = [raw dataUsingEncoding:NSUTF8StringEncoding];
+  NSDictionary *auth = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+  return [auth isKindOfClass:[NSDictionary class]] ? auth : @{};
+}
+
+// 与零控 LeapCheckInPlugin.swift 身份桥一致：LMAccID = userId, APPToken = token
+static NSDictionary *LPCheckInIdentity(NSDictionary *auth) {
   NSMutableDictionary *identity = [NSMutableDictionary dictionary];
-  identity[@"LMAccID"] = cred[@"account"] ?: @"";
-  identity[@"APPToken"] = cred[@"token"] ?: @"";
+  identity[@"LMAccID"] = auth[@"accountId"] ?: @"";
+  identity[@"APPToken"] = auth[@"token"] ?: @"";
   identity[@"APPPlatform"] = @"ios";
-  identity[@"APPVersion"] = @"1.22.78";
-  identity[@"LMImei"] = cred[@"deviceID"] ?: @"";
-  identity[@"env"] = @"prod";
-  identity[@"hadCars"] = @YES;
-  identity[@"hadCar"] = @YES;
-  identity[@"hadMyselfCars"] = @YES;
-  if ([cred[@"phone"] length]) identity[@"LMPhoneNum"] = cred[@"phone"];
   return identity;
 }
 
@@ -1116,27 +1119,31 @@ static NSDictionary *LPCheckInRequest(NSString *method, NSString *urlString, NSD
   return [json isKindOfClass:[NSDictionary class]] ? json : nil;
 }
 
-static NSDictionary *LPCheckInAuthHeaders(NSString *token) {
-  return @{@"XFX-CDN-CROSS-NODE": token ?: @"",
-           @"C-VERSIONS": @"H5",
-           @"Content-Type": @"application/x-www-form-urlencoded; charset=UTF-8"};
+static NSDictionary *LPCheckInAuthHeaders(NSString *token, NSString *method) {
+  NSMutableDictionary *h = [NSMutableDictionary dictionary];
+  h[@"XFX-CDN-CROSS-NODE"] = token ?: @"";
+  h[@"C-VERSIONS"] = @"H5";
+  if (![method isEqualToString:@"GET"]) {
+    h[@"Content-Type"] = @"application/x-www-form-urlencoded; charset=UTF-8";
+  }
+  return h;
 }
 
 static BOOL LPCheckInSigned(NSString *token, BOOL *expired, NSString **detailOut) {
   if (expired) *expired = NO;
   if (detailOut) *detailOut = @"";
   NSInteger status = 0;
-  NSDictionary *r = LPCheckInRequest(@"GET", LPCheckInH5InfoURL, LPCheckInAuthHeaders(token), nil, &status);
-  if (status == 401) {
+  NSDictionary *r = LPCheckInRequest(@"GET", LPCheckInH5InfoURL, LPCheckInAuthHeaders(token, @"GET"), nil, &status);
+  NSDictionary *d = LPCheckInFlat(r);
+  if (status == 401 || ([d[@"code"] respondsToSelector:@selector(integerValue)] && [d[@"code"] integerValue] == 401)) {
     if (expired) *expired = YES;
-    if (detailOut) *detailOut = @"h5-info HTTP 401";
+    if (detailOut) *detailOut = [NSString stringWithFormat:@"h5-info HTTP %ld code=%@", (long)status, LPString(d[@"code"]) ?: @"401"];
     return NO;
   }
   if (!r) {
     if (detailOut) *detailOut = [NSString stringWithFormat:@"h5-info 无响应 HTTP %ld", (long)status];
     return NO;
   }
-  NSDictionary *d = LPCheckInFlat(r);
   id state = d[@"signInState"];
   NSString *s = LPString(state);
   if (detailOut) *detailOut = [NSString stringWithFormat:@"h5-info HTTP %ld code=%@ signInState=%@",
@@ -1333,7 +1340,7 @@ static NSString *LPCheckInOfficialURL(id value) {
 }
 
 static NSDictionary *LPCheckInQueryLuckyDraw(NSString *token) {
-  NSDictionary *headers = LPCheckInAuthHeaders(token);
+  NSDictionary *headers = LPCheckInAuthHeaders(token, @"POST");
   NSInteger s1 = 0, s2 = 0;
   NSDictionary *home = LPCheckInRequest(@"POST", LPCheckInSignHomepageURL, headers, @"", &s1) ?: @{};
   NSDictionary *check = LPCheckInRequest(@"POST", LPCheckInCheckLotteryURL, headers, @"", &s2) ?: @{};
@@ -1527,16 +1534,16 @@ static void LPCheckInRun(void) {
   if (LPCheckInInFlight) return;
   LPCheckInInFlight = YES;
   NSString *day = LPCheckInTodayBeijing();
-  NSDictionary *cred = LPExtractCredentials();
-  NSString *token = LPString(cred[@"token"]);
+  NSDictionary *auth = LPCheckInCredAuth();
+  NSString *token = LPString(auth[@"token"]) ?: LPString(auth[@"newAuth"][@"accessToken"]);
   if (!token.length) {
     LPCheckInLog(@"未读取到官方登录态，跳过");
-    LPCheckInSetStatus(@"login", @"未读取到官方登录态");
+    LPCheckInSetStatus(@"login", @"未读取到官方登录态（rawAuth 为空）");
     LPCheckInFinish(NO);
     return;
   }
-  LPCheckInLog(@"开始检查 account=%@ tokenLen=%ld", LPMask(cred[@"account"]), (long)token.length);
-  NSDictionary *identity = LPCheckInIdentity(cred);
+  LPCheckInLog(@"开始检查 account=%@ tokenLen=%ld", LPMask(auth[@"accountId"]), (long)token.length);
+  NSDictionary *identity = LPCheckInIdentity(auth);
   BOOL expired = NO;
   NSString *detail = @"";
   BOOL didSign = LPCheckInSigned(token, &expired, &detail);
