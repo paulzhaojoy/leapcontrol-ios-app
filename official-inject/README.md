@@ -8,8 +8,21 @@
 ## 它做了什么
 
 1. **悬浮球「零控」**：注入版官方 App 启动约 1.5 秒后，在右下角出现可拖动的绿色圆形悬浮球。
-2. **面板（本地 H5）**：点悬浮球打开全屏面板（顶部原生栏：关闭 / 标题 / 同步凭据），页面为内嵌的
-   `home.html`，可填写并保存魔搭服务地址、管理密码（`X-Tracker-Secret`）、可选手机号 / VIN、自动同步开关。
+2. **面板（本地 H5，深色全屏）**：点悬浮球打开全屏面板（顶部原生栏：关闭 / 零控 · 记录与统计 / 同步凭据），
+   页面为内嵌的 `home.html`。底部只有「记录」「统计」两个 tab：
+   - **记录**：行程 / 充电 / 驻车 / 电池温度 四个子页，右上角只有「刷新」与「时间范围（最近一次 / 本周 / 本月 / 全部）」；
+     行程详情（全屏固定地图 + 回放 + 四轨曲线 + 数据卡）、充电详情（三轨曲线或空态提示 + 明细）、
+     驻车实时观察与归档、电池温度日表；
+   - **统计**：本月每日里程、本周汇总与官方排名、近 6 周趋势（里程/耗电/百公里能耗）、上周/上月周柱、累计（官方统计）、
+     能耗构成环图（行车/空调/其他）；
+   - **同步凭据面板**：点顶栏「同步凭据」打开，展示同步状态、账号/登录态/车辆/魔搭服务/版本、连接配置表单
+     （魔搭服务地址、管理密码 `X-Tracker-Secret`、可选手机号 / VIN、自动同步开关）与同步诊断。
+   - 页面里的所有数据都来自魔搭 `/api/*`（`status / trips / tracks / charge-ledger / parked-drains / parked-drains/live /
+     health-snapshots / official-stats`），由原生 `NSURLSession` 代理请求（WKWebView 直接 fetch 会被 CORS 预检拦截），
+     未配置或接口失败时页面显示空态 / 错误横幅与重试，不会阻塞其它接口。
+   - 导出（行程详情右上角 / 充电详情右上角 / 同步面板外的记录导出）：行程轨迹 CSV、充电逐点曲线 CSV（无曲线时为
+     明细 CSV）、记录汇总 CSV、轨迹/充电长图 PNG；统一走原生 `saveFile` → 写入临时目录 → `UIActivityViewController`
+     系统分享面板（可「存储到文件」、隔空投送等）。
 3. **同步凭据到魔搭**：点击后用 Objective-C runtime 读取本机官方 App 的登录态：
    - 旧账号凭据：`LMLoginToolsManager` / `LMLoginDataServiceManager`（`token`、`refreshtoken`、`accountID`、手机号）
    - 新网关凭据：`LMVLocalLoginManager` → `LMVLocalLoginInfoManager.localLocalInfo` → `LMVLocalLoginModel`
@@ -20,8 +33,8 @@
    拼成魔搭 `/api/session/import` 的 `raw_auth`（顶层 `accountId/token/refreshToken/deviceID/phone` +
    内嵌 `newAuth{accountId, accessToken, refreshToken, signKeyBase64, accessTokenExpiresAt}`），POST 到
    `{魔搭地址}/api/session/import`，请求头 `X-Tracker-Secret`。成功后魔搭云端自动开始 24 小时采集。
-4. **打开魔搭工作台**：面板内直接打开魔搭服务页面；加载前通过 `WKUserScript` 把管理密码写入
-   `localStorage` / `sessionStorage` 的 `leapauto_tracker_secret_v1`，魔搭页面免手动解锁。
+4. **不再内嵌魔搭工作台**：面板不再用 WKWebView 打开魔搭页面，也不再往 `localStorage` 预写管理密码
+   （原生 `openTracker` 分支保留但页面不再调用）；数据读取改由 `/api/*` 代理直连。
 5. **自动同步**：前台启动 / 回到前台（延迟 2 秒）以及每 5 分钟，若已配置且开启自动同步，则自动再推一次凭据
    （内部 20 秒节流）；App 升级/重新登录后无需手动点同步。
 
@@ -30,7 +43,7 @@
 | 文件 | 说明 |
 | --- | --- |
 | `LeapInject.m` | dylib 全部逻辑：悬浮球 + 面板 + WKWebView + 凭据提取 + 同步 |
-| `home.html` | 面板 H5 源文件（配置表单 / 同步状态 / 诊断 / 打开工作台） |
+| `home.html` | 面板 H5 源文件（单文件自包含：内联 CSS/JS/SVG，记录 + 统计 + 同步凭据 + 导出/长图） |
 | `home_html.h` | 由 `gen_home_html.py` 从 `home.html` 生成的 C 字符串头（供 `LeapInject.m` 内嵌） |
 | `gen_home_html.py` | `home.html` → `home_html.h`（改动 `home.html` 后必须重新生成） |
 | `inject_macho.py` | 向 64 位 Mach-O 注入 `LC_LOAD_DYLIB`（利用 header 与首个 section 之间约 14KB 的零填充，不移动已有数据） |
@@ -177,6 +190,41 @@ python3 official-inject/pack_injected_ipa.py <完整官方IPA> <LeapInject.dylib
 5. 点「打开魔搭工作台」进入魔搭页面（已自动解锁，无需再输密码）。
 6. 以后打开官方 App 会自动重新同步（可在面板底部关闭自动同步）。
 
+## 面板页面与桥接协议（2027-01-01 起）
+
+`home.html` 是单文件自包含页面（CSS / JS / SVG 全部内联，无外链资源），在 `WKWebView` 里以 `about:blank` 为 baseURL
+装载。原生与页面只通过一个 `WKScriptMessageHandler`（名称 `leapInject`）和 4 个全局回调通信：
+
+**页面 → 原生（`window.webkit.messageHandlers.leapInject.postMessage({action, ...})`）**
+
+| action | 参数 | 原生行为 |
+| --- | --- | --- |
+| `ready` | — | 回 `__lpInjectStatus(payload)`（配置 + 同步状态 + 摘要） |
+| `saveConfig` | `baseUrl, secret, phone, vin, autoSync` | 写 `NSUserDefaults`（`lp_inject_*`），回 `__lpInjectStatus` + 原生 toast「配置已保存」 |
+| `sync` | — | `LPSyncNow` 推凭据，完成后回 `__lpInjectOnSync(result)` + `__lpInjectStatus` |
+| `api` | `id, method, path, body` | `NSURLSession` 请求 `{baseUrl}{path}`（仅允许 `/api/` 开头，头 `X-Tracker-Secret`，超时 20s），回 `__lpApiResult(id, {ok,status,data,text?,error?})` |
+| `saveFile` | `id, name, kind(png\|csv), mime, base64` | base64 解码 → 写 `tmp/leapmore-export/<安全文件名>` → 弹系统分享面板，回 `__lpSaveResult(id, {ok}\|{cancelled}\|{error})` |
+
+**原生 → 页面**
+
+| 回调 | 说明 |
+| --- | --- |
+| `__lpInjectStatus({config, sync{message,detail,when,busy,ok}, summary})` | 页面据此更新连接配置表单、同步状态卡、横幅与「未配置/已同步」提示；配置变化或未加载过时自动 `loadAll()` |
+| `__lpInjectOnSync({ok, message, detail, when, summary})` | 单次同步结果；`ok` 时页面重新拉取 `/api/*` |
+| `__lpApiResult(id, {ok, status, data, text, error})` | 页面 `api()` 的 Promise 回调（`ok && 2xx && data != null` 才算成功） |
+| `__lpSaveResult(id, {ok}\|{cancelled}\|{error})` | 页面保存文件的 Promise 回调 |
+
+原顶栏右侧「同步凭据」按钮现在先调用页面 `window.__lpOpenSync()` 打开同步凭据面板；只有页面未就绪时才退回直接
+`LPSyncNow`。顶栏与 WebView 背景、状态栏底色统一为页面深色主题（`#13191f`，文字 `#edf3f8`，按钮 `#60a5fa`）。
+
+**页面口径**（对齐零控 App）：行程/充电/驻车/电池温度的字段映射、费用标签（实付/预估/合计）、续航达成率与 CLTC 达成率、
+SOC 消耗、充电三轨曲线（功率按 `energy_slices` 推算、温度/续航采样、无采样时的空态文案）、记录与轨迹 CSV 表头
+（`type,source,date,distance_km,energy_kwh,coverage` 与 `timestamp_utc,timestamp_ms,latitude,longitude,coordinate_system,speed_kmh,soc_percent,battery_temperature_c,gps_distance_km,gap_before`）、
+长图版式（行程 750×1840、充电 750×1470）均按 App 现有文案与计算方式实现。
+
+**与旧版的差异**：移除了「车辆」「我的」两个页面与记录页右上角的设置齿轮（连接配置/同步入口改为顶栏「同步凭据」→ 页面内面板）；
+未配置时记录页显示空态并引导去配置，点右上角刷新也会直接打开连接配置。
+
 ## 同步诊断
 
 面板状态卡下方「同步诊断」展示本次读取到的字段（均为摘要/掩码，不展示明文 token）：
@@ -205,6 +253,7 @@ python3 official-inject/pack_injected_ipa.py <完整官方IPA> <LeapInject.dylib
 ## 改动与重新构建
 
 - 改面板页面：编辑 `home.html` → `python3 official-inject/gen_home_html.py` 重新生成 `home_html.h` → 重新构建。
+  页面 JS 可用 `node --check` 校验（`home.html` 里 `<script>` 段）；交互可用无头 Chrome + mock `webkit.messageHandlers.leapInject` 离线验证。
 - 改原生逻辑：编辑 `LeapInject.m` → 重新构建。
 - 官方 App 升级后：类名/字段名可能变化，先看同步诊断的 `diag` 与长度字段再调整；
   `inject_macho.py` 依赖头部 padding，若新版不够会直接报错（不会破坏原文件）。
@@ -400,3 +449,20 @@ GOT 改写 / `__interpose` 全被绕过；svc 后是编译器给 noreturn 生成
 
 修复：新增 `LPOverlayWindow : UIWindow`，覆写 `hitTest:withEvent:`，命中自身时返回 nil，
 `gLPWindow` 改用该类。面板打开时子视图（panel/webView）命中非自身，交互正常；关闭时空白区域穿透到官方 App。
+
+## 验证记录（2027-01-01，面板重做为「记录 + 统计」）
+
+- `home.html` 改为零控 App 口径的记录/统计页面（内联 JS 161KB，`node --check` 通过），`home_html.h` 由
+  `gen_home_html.py` 重新生成（177 段 C 字符串，html 269,590 字节）。
+- 用 headless Chrome（CDP，390×844）注入 mock `window.webkit.messageHandlers.leapInject`（按 `mock_data.json`
+  回放 `status/trips/tracks/charge-ledger/parked-drains/parked-drains/live/health-snapshots/official-stats`，并记录
+  `api` / `saveFile` / `sync` / `saveConfig` 调用）跑通 72 项断言：底部 tab 仅「记录/统计」、记录页右上角仅刷新/时间范围、
+  `#pageVehicle/#pageMine/#pageSettings/#btnSettings` 不存在、行程 6 段 + 缩略图真实轨迹、时间范围 4 项与空态、
+  行程详情 15 项数据卡 + 采样比例行 + 多轨折线与回放、充电 5 条、充电 128 三轨曲线（68 切片/226 采样）、
+  充电 127 空态文案、驻车 3 卡 + 展开实时观察、电池温度 5 行（胎压 `--`）、统计页 6 张卡与趋势/周/环图交互、
+  同步面板状态/配置回填/保存配置/立即同步（busy → 已同步）、未配置横幅与引导、单接口失败不阻塞、整体失败显示错误 + 重试，
+  导出：行程 CSV（`leapmore-track-YYYYMMDD-HHMMSS.csv` 8KB）、行程长图 PNG（750×1840，~417KB base64）、充电曲线 CSV（20KB）、
+  充电明细 CSV、记录 CSV（`leapmore-records-*.csv`）、长图保存与取消文案 —— 全部通过，无 JS 运行时错误、无横向溢出。
+- `LeapInject.m`：新增 `api`（NSURLSession 代理 + 路径白名单 + 超时/断网/非 2xx 错误映射）、`saveFile`
+  （临时目录 + `UIActivityViewController`，iPad popover 兜底，60s 后清理临时文件）、`__lpApiResult/__lpSaveResult`
+  注入、深色顶栏/背景、顶栏「同步凭据」改为打开页面内面板。**Windows 无 iOS clang，需在 macOS / Codemagic 编译**。

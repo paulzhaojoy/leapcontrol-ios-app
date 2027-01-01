@@ -395,6 +395,54 @@ static NSDictionary *LPSyncNow(void (^completion)(NSDictionary *result)) {
 }
 @end
 
+#pragma mark - WebView bridge helpers
+
+// 生成可直接嵌入 evaluateJavaScript 的 JSON 字面量（失败返回 null 字面量）
+static NSString *LPJSONLiteral(id obj) {
+  if (!obj || obj == [NSNull null]) return @"null";
+  if ([obj isKindOfClass:[NSNumber class]]) {
+    double d = [obj doubleValue];
+    if (d != d || d > 1e308 || d < -1e308) return @"null";  // NaN / Inf 不是合法 JSON
+    return [(NSNumber *)obj stringValue];
+  }
+  NSString *raw = nil;
+  if ([obj isKindOfClass:[NSString class]]) {
+    NSData *sd = [NSJSONSerialization dataWithJSONObject:@[ obj ] options:0 error:nil];
+    NSString *arr = sd ? [[NSString alloc] initWithData:sd encoding:NSUTF8StringEncoding] : nil;
+    // arr 形如 ["..."]，取其中 JSON 字面量
+    if (arr.length < 2) return @"\"\"";
+    raw = [arr substringWithRange:NSMakeRange(1, arr.length - 2)];
+  } else {
+    if (![NSJSONSerialization isValidJSONObject:obj]) return @"null";
+    NSData *d = nil;
+    @try { d = [NSJSONSerialization dataWithJSONObject:obj options:0 error:nil]; } @catch (NSException *e) { d = nil; }
+    if (!d) return @"null";
+    raw = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
+  }
+  if (!raw) return @"null";
+  // U+2028 / U+2029 在旧 JS 引擎里会被当作行终止符，转义后更稳
+  NSString *ls = [NSString stringWithUTF8String:"\xE2\x80\xA8"];
+  NSString *ps = [NSString stringWithUTF8String:"\xE2\x80\xA9"];
+  if (ls.length) raw = [raw stringByReplacingOccurrencesOfString:ls withString:@"\\u2028"];
+  if (ps.length) raw = [raw stringByReplacingOccurrencesOfString:ps withString:@"\\u2029"];
+  return raw;
+}
+
+// 导出文件名只保留最后一段并替换非法字符，避免把文件写到临时目录之外
+static NSString *LPSafeFileName(NSString *raw, NSString *fallback) {
+  NSString *s = [raw isKindOfClass:[NSString class]] ? [raw lastPathComponent] : @"";
+  s = [s stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  if (!s.length) return fallback;
+  NSCharacterSet *bad = [NSCharacterSet characterSetWithCharactersInString:@"/\\:*?\"<>|\r\n\t"];
+  NSMutableString *out = [NSMutableString stringWithCapacity:s.length];
+  for (NSUInteger i = 0; i < s.length; i++) {
+    unichar c = [s characterAtIndex:i];
+    if ([bad characterIsMember:c]) [out appendString:@"_"]; else [out appendFormat:@"%C", c];
+  }
+  if (out.length > 120) return [[out substringToIndex:120] copy];
+  return out.length ? [out copy] : fallback;
+}
+
 @interface LPOverlayController : UIViewController <WKScriptMessageHandler, WKNavigationDelegate>
 @property (nonatomic, strong) UIButton *floatButton;
 @property (nonatomic, strong) UIView *panel;
@@ -418,6 +466,11 @@ static NSDictionary *LPSyncNow(void (^completion)(NSDictionary *result)) {
 - (void)loadHome;
 - (void)loadTracker;
 - (void)onSyncButton;
+- (void)onBarSyncButton;
+- (void)handleApi:(NSDictionary *)body;
+- (void)handleSaveFile:(NSDictionary *)body;
+- (void)sendApiResult:(id)reqId payload:(NSDictionary *)payload;
+- (void)sendSaveResult:(id)reqId payload:(NSDictionary *)payload;
 @end
 
 @implementation LPOverlayController
@@ -492,19 +545,20 @@ static NSDictionary *LPSyncNow(void (^completion)(NSDictionary *result)) {
 
 - (void)buildPanel {
   UIView *panel = [[UIView alloc] initWithFrame:self.view.bounds];
-  panel.backgroundColor = [UIColor whiteColor];
+  panel.backgroundColor = [UIColor colorWithRed:0.075 green:0.098 blue:0.122 alpha:1.0];
   panel.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
   [self.view addSubview:panel];
   self.panel = panel;
 
   UIView *bar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 0)];
   bar.translatesAutoresizingMaskIntoConstraints = NO;
-  bar.backgroundColor = [UIColor colorWithRed:0.97 green:0.98 blue:0.98 alpha:1.0];
+  bar.backgroundColor = [UIColor colorWithRed:0.075 green:0.098 blue:0.122 alpha:1.0];
   [panel addSubview:bar];
 
   UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
   close.translatesAutoresizingMaskIntoConstraints = NO;
   [close setTitle:@"关闭" forState:UIControlStateNormal];
+  [close setTitleColor:[UIColor colorWithRed:0.376 green:0.647 blue:0.98 alpha:1.0] forState:UIControlStateNormal];
   close.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
   [close addTarget:self action:@selector(closePanel) forControlEvents:UIControlEventTouchUpInside];
   [bar addSubview:close];
@@ -513,16 +567,22 @@ static NSDictionary *LPSyncNow(void (^completion)(NSDictionary *result)) {
   title.translatesAutoresizingMaskIntoConstraints = NO;
   title.text = @"零控 · 记录与统计";
   title.font = [UIFont boldSystemFontOfSize:16];
-  title.textColor = [UIColor colorWithWhite:0.1 alpha:1];
+  title.textColor = [UIColor colorWithRed:0.929 green:0.953 blue:0.973 alpha:1.0];
   title.textAlignment = NSTextAlignmentCenter;
   [bar addSubview:title];
 
   UIButton *sync = [UIButton buttonWithType:UIButtonTypeSystem];
   sync.translatesAutoresizingMaskIntoConstraints = NO;
   [sync setTitle:@"同步凭据" forState:UIControlStateNormal];
+  [sync setTitleColor:[UIColor colorWithRed:0.376 green:0.647 blue:0.98 alpha:1.0] forState:UIControlStateNormal];
   sync.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
-  [sync addTarget:self action:@selector(onSyncButton) forControlEvents:UIControlEventTouchUpInside];
+  [sync addTarget:self action:@selector(onBarSyncButton) forControlEvents:UIControlEventTouchUpInside];
   [bar addSubview:sync];
+
+  UIView *barLine = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 0)];
+  barLine.translatesAutoresizingMaskIntoConstraints = NO;
+  barLine.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.07];
+  [bar addSubview:barLine];
 
   WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
   cfg.userContentController = [[WKUserContentController alloc] init];
@@ -531,7 +591,9 @@ static NSDictionary *LPSyncNow(void (^completion)(NSDictionary *result)) {
   WKWebView *web = [[WKWebView alloc] initWithFrame:CGRectMake(0, 0, 0, 0) configuration:cfg];
   web.translatesAutoresizingMaskIntoConstraints = NO;
   web.navigationDelegate = self;
-  web.backgroundColor = [UIColor whiteColor];
+  web.opaque = NO;
+  web.backgroundColor = [UIColor colorWithRed:0.075 green:0.098 blue:0.122 alpha:1.0];
+  web.scrollView.backgroundColor = [UIColor colorWithRed:0.075 green:0.098 blue:0.122 alpha:1.0];
   web.scrollView.bounces = NO;
   [panel addSubview:web];
   self.webView = web;
@@ -560,6 +622,10 @@ static NSDictionary *LPSyncNow(void (^completion)(NSDictionary *result)) {
     [sync.centerYAnchor constraintEqualToAnchor:bar.centerYAnchor],
     [title.centerXAnchor constraintEqualToAnchor:bar.centerXAnchor],
     [title.centerYAnchor constraintEqualToAnchor:bar.centerYAnchor],
+    [barLine.leadingAnchor constraintEqualToAnchor:bar.leadingAnchor],
+    [barLine.trailingAnchor constraintEqualToAnchor:bar.trailingAnchor],
+    [barLine.bottomAnchor constraintEqualToAnchor:bar.bottomAnchor],
+    [barLine.heightAnchor constraintEqualToConstant:0.5],
     [web.topAnchor constraintEqualToAnchor:bar.bottomAnchor],
     [web.leadingAnchor constraintEqualToAnchor:panel.leadingAnchor],
     [web.trailingAnchor constraintEqualToAnchor:panel.trailingAnchor],
@@ -697,6 +763,174 @@ static NSDictionary *LPSyncNow(void (^completion)(NSDictionary *result)) {
   });
 }
 
+- (void)onBarSyncButton {
+  // 顶栏「同步凭据」：优先打开页面内的同步凭据面板（含状态/配置/诊断），页面不可用再直接触发同步
+  if (!self.webView) return;
+  __weak typeof(self) weakSelf = self;
+  [self.webView evaluateJavaScript:@"(function(){ if (window.__lpOpenSync) { window.__lpOpenSync(); return 1; } return 0; })()"
+                 completionHandler:^(id result, NSError *error) {
+    BOOL opened = !error && [result respondsToSelector:@selector(intValue)] && [result intValue] == 1;
+    if (!opened) {
+      dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf onSyncButton]; });
+    }
+  }];
+}
+
+#pragma mark - WebView bridge: 魔搭 API 代理（WKWebView 直连会被 CORS 拦截，统一由原生 NSURLSession 转发）
+
+- (void)sendApiResult:(id)reqId payload:(NSDictionary *)payload {
+  NSString *lit = LPJSONLiteral(payload);
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (!self.webView) return;
+    NSString *js = [NSString stringWithFormat:@"window.__lpApiResult && window.__lpApiResult(%@,%@);",
+                    LPJSONLiteral(reqId ?: @0), lit];
+    [self.webView evaluateJavaScript:js completionHandler:nil];
+  });
+}
+
+- (void)handleApi:(NSDictionary *)body {
+  id reqId = body[@"id"] ?: @0;
+  NSString *method = [LPString(body[@"method"]) uppercaseString] ?: @"GET";
+  NSString *path = LPString(body[@"path"]) ?: @"";
+  NSString *rawBody = LPString(body[@"body"]) ?: @"";
+  NSDictionary *cfg = [self configDict];
+  NSString *base = LPString(cfg[@"baseUrl"]) ?: @"";
+  NSString *secret = LPString(cfg[@"secret"]) ?: @"";
+  while ([base hasSuffix:@"/"]) base = [base substringToIndex:base.length - 1];
+  if (base.length < 8 || ![base hasPrefix:@"http"] || secret.length < 8) {
+    [self sendApiResult:reqId payload:@{ @"ok": @NO, @"status": @0, @"error": @"尚未配置魔搭服务地址或管理密码" }];
+    return;
+  }
+  if (![path hasPrefix:@"/api/"]) {
+    [self sendApiResult:reqId payload:@{ @"ok": @NO, @"status": @0, @"error": @"非法接口路径" }];
+    return;
+  }
+  NSURL *url = [NSURL URLWithString:[base stringByAppendingString:path]];
+  if (!url) {
+    [self sendApiResult:reqId payload:@{ @"ok": @NO, @"status": @0, @"error": @"魔搭服务地址无效" }];
+    return;
+  }
+  if (method.length == 0) method = @"GET";
+  NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
+  req.HTTPMethod = method;
+  req.timeoutInterval = 20;   // 页面侧 25 秒看门狗，留出余量
+  [req setValue:secret forHTTPHeaderField:@"X-Tracker-Secret"];
+  [req setValue:@"application/json" forHTTPHeaderField:@"Accept"];
+  if (rawBody.length && !([method isEqualToString:@"GET"] || [method isEqualToString:@"HEAD"])) {
+    [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    req.HTTPBody = [rawBody dataUsingEncoding:NSUTF8StringEncoding];
+  }
+  __weak typeof(self) weakSelf = self;
+  NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:req
+    completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+      NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 0;
+      if (error) {
+        NSString *msg = nil;
+        if (error.code == NSURLErrorTimedOut) {
+          msg = @"请求超时，请稍后重试";
+        } else if (error.code == NSURLErrorNotConnectedToInternet || error.code == NSURLErrorNetworkConnectionLost || error.code == NSURLErrorDataNotAllowed) {
+          msg = @"网络不可用，请检查手机网络连接";
+        } else {
+          msg = [NSString stringWithFormat:@"无法连接魔搭：%@", error.localizedDescription ?: @"网络错误"];
+        }
+        [weakSelf sendApiResult:reqId payload:@{ @"ok": @NO, @"status": @0, @"error": msg }];
+        return;
+      }
+      id json = nil;
+      if (data.length) {
+        @try { json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil]; } @catch (NSException *e) { json = nil; }
+      }
+      BOOL ok = (status >= 200 && status < 300);
+      NSMutableDictionary *res = [NSMutableDictionary dictionary];
+      res[@"ok"] = @(ok);
+      res[@"status"] = @(status);
+      if (json) {
+        res[@"data"] = json;
+      } else if (ok) {
+        // 2xx 但响应体为空/非 JSON：给一个空对象，页面侧按成功处理
+        res[@"data"] = @{};
+      }
+      if (!ok) {
+        BOOL hasDetail = [json isKindOfClass:[NSDictionary class]] && ((NSDictionary *)json)[@"detail"] != nil;
+        if (!hasDetail) res[@"error"] = [NSString stringWithFormat:@"HTTP %ld", (long)status];
+        NSString *text = data.length ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : @"";
+        if (text.length) res[@"text"] = text.length > 1200 ? [text substringToIndex:1200] : text;
+      }
+      [weakSelf sendApiResult:reqId payload:res];
+    }];
+  [task resume];
+}
+
+#pragma mark - WebView bridge: 导出文件保存（系统分享面板 / 存到「文件」）
+
+- (void)sendSaveResult:(id)reqId payload:(NSDictionary *)payload {
+  NSString *lit = LPJSONLiteral(payload);
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (!self.webView) return;
+    NSString *js = [NSString stringWithFormat:@"window.__lpSaveResult && window.__lpSaveResult(%@,%@);",
+                    LPJSONLiteral(reqId ?: @0), lit];
+    [self.webView evaluateJavaScript:js completionHandler:nil];
+  });
+}
+
+- (void)handleSaveFile:(NSDictionary *)body {
+  id reqId = body[@"id"] ?: @0;
+  NSString *kind = LPString(body[@"kind"]) ?: @"";
+  NSString *rawName = LPString(body[@"name"]) ?: @"";
+  NSString *b64 = LPString(body[@"base64"]) ?: @"";
+  BOOL isPng = [kind isEqualToString:@"png"];
+  NSString *fallback = [NSString stringWithFormat:@"leapmore-export.%@", isPng ? @"png" : @"csv"];
+  NSString *name = LPSafeFileName(rawName, fallback);
+  NSData *fileData = b64.length ? [[NSData alloc] initWithBase64EncodedString:b64 options:NSDataBase64DecodingIgnoreUnknownCharacters] : nil;
+  if (!fileData.length) {
+    [self sendSaveResult:reqId payload:@{ @"error": @"导出内容为空" }];
+    return;
+  }
+  NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"leapmore-export"];
+  NSFileManager *fm = [NSFileManager defaultManager];
+  NSError *dirErr = nil;
+  if (![fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:&dirErr]) {
+    [self sendSaveResult:reqId payload:@{ @"error": dirErr.localizedDescription ?: @"无法创建导出目录" }];
+    return;
+  }
+  NSString *filePath = [dir stringByAppendingPathComponent:name];
+  NSError *wrErr = nil;
+  if (![fileData writeToFile:filePath options:NSDataWritingAtomic error:&wrErr]) {
+    [self sendSaveResult:reqId payload:@{ @"error": wrErr.localizedDescription ?: @"写入文件失败" }];
+    return;
+  }
+  NSURL *fileURL = [NSURL fileURLWithPath:filePath];
+  __weak typeof(self) weakSelf = self;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    __strong typeof(weakSelf) strongSelf = weakSelf;
+    if (!strongSelf) return;
+    [strongSelf.view endEditing:YES];
+    UIActivityViewController *avc = [[UIActivityViewController alloc] initWithActivityItems:@[ fileURL ] applicationActivities:nil];
+    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad && avc.popoverPresentationController) {
+      UIView *src = strongSelf.view;
+      avc.popoverPresentationController.sourceView = src;
+      avc.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(src.bounds), CGRectGetMidY(src.bounds), 0, 0);
+      avc.popoverPresentationController.permittedArrowDirections = 0;
+    }
+    avc.completionWithItemsHandler = ^(UIActivityType activityType, BOOL completed, NSArray *returnedItems, NSError *activityError) {
+      if (activityError) {
+        [weakSelf sendSaveResult:reqId payload:@{ @"error": activityError.localizedDescription ?: @"保存失败" }];
+      } else if (completed) {
+        [weakSelf sendSaveResult:reqId payload:@{ @"ok": @YES }];
+      } else {
+        [weakSelf sendSaveResult:reqId payload:@{ @"cancelled": @YES }];
+      }
+      // 分享面板关闭后延迟清理临时文件，给「存储到文件」等异步拷贝留时间
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(60 * NSEC_PER_SEC)), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        [[NSFileManager defaultManager] removeItemAtPath:filePath error:nil];
+      });
+    };
+    UIViewController *host = strongSelf;
+    while (host.presentedViewController) host = host.presentedViewController;
+    [host presentViewController:avc animated:YES completion:nil];
+  });
+}
+
 - (void)userContentController:(WKUserContentController *)ucc didReceiveScriptMessage:(WKScriptMessage *)message {
   if (![message.name isEqualToString:@"leapInject"]) return;
   NSDictionary *body = [message.body isKindOfClass:[NSDictionary class]] ? (NSDictionary *)message.body : @{};
@@ -718,6 +952,10 @@ static NSDictionary *LPSyncNow(void (^completion)(NSDictionary *result)) {
     [self showToast:@"配置已保存"];
   } else if ([action isEqualToString:@"sync"]) {
     [self onSyncButton];
+  } else if ([action isEqualToString:@"api"]) {
+    [self handleApi:body];
+  } else if ([action isEqualToString:@"saveFile"]) {
+    [self handleSaveFile:body];
   } else if ([action isEqualToString:@"openTracker"]) {
     [self loadTracker];
   } else if ([action isEqualToString:@"close"]) {
