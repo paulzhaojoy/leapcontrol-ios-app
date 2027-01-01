@@ -1487,15 +1487,15 @@ static void LPCheckInRun(void) {
   LPCheckInLog(@"开始检查 account=%@ tokenLen=%ld", LPMask(cred[@"account"]), (long)token.length);
   NSDictionary *identity = LPCheckInIdentity(cred);
   BOOL expired = NO;
-  BOOL signed = LPCheckInSigned(token, &expired);
+  BOOL didSign = LPCheckInSigned(token, &expired);
   if (expired) {
     LPCheckInLog(@"官方网关返回 401，等待重新登录");
     [ud setObject:@"login" forKey:kLPCheckInStatus];
     LPCheckInInFlight = NO;
     return;
   }
-  NSString *status = signed ? @"already-signed" : @"unsigned";
-  if (!signed) {
+  NSString *status = didSign ? @"already-signed" : @"unsigned";
+  if (!didSign) {
     __block NSString *result = @"manual";
     dispatch_semaphore_t sem = dispatch_semaphore_create(0);
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -1514,8 +1514,8 @@ static void LPCheckInRun(void) {
     LPCheckInActiveRunner = nil;
     LPCheckInLog(@"签到页结果: %@", result);
     if ([result isEqualToString:@"signed"] || [result isEqualToString:@"submitted"]) {
-      signed = LPCheckInSigned(token, &expired);
-      status = signed ? @"done" : @"unconfirmed";
+      didSign = LPCheckInSigned(token, &expired);
+      status = didSign ? @"done" : @"unconfirmed";
     } else if ([result isEqualToString:@"manual"]) {
       status = @"manual-captcha";
     } else {
@@ -1523,7 +1523,7 @@ static void LPCheckInRun(void) {
     }
   }
   [ud setObject:status forKey:kLPCheckInStatus];
-  if (signed) [ud setObject:day forKey:kLPCheckInDay];
+  if (didSign) [ud setObject:day forKey:kLPCheckInDay];
   LPCheckInLog(@"签到状态: %@", status);
 
   BOOL drawEnabled = [ud objectForKey:kLPDrawEnabled] ? [ud boolForKey:kLPDrawEnabled] : YES;
