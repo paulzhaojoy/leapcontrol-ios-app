@@ -66,3 +66,18 @@ workflows:
           ls -lh official-inject/build/LeapInject.dylib
     artifacts:
       - official-inject/build/LeapInject.dylib
+  official-autocheckin-dylib:
+    name: Official Leapmotor App Auto Check-in Dylib
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    scripts:
+      - name: Build LeapAutoCheckIn.dylib
+        script: |
+          set -euxo pipefail
+          cd "$CM_BUILD_DIR"
+          bash official-inject/daily-draw/build_dylib.sh "$CM_BUILD_DIR/official-inject/daily-draw/build/LeapAutoCheckIn.dylib"
+          ls -lh official-inject/daily-draw/build/LeapAutoCheckIn.dylib
+    artifacts:
+      - official-inject/daily-draw/build/LeapAutoCheckIn.dylib

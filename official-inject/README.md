@@ -522,3 +522,19 @@ GOT 改写 / `__interpose` 全被绕过；svc 后是编译器给 noreturn 生成
   过期静默刷新、离线降级显示缓存、同步成功穿透、VIN 分键隔离、缓存轨迹复用、0 JS 错误）；
   75 项主回归 + 7 项地图交互 + 诊断换行 + 行程导出长图回归全部通过。
 - `home_html.h` 重新生成（213 段，328,300 字节 HTML，解码回读逐字节一致）。需 Codemagic 重编 dylib 后重打注入 IPA。
+
+## 独立自动签到 / 抽奖 dylib（2027-01-01 17:00）
+
+- 源码：`official-inject/daily-draw/LeapAutoCheckIn.m`，编译脚本 `official-inject/daily-draw/build_dylib.sh`，
+  Codemagic workflow `official-autocheckin-dylib`，产物 `LeapAutoCheckIn.dylib`
+  （`@executable_path/Frameworks/LeapAutoCheckIn.dylib`，arm64 iOS 15+，ad-hoc 签名）。
+- 与 `LeapInject.dylib` 完全独立：所有符号与类统一 `LD` 前缀，同进程共存不冲突；用户自行用 TrollTools 注入
+  已装好注入版 IPA（JGBSDK 89 处 svc-exit 已离线修补）的官方零跑 App。
+- 逻辑：`+load` 注册前台/回前台通知 + 跨零点定时器，延迟 3.5s、20s 节流；从官方
+  `LMLoginToolsManager`/`LMVLocalLoginManager` 读 token；`GET h5-info` 查 `signInState`，未签则用隐藏
+  WKWebView 加载 `apptec.leapmotor.com/lpv/user-level/my-level.html`，注入 `LMGetID1` 身份桥点击「签到」，
+  遇极验验证码转人工，完成后回网关复核；随后 `POST sign-homepage-info` + `check-lottery` 查连续 7 日资格，
+  `code==200 && data===true` 时按北京日期每天最多弹一次官方抽奖页（带 `sr=app` 与 `draw-bridge` 自动点一次）。
+- 开关（官方 App `NSUserDefaults`，默认均开启）：`LDAutoCheckIn.enabled`、`LDAutoCheckIn.drawEnabled`；
+  状态键 `LDAutoCheckIn.lastStatus` / `lastCheckDay` / `lastDrawDay`，日志前缀 `[LDAutoCheckIn]`。
+  建议 dylib 自身不做菜单，若需可视化开关，放现有零控插件顶栏并通过同一沙盒的 `NSUserDefaults` 互通。
