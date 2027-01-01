@@ -1298,6 +1298,15 @@ input, textarea { -webkit-user-select: text; user-select: text; }
           <div class="cfg-actions"><button type="button" class="btn-ghost brand" id="btnSaveCfg">保存连接配置</button></div>
         </div>
       </details>
+      <details class="cfg-box" id="checkInBox" open>
+        <summary><svg class="ic"><use href="#i-chev-r"/></svg>每日签到与抽奖<em id="checkInState">已开启</em></summary>
+        <div class="cfg-body">
+          <label class="cfg-switch"><input id="fCheckIn" type="checkbox" checked><span>打开官方 App 时自动完成每日签到</span></label>
+          <label class="cfg-switch"><input id="fDraw" type="checkbox" checked><span>连续签到 7 日有抽奖资格时自动弹出官方抽奖页</span></label>
+          <div class="srow"><span>最近状态</span><b id="checkInStatus">—</b></div>
+          <div class="cfg-actions"><button type="button" class="btn-ghost brand" id="btnCheckInNow">立即检查签到与抽奖资格</button></div>
+        </div>
+      </details>
       <details class="sync-diag" id="syncDiagBox">
         <summary><svg class="ic"><use href="#i-chev-r"/></svg>同步诊断（登录凭据来源与长度）</summary>
         <div class="diag-body" id="syncDiag">暂无同步详情</div>
@@ -4909,6 +4918,13 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   /* ================= 同步凭据 / 连接配置 ================= */
   let syncWatchTimer = 0;
   let CFG_KEY_LAST = '';
+  let CHECKIN = { enabled: true, drawEnabled: true, status: '', day: '', drawDay: '' };
+  const CHECKIN_LABELS = {
+    done: '今日已签到', 'already-signed': '今日已签到', signed: '今日已签到',
+    'manual-captcha': '需手动完成验证', manual: '需手动完成签到',
+    login: '请在官方 App 重新登录', unconfirmed: '签到结果待确认',
+    offline: '网络异常待重试', timeout: '签到超时待重试', checking: '正在检查签到'
+  };
 
   function hostOf(u) {
     return String(u || '').replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
@@ -4979,7 +4995,22 @@ input, textarea { -webkit-user-select: text; user-select: text; }
       diag.innerHTML = (parts.length ? parts.join('<br>') + '<br>' : '') + line2 + '<br>' + line3 + '<br>' + line4 +
         (SYNC.detail ? '<br><code>' + esc(String(SYNC.detail).slice(0, 360)) + '</code>' : '');
     }
+    renderCheckInUI();
     updateBanners();
+  }
+
+  function renderCheckInUI() {
+    const en = CHECKIN.enabled !== false;
+    const dr = CHECKIN.drawEnabled !== false;
+    const ci = $('#fCheckIn'), dri = $('#fDraw');
+    if (ci) ci.checked = en;
+    if (dri) dri.checked = dr;
+    const st = $('#checkInState');
+    if (st) { st.textContent = en ? (dr ? '已开启' : '仅签到') : '已关闭'; st.classList.toggle('ok', en); }
+    const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+    const cur = CHECKIN.day === today ? CHECKIN.status : '';
+    const label = CHECKIN_LABELS[cur] || (cur || '今日尚未检查');
+    setNodeText('#checkInStatus', en ? label + (CHECKIN.drawDay === today ? ' · 已弹抽奖页' : '') : '已关闭');
   }
 
   function openSync(opts) {
@@ -5071,6 +5102,14 @@ input, textarea { -webkit-user-select: text; user-select: text; }
       ok: s.ok === true ? true : (s.ok === false ? false : null)
     };
     SUMMARY = (payload.summary && typeof payload.summary === 'object') ? payload.summary : {};
+    const ci = payload.checkIn || {};
+    CHECKIN = {
+      enabled: ci.enabled !== false,
+      drawEnabled: ci.drawEnabled !== false,
+      status: typeof ci.status === 'string' ? ci.status : '',
+      day: typeof ci.day === 'string' ? ci.day : '',
+      drawDay: typeof ci.drawDay === 'string' ? ci.drawDay : ''
+    };
     if (changed) cfgDirty = false;
     fillConfigForm();
     renderSyncUI();
@@ -5259,6 +5298,21 @@ input, textarea { -webkit-user-select: text; user-select: text; }
       });
     });
     clickOn('#btnSaveCfg', saveConfigFromForm);
+    clickOn('#btnCheckInNow', () => {
+      if (!post('checkInNow')) { toast('当前环境不支持原生签到', true); return; }
+      toast('已开始检查签到与抽奖资格');
+    });
+    ['fCheckIn', 'fDraw'].forEach(id => {
+      const el = $('#' + id); if (!el) return;
+      el.addEventListener('change', () => {
+        const en = $('#fCheckIn'), dr = $('#fDraw');
+        if (!post('checkInConfig', { enabled: !!(en && en.checked), drawEnabled: !!(dr && dr.checked) })) {
+          toast('当前环境不支持保存签到设置', true);
+        } else {
+          toast('签到设置已保存');
+        }
+      });
+    });
     ['fBaseUrl', 'fSecret', 'fPhone', 'fVin', 'fAuto'].forEach(id => {
       const el = $('#' + id); if (!el) return;
       el.addEventListener(id === 'fAuto' ? 'change' : 'input', () => {

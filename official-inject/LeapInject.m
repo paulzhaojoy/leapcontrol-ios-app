@@ -24,6 +24,12 @@ static NSString *const kLPSecret = @"lp_inject_secret";
 static NSString *const kLPPhone = @"lp_inject_phone";
 static NSString *const kLPVin = @"lp_inject_vin";
 static NSString *const kLPAuto = @"lp_inject_auto_sync";
+static NSString *const kLPCheckInEnabled = @"lp_inject_checkin_enabled";
+static NSString *const kLPDrawEnabled = @"lp_inject_draw_enabled";
+static NSString *const kLPCheckInStatus = @"lp_inject_checkin_status";
+static NSString *const kLPCheckInDay = @"lp_inject_checkin_day";
+static NSString *const kLPDrawShownDay = @"lp_inject_draw_shown_day";
+static void LPCheckInSchedule(BOOL force);
 
 static UIWindow *gLPWindow = nil;
 static NSString *gLastResult = @"尚未同步";
@@ -697,6 +703,7 @@ static NSString *LPSafeFileName(NSString *raw, NSString *fallback) {
 - (void)sendStatus {
   if (!self.webView) return;
   id okValue = gLastOk ? (id)gLastOk : (id)[NSNull null];
+  NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
   NSDictionary *payload = @{
     @"config": [self configDict],
     @"sync": @{
@@ -705,6 +712,13 @@ static NSString *LPSafeFileName(NSString *raw, NSString *fallback) {
       @"when": gLastWhen ?: @"",
       @"busy": @(gSyncing),
       @"ok": okValue
+    },
+    @"checkIn": @{
+      @"enabled": @([ud objectForKey:kLPCheckInEnabled] ? [ud boolForKey:kLPCheckInEnabled] : YES),
+      @"drawEnabled": @([ud objectForKey:kLPDrawEnabled] ? [ud boolForKey:kLPDrawEnabled] : YES),
+      @"status": LPString([ud stringForKey:kLPCheckInStatus]) ?: @"",
+      @"day": LPString([ud stringForKey:kLPCheckInDay]) ?: @"",
+      @"drawDay": LPString([ud stringForKey:kLPDrawShownDay]) ?: @""
     },
     @"summary": gLastSummary ?: @{}
   };
@@ -971,6 +985,19 @@ static NSString *LPSafeFileName(NSString *raw, NSString *fallback) {
     [self handleSaveFile:body];
   } else if ([action isEqualToString:@"openTracker"]) {
     [self loadTracker];
+  } else if ([action isEqualToString:@"checkInConfig"]) {
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    BOOL enabled = [body[@"enabled"] boolValue];
+    BOOL drawEnabled = [body[@"drawEnabled"] boolValue];
+    [ud setBool:enabled forKey:kLPCheckInEnabled];
+    [ud setBool:drawEnabled forKey:kLPDrawEnabled];
+    [ud synchronize];
+    [self sendStatus];
+    [self showToast:@"签到设置已保存"];
+    if (enabled) LPCheckInSchedule(YES);
+  } else if ([action isEqualToString:@"checkInNow"]) {
+    LPCheckInSchedule(YES);
+    [self showToast:@"已开始检查签到与抽奖资格"];
   } else if ([action isEqualToString:@"close"]) {
     [self closePanel];
   }
@@ -990,6 +1017,535 @@ static NSString *LPSafeFileName(NSString *raw, NSString *fallback) {
   [self showToast:msg];
 }
 @end
+
+#pragma mark - Daily check-in & lucky draw (source: ZeroControl App)
+
+#define LPCheckInLog(fmt, ...) NSLog(@"[LeapInject][checkin] " fmt, ##__VA_ARGS__)
+static void LPCheckInRun(void);
+
+static NSString *const LPCheckInGateway = @"https://app-front-gateway.leapmotor.cn/app-usergrow/";
+static NSString *const LPCheckInH5InfoURL = @"https://app-front-gateway.leapmotor.cn/app-usergrow/app/user-growth/h5-info";
+static NSString *const LPCheckInSignHomepageURL = @"https://app-front-gateway.leapmotor.cn/app-usergrow/app/user-sign/sign-homepage-info";
+static NSString *const LPCheckInCheckLotteryURL = @"https://app-front-gateway.leapmotor.cn/app-usergrow/app/user-sign/check-lottery";
+static NSString *const LPCheckInUserTagsURL = @"https://app-front-gateway.leapmotor.cn/app-usergrow/app/user-sign/yz-user-tags";
+static NSString *const LPCheckInPageURL = @"https://apptec.leapmotor.com/lpv/user-level/my-level.html?APPFullScreen=true";
+static NSString *const LPCheckInFallbackDrawURL = @"https://user-growth.leapmotor.com/sign-in?APPFullScreen=true";
+static BOOL LPCheckInIsTrue(id v) {
+  if ([v isKindOfClass:[NSNumber class]]) return [v boolValue];
+  if ([v isKindOfClass:[NSString class]]) {
+    NSString *s = [(NSString *)v lowercaseString];
+    return [s isEqualToString:@"true"] || [s isEqualToString:@"1"];
+  }
+  return NO;
+}
+
+static BOOL LPCheckInCode200(id resp) {
+  if (![resp isKindOfClass:[NSDictionary class]]) return NO;
+  id code = ((NSDictionary *)resp)[@"code"];
+  if ([code isKindOfClass:[NSNumber class]]) return [code integerValue] == 200;
+  if ([code isKindOfClass:[NSString class]]) return [code integerValue] == 200;
+  return NO;
+}
+
+static NSDictionary *LPCheckInFlat(id value) {
+  if (![value isKindOfClass:[NSDictionary class]]) return @{};
+  NSMutableDictionary *d = [(NSDictionary *)value mutableCopy];
+  NSDictionary *inner = d[@"data"];
+  if ([inner isKindOfClass:[NSDictionary class]]) [d addEntriesFromDictionary:inner];
+  return d;
+}
+
+static NSString *LPCheckInTodayBeijing(void) {
+  NSDateFormatter *f = [[NSDateFormatter alloc] init];
+  f.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:8 * 3600];
+  f.dateFormat = @"yyyy-MM-dd";
+  return [f stringFromDate:[NSDate date]];
+}
+static NSDictionary *LPCheckInIdentity(NSDictionary *cred) {
+  NSMutableDictionary *identity = [NSMutableDictionary dictionary];
+  identity[@"LMAccID"] = cred[@"account"] ?: @"";
+  identity[@"APPToken"] = cred[@"token"] ?: @"";
+  identity[@"APPPlatform"] = @"ios";
+  identity[@"APPVersion"] = @"1.22.78";
+  identity[@"LMImei"] = cred[@"deviceID"] ?: @"";
+  identity[@"env"] = @"prod";
+  identity[@"hadCars"] = @YES;
+  identity[@"hadCar"] = @YES;
+  identity[@"hadMyselfCars"] = @YES;
+  if ([cred[@"phone"] length]) identity[@"LMPhoneNum"] = cred[@"phone"];
+  return identity;
+}
+
+static NSString *LPCheckInJSON(id obj) {
+  NSData *data = [NSJSONSerialization dataWithJSONObject:obj options:0 error:nil];
+  return data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : @"{}";
+}
+#pragma mark - Network
+
+static NSDictionary *LPCheckInRequest(NSString *method, NSString *urlString, NSDictionary *headers,
+                               NSString *body, NSInteger *statusOut) {
+  if (statusOut) *statusOut = 0;
+  NSURL *url = [NSURL URLWithString:urlString];
+  if (!url) return nil;
+  NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url
+                                                     cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+                                                 timeoutInterval:12.0];
+  req.HTTPMethod = method;
+  for (NSString *k in headers) [req setValue:headers[k] forHTTPHeaderField:k];
+  if (body) req.HTTPBody = [body dataUsingEncoding:NSUTF8StringEncoding];
+
+  dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+  __block NSData *respData = nil;
+  __block NSInteger status = 0;
+  NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:req
+    completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+      if ([response isKindOfClass:[NSHTTPURLResponse class]]) status = ((NSHTTPURLResponse *)response).statusCode;
+      respData = error ? nil : data;
+      dispatch_semaphore_signal(sem);
+    }];
+  [task resume];
+  dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(14.0 * NSEC_PER_SEC)));
+  if (statusOut) *statusOut = status;
+  if (!respData.length) return nil;
+  id json = [NSJSONSerialization JSONObjectWithData:respData options:0 error:nil];
+  return [json isKindOfClass:[NSDictionary class]] ? json : nil;
+}
+
+static NSDictionary *LPCheckInAuthHeaders(NSString *token) {
+  return @{@"XFX-CDN-CROSS-NODE": token ?: @"",
+           @"C-VERSIONS": @"H5",
+           @"Content-Type": @"application/x-www-form-urlencoded; charset=UTF-8"};
+}
+
+static BOOL LPCheckInSigned(NSString *token, BOOL *expired) {
+  if (expired) *expired = NO;
+  NSInteger status = 0;
+  NSDictionary *r = LPCheckInRequest(@"GET", LPCheckInH5InfoURL, LPCheckInAuthHeaders(token), nil, &status);
+  if (status == 401) { if (expired) *expired = YES; return NO; }
+  if (!r) return NO;
+  NSDictionary *d = LPCheckInFlat(r);
+  id state = d[@"signInState"];
+  NSString *s = LPString(state);
+  if ([s isEqualToString:@"1"]) return YES;
+  if ([s isEqualToString:@"0"]) return NO;
+  return NO;
+}
+
+#pragma mark - WebView helpers
+
+static UIViewController *LPCheckInTopViewController(void) {
+  UIApplication *app = [UIApplication sharedApplication];
+  UIWindow *key = nil;
+  for (UIWindow *w in app.windows) {
+    if (w != gLPWindow && w.isKeyWindow) { key = w; break; }
+  }
+  if (!key) {
+    for (UIWindow *w in app.windows) {
+      if (w != gLPWindow && w.rootViewController) { key = w; break; }
+    }
+  }
+  if (!key) return nil;
+  UIViewController *vc = key.rootViewController;
+  while (vc.presentedViewController) vc = vc.presentedViewController;
+  if ([vc isKindOfClass:[UINavigationController class]]) {
+    UINavigationController *nav = (UINavigationController *)vc;
+    if (nav.topViewController) return nav.topViewController;
+  }
+  return vc;
+}
+
+static NSString *LPCheckInIdentityScript(NSDictionary *identity) {
+  NSString *json = LPCheckInJSON(identity);
+  return [NSString stringWithFormat:
+    @"(function(){var current=%@;function result(){var snapshot={};for(var k in current){if(Object.prototype.hasOwnProperty.call(current,k))snapshot[k]=current[k];}"
+    "var resolved=Promise.resolve(snapshot);"
+    "Object.defineProperty(snapshot,'then',{value:function(a,b){return resolved.then(a,b);},enumerable:false});"
+    "Object.defineProperty(snapshot,'catch',{value:function(a){return resolved.catch(a);},enumerable:false});"
+    "Object.defineProperty(snapshot,'finally',{value:function(a){return resolved.finally(a);},enumerable:false});"
+    "Object.defineProperty(snapshot,'toString',{value:function(){return JSON.stringify(current);},enumerable:false});"
+    "return snapshot;}"
+    "window._userInfo=current;window.LMGetID1=function(){return result();};"
+    "window.LMSyncGetID1=function(){return current;};"
+    "window.LMGetStatusBarHeight=function(){return 44;};})();", json];
+}
+
+static NSString *const LPCheckInJS =
+  @"(function(identity,submit){"
+  "if(window!==window.top||location.origin!=='https://apptec.leapmotor.com'||location.pathname!=='/lpv/user-level/my-level.html')return 'waiting';"
+  "if(!window.LMGetID1)window.LMGetID1=function(){return identity;};"
+  "if(document.querySelector('.sign .sign-btn'))return 'signed';"
+  "var cap=document.querySelector('.geetest_box, .geetest_panel, iframe[src*=\"geetest\"], .captcha, .verify-box');"
+  "if(cap&&cap.getBoundingClientRect().height>0)return 'manual';"
+  "var button=document.querySelector('.sign .task-btn-sign');"
+  "if(!button||!button.getBoundingClientRect().height||button.textContent.trim()!=='签到'||!(window.SMSdk&&typeof window.SMSdk.getDeviceId==='function'))return 'waiting';"
+  "if(!submit)return 'ready';"
+  "button.click();return 'submitted';})";
+
+static NSString *const LPCheckInDrawJS =
+  @"(function(){function notify(s){try{window.webkit.messageHandlers.LMDrawStatus.postMessage(s);}catch(e){}}"
+  "function blocked(){var c=document.querySelector('.geetest_box, .geetest_panel, iframe[src*=\"geetest\"], .captcha, .verify-box');return !!(c&&c.getBoundingClientRect().height>0);}"
+  "function findButton(){var nodes=document.querySelectorAll('button,a,div,span,.sign-pop-btn,.task-btn-sign');"
+  "for(var i=0;i<nodes.length;i++){var el=nodes[i],r=el.getBoundingClientRect();if(r.width<40||r.height<24)continue;"
+  "var t=(el.textContent||'').trim();if(!t||t.length>24)continue;"
+  "if(/^(立即抽奖|去抽奖|开始抽奖|抽一次|抽签|免费抽奖|抽奖)$/.test(t))return el;}return null;}"
+  "var n=0,timer=setInterval(function(){n++;if(n>60){clearInterval(timer);notify('waiting');return;}"
+  "if(blocked())return;var b=findButton();if(!b)return;clearInterval(timer);notify('clicked');"
+  "try{b.click();}catch(e){notify('waiting');}},500);})();";
+
+static NSString *LPCheckInWithSRApp(NSString *urlString) {
+  NSURLComponents *c = [NSURLComponents componentsWithString:urlString];
+  if (!c) return urlString;
+  NSMutableArray *items = [NSMutableArray arrayWithArray:c.queryItems ?: @[]];
+  NSMutableArray *filtered = [NSMutableArray array];
+  for (NSURLQueryItem *it in items) {
+    if (![it.name.lowercaseString isEqualToString:@"sr"]) [filtered addObject:it];
+  }
+  [filtered addObject:[NSURLQueryItem queryItemWithName:@"sr" value:@"app"]];
+  c.queryItems = filtered;
+  return c.URL.absoluteString ?: urlString;
+}
+
+#pragma mark - Hidden check-in runner
+
+@interface LPCheckInRunner : NSObject <WKNavigationDelegate>
+@property (nonatomic, strong) WKWebView *web;
+@property (nonatomic, strong) NSTimer *timer;
+@property (nonatomic, copy) NSString *identityJSON;
+@property (nonatomic, copy) void (^completion)(NSString *state);
+@property (nonatomic, assign) NSInteger ticks;
+@property (nonatomic, assign) BOOL submitted;
+@property (nonatomic, assign) BOOL done;
+- (void)finish:(NSString *)state;
+@end
+
+static LPCheckInRunner *LPCheckInActiveRunner = nil;
+
+@implementation LPCheckInRunner
+
+- (instancetype)initWithIdentity:(NSDictionary *)identity completion:(void (^)(NSString *))completion {
+  self = [super init];
+  if (self) {
+    _identityJSON = LPCheckInJSON(identity);
+    _completion = [completion copy];
+  }
+  return self;
+}
+
+- (void)start {
+  if (self.done) return;
+  WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
+  WKUserContentController *cc = [[WKUserContentController alloc] init];
+  NSString *identityScript = [NSString stringWithFormat:
+    @"(function(){var identity=%@;if(!window.LMGetID1)window.LMGetID1=function(){return identity;};"
+    "if(!window.LMSyncGetID1)window.LMSyncGetID1=function(){return identity;};})();", self.identityJSON];
+  [cc addUserScript:[[WKUserScript alloc] initWithSource:identityScript
+                                           injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+                                        forMainFrameOnly:NO]];
+  cfg.userContentController = cc;
+
+  WKWebView *web = [[WKWebView alloc] initWithFrame:CGRectMake(0, 0, 1, 1) configuration:cfg];
+  web.hidden = YES;
+  web.userInteractionEnabled = NO;
+  web.accessibilityElementsHidden = YES;
+  web.navigationDelegate = self;
+  self.web = web;
+  UIViewController *top = LPCheckInTopViewController();
+  if (!top) { [self finish:@"manual"]; return; }
+  [top.view insertSubview:web atIndex:0];
+  [web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:LPCheckInPageURL]]];
+  __weak typeof(self) weak = self;
+  self.timer = [NSTimer scheduledTimerWithTimeInterval:0.65 repeats:YES block:^(NSTimer *t) {
+    [weak step];
+  }];
+}
+
+- (void)step {
+  if (self.done) return;
+  self.ticks++;
+  if (self.ticks > 36) { [self finish:@"manual"]; return; }
+  NSString *submit = self.submitted ? @"true" : @"false";
+  NSString *js = [NSString stringWithFormat:@"%@(%@,%@)", LPCheckInJS, self.identityJSON, submit];
+  __weak typeof(self) weak = self;
+  [self.web evaluateJavaScript:js completionHandler:^(id result, NSError *error) {
+    if (weak.done) return;
+    NSString *state = [result isKindOfClass:[NSString class]] ? result : @"waiting";
+    if ([state isEqualToString:@"signed"] || [state isEqualToString:@"manual"]) {
+      [weak finish:state];
+    } else if ([state isEqualToString:@"ready"] && !weak.submitted) {
+      weak.submitted = YES;
+      NSString *clickJS = [NSString stringWithFormat:@"%@(%@,true)", LPCheckInJS, weak.identityJSON];
+      [weak.web evaluateJavaScript:clickJS completionHandler:^(id ignored, NSError *err) {}];
+    }
+  }];
+}
+
+- (void)finish:(NSString *)state {
+  if (self.done) return;
+  self.done = YES;
+  [self.timer invalidate];
+  self.timer = nil;
+  [self.web stopLoading];
+  self.web.navigationDelegate = nil;
+  [self.web removeFromSuperview];
+  self.web = nil;
+  if (self.completion) self.completion(state);
+  self.completion = nil;
+}
+
+- (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+  [self finish:@"manual"];
+}
+
+- (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+  [self finish:@"manual"];
+}
+
+@end
+
+#pragma mark - Lucky draw qualification
+
+static NSString *LPCheckInOfficialURL(id value) {
+  NSString *s = LPString(value);
+  if (!s || ![s hasPrefix:@"https://"]) return nil;
+  NSURL *u = [NSURL URLWithString:s];
+  NSString *h = u.host.lowercaseString;
+  if (!h) return nil;
+  BOOL ok = [h isEqualToString:@"apptec.leapmotor.cn"] || [h isEqualToString:@"apptec.leapmotor.com"]
+         || [h isEqualToString:@"user-growth.leapmotor.com"] || [h isEqualToString:@"user-growth.leapmotor.cn"]
+         || [h hasSuffix:@".leapmotor.cn"] || [h hasSuffix:@".leapmotor.com"];
+  return ok ? s : nil;
+}
+
+static NSDictionary *LPCheckInQueryLuckyDraw(NSString *token) {
+  NSDictionary *headers = LPCheckInAuthHeaders(token);
+  NSInteger s1 = 0, s2 = 0;
+  NSDictionary *home = LPCheckInRequest(@"POST", LPCheckInSignHomepageURL, headers, @"", &s1) ?: @{};
+  NSDictionary *check = LPCheckInRequest(@"POST", LPCheckInCheckLotteryURL, headers, @"", &s2) ?: @{};
+  if (s1 == 401 || s2 == 401) return @{@"login": @YES};
+
+  NSDictionary *h = LPCheckInFlat(home);
+  NSDictionary *signInfo = LPCheckInFlat(h[@"signInfo"]);
+  NSInteger days = MAX([LPString(h[@"continuousSignInDays"]) integerValue],
+                       MAX([LPString(signInfo[@"signContinuousCount"]) integerValue],
+                           [LPString(h[@"signContinuousCount"]) integerValue]));
+  BOOL hasChance = LPCheckInCode200(check) && LPCheckInIsTrue(check[@"data"]);
+  if (!hasChance) return @{@"hasChance": @NO, @"days": @(days)};
+
+  NSString *lotteryURL = nil, *label = @"";
+  BOOL hasTags = NO;
+  NSArray *rewardList = [h[@"rewardList"] isKindOfClass:[NSArray class]] ? h[@"rewardList"] : @[];
+  for (id item in rewardList) {
+    NSDictionary *reward = LPCheckInFlat(item);
+    NSDictionary *draw = LPCheckInFlat(reward[@"luckyDraw"]);
+    NSMutableDictionary *merged = [reward mutableCopy];
+    [merged addEntriesFromDictionary:draw];
+    for (NSString *key in @[@"lotteryUrl", @"luckyDrawLink", @"lotteryLink", @"url", @"link"]) {
+      NSString *u = LPCheckInOfficialURL(merged[key]);
+      if (u) { lotteryURL = u; label = LPString(merged[@"label"]) ?: @""; hasTags = LPCheckInIsTrue(merged[@"hasTags"]); break; }
+    }
+    if (lotteryURL) break;
+  }
+  if (!lotteryURL && [signInfo[@"luckyDrawDtoList"] isKindOfClass:[NSArray class]]) {
+    for (id item in signInfo[@"luckyDrawDtoList"]) {
+      NSDictionary *d = LPCheckInFlat(item);
+      for (NSString *key in @[@"lotteryUrl", @"luckyDrawLink", @"lotteryLink", @"url", @"link"]) {
+        NSString *u = LPCheckInOfficialURL(d[key]);
+        if (u) { lotteryURL = u; label = LPString(d[@"label"]) ?: @""; hasTags = LPCheckInIsTrue(d[@"hasTags"]); break; }
+      }
+      if (lotteryURL) break;
+    }
+  }
+  if (lotteryURL && label.length && !hasTags) {
+    NSString *encoded = [label stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
+    if (encoded) LPCheckInRequest(@"POST", LPCheckInUserTagsURL, headers, [@"label=" stringByAppendingString:encoded], nil);
+  }
+  return @{
+    @"hasChance": @YES,
+    @"days": @(days),
+    @"url": lotteryURL ?: LPCheckInFallbackDrawURL,
+    @"label": label
+  };
+}
+
+@interface LPCheckInNavProxy : NSObject
+@property (nonatomic, weak) WKWebView *web;
+@property (nonatomic, weak) UIViewController *page;
+- (void)goBack:(id)sender;
+- (void)close:(id)sender;
+@end
+
+@implementation LPCheckInNavProxy
+- (void)goBack:(id)sender {
+  if (self.web.canGoBack) [self.web goBack];
+  else [self.page dismissViewControllerAnimated:YES completion:nil];
+}
+- (void)close:(id)sender {
+  [self.page dismissViewControllerAnimated:YES completion:^{
+    gLPWindow.hidden = NO;
+  }];
+}
+@end
+
+static LPCheckInNavProxy *LPCheckInActiveNavProxy = nil;
+
+static void LPCheckInPresentDrawPage(NSString *urlString, NSDictionary *identity) {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    UIViewController *top = LPCheckInTopViewController();
+    if (!top) return;
+    gLPWindow.hidden = YES;
+    WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
+    WKUserContentController *cc = [[WKUserContentController alloc] init];
+    [cc addUserScript:[[WKUserScript alloc] initWithSource:LPCheckInIdentityScript(identity)
+                                             injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+                                          forMainFrameOnly:NO]];
+    [cc addUserScript:[[WKUserScript alloc] initWithSource:LPCheckInDrawJS
+                                             injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+                                          forMainFrameOnly:NO]];
+    cfg.userContentController = cc;
+    WKWebView *web = [[WKWebView alloc] initWithFrame:CGRectZero configuration:cfg];
+    web.translatesAutoresizingMaskIntoConstraints = NO;
+    UIViewController *page = [[UIViewController alloc] init];
+    page.title = [urlString isEqualToString:LPCheckInFallbackDrawURL] ? @"每日签到" : @"幸运大抽奖";
+    page.view.backgroundColor = [UIColor systemBackgroundColor];
+    [page.view addSubview:web];
+    [NSLayoutConstraint activateConstraints:@[
+      [web.topAnchor constraintEqualToAnchor:page.view.topAnchor],
+      [web.bottomAnchor constraintEqualToAnchor:page.view.bottomAnchor],
+      [web.leadingAnchor constraintEqualToAnchor:page.view.leadingAnchor],
+      [web.trailingAnchor constraintEqualToAnchor:page.view.trailingAnchor]
+    ]];
+    LPCheckInNavProxy *proxy = [[LPCheckInNavProxy alloc] init];
+    proxy.web = web;
+    proxy.page = page;
+    LPCheckInActiveNavProxy = proxy;
+    page.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"返回"
+        style:UIBarButtonItemStylePlain target:proxy action:@selector(goBack:)];
+    page.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"关闭"
+        style:UIBarButtonItemStylePlain target:proxy action:@selector(close:)];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:page];
+    nav.modalPresentationStyle = UIModalPresentationFullScreen;
+    [top presentViewController:nav animated:YES completion:^{
+      [web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:LPCheckInWithSRApp(urlString)]]];
+    }];
+  });
+}
+
+
+
+#pragma mark - Daily check-in & lucky draw scheduler
+
+static BOOL LPCheckInInFlight = NO;
+static NSTimeInterval LPCheckInLastTrigger = 0;
+static NSTimer *LPCheckInMidnightTimer = nil;
+
+static void LPCheckInInstallMidnightTimer(void) {
+  [LPCheckInMidnightTimer invalidate];
+  NSCalendar *cal = [[NSCalendar alloc] initWithCalendarIdentifier:NSCalendarIdentifierGregorian];
+  cal.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:8 * 3600];
+  NSDate *now = [NSDate date];
+  NSDateComponents *comp = [cal components:NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay fromDate:now];
+  comp.day += 1; comp.hour = 0; comp.minute = 0; comp.second = 5;
+  NSDate *next = [cal dateFromComponents:comp];
+  NSTimeInterval wait = MAX(60.0, [next timeIntervalSinceDate:now]);
+  LPCheckInMidnightTimer = [NSTimer scheduledTimerWithTimeInterval:wait repeats:NO block:^(NSTimer *t) {
+    LPCheckInInstallMidnightTimer();
+    LPCheckInSchedule(NO);
+  }];
+}
+
+static void LPCheckInSchedule(BOOL force) {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    BOOL enabled = [ud objectForKey:kLPCheckInEnabled] ? [ud boolForKey:kLPCheckInEnabled] : YES;
+    if (!enabled || LPCheckInInFlight) return;
+    if ([UIApplication sharedApplication].applicationState != UIApplicationStateActive) return;
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    if (!force && now - LPCheckInLastTrigger < 20.0) return;
+    LPCheckInLastTrigger = now;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+      if ([UIApplication sharedApplication].applicationState != UIApplicationStateActive) return;
+      dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        LPCheckInRun();
+      });
+    });
+  });
+}
+
+static void LPCheckInRun(void) {
+  if (LPCheckInInFlight) return;
+  LPCheckInInFlight = YES;
+  NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+  NSString *day = LPCheckInTodayBeijing();
+  NSDictionary *cred = LPExtractCredentials();
+  NSString *token = LPString(cred[@"token"]);
+  if (!token.length) {
+    LPCheckInLog(@"未读取到官方登录态，跳过");
+    [ud setObject:@"login" forKey:kLPCheckInStatus];
+    LPCheckInInFlight = NO;
+    return;
+  }
+  LPCheckInLog(@"开始检查 account=%@ tokenLen=%ld", LPMask(cred[@"account"]), (long)token.length);
+  NSDictionary *identity = LPCheckInIdentity(cred);
+  BOOL expired = NO;
+  BOOL signed = LPCheckInSigned(token, &expired);
+  if (expired) {
+    LPCheckInLog(@"官方网关返回 401，等待重新登录");
+    [ud setObject:@"login" forKey:kLPCheckInStatus];
+    LPCheckInInFlight = NO;
+    return;
+  }
+  NSString *status = signed ? @"already-signed" : @"unsigned";
+  if (!signed) {
+    __block NSString *result = @"manual";
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    dispatch_async(dispatch_get_main_queue(), ^{
+      LPCheckInRunner *runner = [[LPCheckInRunner alloc] initWithIdentity:identity completion:^(NSString *state) {
+        result = state ?: @"manual";
+        dispatch_semaphore_signal(sem);
+      }];
+      LPCheckInActiveRunner = runner;
+      [runner start];
+    });
+    long wait = dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(45.0 * NSEC_PER_SEC)));
+    if (wait != 0) {
+      dispatch_async(dispatch_get_main_queue(), ^{ [LPCheckInActiveRunner finish:@"timeout"]; });
+      result = @"timeout";
+    }
+    LPCheckInActiveRunner = nil;
+    LPCheckInLog(@"签到页结果: %@", result);
+    if ([result isEqualToString:@"signed"] || [result isEqualToString:@"submitted"]) {
+      signed = LPCheckInSigned(token, &expired);
+      status = signed ? @"done" : @"unconfirmed";
+    } else if ([result isEqualToString:@"manual"]) {
+      status = @"manual-captcha";
+    } else {
+      status = result;
+    }
+  }
+  [ud setObject:status forKey:kLPCheckInStatus];
+  if (signed) [ud setObject:day forKey:kLPCheckInDay];
+  LPCheckInLog(@"签到状态: %@", status);
+
+  BOOL drawEnabled = [ud objectForKey:kLPDrawEnabled] ? [ud boolForKey:kLPDrawEnabled] : YES;
+  if (drawEnabled && [[ud stringForKey:kLPDrawShownDay] isEqualToString:day]) {
+    LPCheckInInFlight = NO;
+    return;
+  }
+  if (drawEnabled) {
+    NSDictionary *draw = LPCheckInQueryLuckyDraw(token);
+    if ([draw[@"login"] boolValue]) { LPCheckInInFlight = NO; return; }
+    if ([draw[@"hasChance"] boolValue]) {
+      LPCheckInLog(@"具备抽奖资格（连签 %@ 天），打开官方抽奖页", draw[@"days"] ?: @"?");
+      [ud setObject:day forKey:kLPDrawShownDay];
+      LPCheckInPresentDrawPage(LPString(draw[@"url"]) ?: LPCheckInFallbackDrawURL, identity);
+    } else {
+      LPCheckInLog(@"今日无抽奖资格（连签 %@ 天）", draw[@"days"] ?: @"?");
+    }
+  }
+  LPCheckInInFlight = NO;
+  LPOverlayController *vc = (LPOverlayController *)gLPWindow.rootViewController;
+  if (vc && vc.panel && !vc.panel.hidden) [vc sendStatus];
+}
 
 #pragma mark - Install / lifecycle
 
@@ -1044,6 +1600,7 @@ static void LPAutoSyncIfNeeded(void) {
       [vc sendSyncResult:result];
       [vc sendStatus];
     }
+    if ([result[@"ok"] boolValue]) LPCheckInSchedule(NO);
   });
 }
 
@@ -1067,16 +1624,20 @@ static void LPLoad(void) {
     [nc addObserverForName:UIApplicationDidFinishLaunchingNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) {
       dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         LPInstallOverlay();
+        LPCheckInInstallMidnightTimer();
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
           LPAutoSyncIfNeeded();
+          LPCheckInSchedule(NO);
         });
       });
     }];
     [nc addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) {
       dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         LPInstallOverlay();
+        LPCheckInInstallMidnightTimer();
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
           LPAutoSyncIfNeeded();
+          LPCheckInSchedule(NO);
         });
       });
     }];
@@ -1084,6 +1645,7 @@ static void LPLoad(void) {
       [NSTimer scheduledTimerWithTimeInterval:300.0 repeats:YES block:^(NSTimer *timer) {
         LPAutoSyncIfNeeded();
       }];
+      LPCheckInInstallMidnightTimer();
       // 兜底：即使错过 DidFinishLaunching 通知，启动后 2.5 秒也尝试挂载悬浮球
       dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         LPInstallOverlay();

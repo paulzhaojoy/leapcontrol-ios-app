@@ -523,18 +523,17 @@ GOT 改写 / `__interpose` 全被绕过；svc 后是编译器给 noreturn 生成
   75 项主回归 + 7 项地图交互 + 诊断换行 + 行程导出长图回归全部通过。
 - `home_html.h` 重新生成（213 段，328,300 字节 HTML，解码回读逐字节一致）。需 Codemagic 重编 dylib 后重打注入 IPA。
 
-## 独立自动签到 / 抽奖 dylib（2027-01-01 17:00）
+## 验证记录（2027-01-01 17:10，自动签到与抽奖资格弹窗合入主插件）
 
-- 源码：`official-inject/daily-draw/LeapAutoCheckIn.m`，编译脚本 `official-inject/daily-draw/build_dylib.sh`，
-  Codemagic workflow `official-autocheckin-dylib`，产物 `LeapAutoCheckIn.dylib`
-  （`@executable_path/Frameworks/LeapAutoCheckIn.dylib`，arm64 iOS 15+，ad-hoc 签名）。
-- 与 `LeapInject.dylib` 完全独立：所有符号与类统一 `LD` 前缀，同进程共存不冲突；用户自行用 TrollTools 注入
-  已装好注入版 IPA（JGBSDK 89 处 svc-exit 已离线修补）的官方零跑 App。
-- 逻辑：`+load` 注册前台/回前台通知 + 跨零点定时器，延迟 3.5s、20s 节流；从官方
-  `LMLoginToolsManager`/`LMVLocalLoginManager` 读 token；`GET h5-info` 查 `signInState`，未签则用隐藏
-  WKWebView 加载 `apptec.leapmotor.com/lpv/user-level/my-level.html`，注入 `LMGetID1` 身份桥点击「签到」，
-  遇极验验证码转人工，完成后回网关复核；随后 `POST sign-homepage-info` + `check-lottery` 查连续 7 日资格，
-  `code==200 && data===true` 时按北京日期每天最多弹一次官方抽奖页（带 `sr=app` 与 `draw-bridge` 自动点一次）。
-- 开关（官方 App `NSUserDefaults`，默认均开启）：`LDAutoCheckIn.enabled`、`LDAutoCheckIn.drawEnabled`；
-  状态键 `LDAutoCheckIn.lastStatus` / `lastCheckDay` / `lastDrawDay`，日志前缀 `[LDAutoCheckIn]`。
-  建议 dylib 自身不做菜单，若需可视化开关，放现有零控插件顶栏并通过同一沙盒的 `NSUserDefaults` 互通。
+- `LeapInject.m` 合入零控 App 的每日签到与连续 7 日抽奖资格能力（统一 `LPCheckIn*` 前缀，复用现有
+  `LPExtractCredentials` 读官方登录态，不再单独出 dylib）：
+  - 启动 / 回前台 / 跨零点（UTC+8）触发，延迟 3 秒、20 秒节流；同步凭据成功后追加一次检查。
+  - `GET h5-info` 查 `signInState`；未签则用隐藏 WKWebView 加载官方签到页，注入 `LMGetID1` 身份桥并点击
+    「签到」，遇极验验证码转人工，完成后回网关复核，日志前缀 `[LeapInject][checkin]`。
+  - 签到后 `POST sign-homepage-info` + `check-lottery`，`code==200 && data===true` 时按北京日期每天最多弹一次
+    官方抽奖页（全屏原生 WKWebView，带 `sr=app`、身份桥与一次自动点击；展示时临时隐藏悬浮窗，关闭后恢复）。
+- 面板 `#syncLayer` 新增「每日签到与抽奖」设置区：`fCheckIn` / `fDraw` 开关、最近状态与「立即检查」按钮；
+  新增桥接 `checkInConfig` / `checkInNow`，`__lpInjectStatus.checkIn` 回传开关与状态；配置存官方 App
+  `NSUserDefaults` 的 `lp_inject_checkin_*` 键，默认均开启。
+- 回归：75/75 主回归、7/7 地图交互、诊断换行、缓存 16/16、导出长图及新增签到菜单 4 项检查全部通过，0 JS 错误；
+  `home_html.h` 216 段，解码回读与 `home.html`（331,330 字节）逐字节一致。
