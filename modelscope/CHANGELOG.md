@@ -1,8 +1,15 @@
 # 魔搭服务端 `lp-tracker-ms` 版本记录
 
-本目录保存当前已上线的魔搭创空间服务端完整源码 `lp-tracker-ms-6.0.58/`（12 文件平铺，直接上传替换即可）、部署步骤文档，以及近期版本变更记录。
+本目录保存当前待上线的魔搭创空间服务端完整源码 `lp-tracker-ms-6.0.59/`（12 文件平铺，直接上传替换即可）、部署步骤文档，以及近期版本变更记录（线上当前为已上线的 6.0.58）。
 
 运行密钥仅通过魔搭「密文变量（Secrets）」配置，仓库内不含 `API_SECRET`、`MAKERS_API_TOKEN`、`LEAP_RELAY_SECRET` 等任何真实凭据。
+
+## 6.0.59（2027-01-01）工作台新增「车型管理」（车型/电池容量/充电效率与历史估算值重算）
+- 背景：零控 App 的「车辆管理 → 电池与充电」设置只存在 App 本地，改用官方 App 注入插件后没有入口；线上 6.0.58 的 `/api/vehicle-profile` 为 `null`，只能按车系粗估（A10 一律 53 kWh，不区分 403/505 续航版本），且魔搭电费按电池侧电量直接乘单价，缺少充电损耗折算。
+- `web_ui.py`：顶栏新增「车型管理」按钮与 `#vehicleModal` 弹窗；移植零控 App `app/src/data/batteryPacks.ts` 车型容量表（13 个车系、纯电/增程、续航版本、标称/可用容量标签），支持版本点选或手动填写 10–200 kWh、交流/直流充电效率（默认 90%/92%，50–100%）、实时影响预览（示例慢充电网取电量与电费）、可选「同时重算历史估算值」勾选；充电明细新增「电网取电量（效率 xx%）」字段。
+- `db.py`：`_sanitize_vehicle_profile` 与合并继承列表新增 `ac_charge_efficiency_pct` / `dc_charge_efficiency_pct`，同步时失效效率缓存；新增 `get_charge_efficiency(vin, is_fast)`（带缓存）与 `recalc_estimated_history(vin, capacity)`（按 ΔSOC 重算估算充电/行程/驻车掉电及自动电费，不动官方度数与手填实付）；`get_charge_ledger` / `set_cycle_price` / `list_trips` 电费改为 `电池侧电量 ÷ 效率 × 单价`，并输出 `grid_energy_kwh` / `charge_efficiency_pct`。
+- `app.py` / `service.py`：新增 `POST /api/vehicle-profile/recalc`，沿用 `GET /api/vehicle-profile` 与 `POST /api/vehicle-profile/sync`。
+- 服务版本常量与 `tracker-version.json` 升为 6.0.59（6000059）。验证：`_work/check_vehicle_profile.py` 17 项后端断言、`_work/check_vehicle_ui.mjs` 15 项 headless Chrome 交互断言全通过，0 JS 错误。纯服务端改动，无需重编译 dylib 或重打 IPA。
 
 ## 6.0.58（2027-01-01）修正充电平均功率与最高功率口径不一致；官方充电记录补充「待官方归档」提示
 - 现象与根因（12-31 22:00 → 01-01 04:34 慢充，账本充入电量 43.78 kWh / 6h34m）：`avg_power_kw` 原用「充入电量 ÷ 时长」得 6.7 kW，而 `max_power_kw` 取自 `energy_slices` 5 分钟切片（车辆上报充电功率，区间 5.8~6.2 kW），两套口径混用导致平均功率高于最高功率；本次 79 段切片合计 39.63 kWh / 6.57 h = 6.03 kW。
@@ -10,8 +17,7 @@
 - 官方充电记录缺失（12-31 夜充）：核实零跑 `POST /carownerservice/charge/daily/detail/page` 近 90 天窗口当前只返回 9 条、最新为 12-26 05:48 结束的慢充，今晨 04:34 结束的这次尚未出现在官方接口（官方充电记录按日归档，今天结束的充电次日才可查）；「立即补采」只是重放官方现有记录（`charges_synced=9`），因此不会出现。
 - `service.py`：`get_official_charges` 新增 `pending` / `pending_count`——官方列表非空时，把本地账本中与官方记录无 ≥60s 重叠的充电单独列出（`source=local_ledger_pending`，含起止 / 类型 / 账本电量 / SOC），供前端标注「待官方归档」，官方归档后自动并入 items 对账。
 - `web_ui.py` 官方统计「官方充电记录」页：在官方表下方新增「待官方归档（本地账本）」提示与明细表（充电时间 / 时长 / 类型 / 账本电量 / SOC 变化 / 状态），说明官方次日归档、立即补采无法提前、归档后自动并入；状态栏显示「官方充电 N 条（另 M 条待官方归档）」。
-- 服务版本常量与 `tracker-version.json` 升为 6.0.58。
-- **同日补充 · 车型管理入口**：顶栏新增「车型管理」弹窗，移植零控 App `app/src/data/batteryPacks.ts` 车型容量表（车系/动力类型/续航版本/标称与可用容量标签），支持手动填写 10–200 kWh；新增 `ac_charge_efficiency_pct` / `dc_charge_efficiency_pct`（默认 90% / 92%，50–100%），电费与行程预估费用改为按 `电池侧电量 ÷ 效率 × 单价`（与零控 App `charges.ts` 一致），充电明细新增「电网取电量」；`db.py` 新增 `get_charge_efficiency()` 与 `recalc_estimated_history()`，`app.py` / `service.py` 新增 `POST /api/vehicle-profile/recalc`，默认仅影响新采样，勾选历史重算时只重算 ΔSOC 估算部分、不动官方度数与手填实付金额。
+- 服务版本常量与 `tracker-version.json` 升为 6.0.58（已上线；车型管理另起 6.0.59）。
 
 ## 6.0.57（2026-12-31）修复驻车实时掉电监控在插枪预约/已充满时消失，弹窗实时卡片常显并自动刷新
 - 根因：`poller.py` 的 `_observe_parked_drain` 把 `charge_state in (1, 2, 4, 6)`（充电中 / 已充满 / 预约充电等待 / 放电）统一按「开始充电」处理并清除驻车观察基线；插枪预约充电（如 22 点开始）时车辆仍在静置掉电，但 watch 被清掉导致 `/api/parked-drains/live` 返回 `active:false`，`web_ui.py` 6.0.55 弹窗仅在 `active && watch` 时渲染实时卡片，卡片因此整块不显示。
