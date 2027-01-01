@@ -19,7 +19,8 @@
    - **行程详情地图**：高德公开矢量瓦片（GCJ02 Web Mercator，`webrd0{s}.is.autonavi.com`，支持切换卫星图与清浅配色），
      支持单指拖拽、双指捏合缩放、图层面板缩放、回到路线、点按/拖动轨迹选点驱动回放与读数；轨迹按车速 5 档着色
      （红慢绿快：0~15 / 15~30 / 30~55 / 55~95 / >95 km/h，图例 0 ~ 95+ km/h，白色底线 + 缺口虚线），
-     与零控 `speedScale.ts`、魔搭 `speedColor()` 一致；导出长图里的轨迹也同步改用 5 档车速着色。
+     与零控 `speedScale.ts`、魔搭 `speedColor()` 一致；行程导出长图与零控 App `trackPoster.ts` 同版式，
+     含高德真实底图、车速五档轨迹、起终点卡片、行程数据卡与四轨独立曲线。
    - **同步凭据面板**：点顶栏「同步凭据」打开，展示同步状态、账号/登录态/车辆/魔搭服务/版本、连接配置表单
      （魔搭服务地址、管理密码 `X-Tracker-Secret`、可选手机号 / VIN、自动同步开关）与同步诊断。
    - 页面里的所有数据都来自魔搭 `/api/*`（`status / trips / tracks / charge-ledger / parked-drains / parked-drains/live /
@@ -225,9 +226,10 @@ python3 official-inject/pack_injected_ipa.py <完整官方IPA> <LeapInject.dylib
 **页面口径**（对齐零控 App）：行程/充电/驻车/电池温度的字段映射、费用标签（实付/预估/合计）、续航达成率与 CLTC 达成率、
 SOC 消耗、充电三轨曲线（功率按 `energy_slices` 推算、温度/续航采样、无采样时的空态文案）、记录与轨迹 CSV 表头
 （`type,source,date,distance_km,energy_kwh,coverage` 与 `timestamp_utc,timestamp_ms,latitude,longitude,coordinate_system,speed_kmh,soc_percent,battery_temperature_c,gps_distance_km,gap_before`）、
-长图版式（行程 750×1840、充电 750×1470）均按 App 现有文案与计算方式实现。
+长图版式（行程 1080 宽动态高度、充电 750×1470）均按 App 现有文案与计算方式实现。
 
-**与旧版的差异**：行程详情地图由示意 SVG 改为高德真实底图；统计改为截图 7 项 + 卡片配置；同步诊断长 JSON 自动换行防横向滚动；
+**与旧版的差异**：行程详情地图由示意 SVG 改为高德真实底图；行程导出长图由示意底图改为与 App 同版式的高德底图海报；
+统计改为截图 7 项 + 卡片配置；同步诊断长 JSON 自动换行防横向滚动；
 移除了「车辆」「我的」两个页面与记录页右上角的设置齿轮（连接配置/同步入口改为顶栏「同步凭据」→ 页面内面板）；
 未配置时记录页显示空态并引导去配置，点右上角刷新也会直接打开连接配置。
 
@@ -467,7 +469,7 @@ GOT 改写 / `__interpose` 全被绕过；svc 后是编译器给 noreturn 生成
   行程详情 15 项数据卡 + 采样比例行 + 多轨折线与回放、充电 5 条、充电 128 三轨曲线（68 切片/226 采样）、
   充电 127 空态文案、驻车 3 卡 + 展开实时观察、电池温度 5 行（胎压 `--`）、统计页 6 张卡与趋势/周/环图交互、
   同步面板状态/配置回填/保存配置/立即同步（busy → 已同步）、未配置横幅与引导、单接口失败不阻塞、整体失败显示错误 + 重试，
-  导出：行程 CSV（`leapmore-track-YYYYMMDD-HHMMSS.csv` 8KB）、行程长图 PNG（750×1840，~417KB base64）、充电曲线 CSV（20KB）、
+  导出：行程 CSV（`leapmore-track-YYYYMMDD-HHMMSS.csv` 8KB）、行程长图 PNG（1080 宽动态高度，~3MB base64）、充电曲线 CSV（20KB）、
   充电明细 CSV、记录 CSV（`leapmore-records-*.csv`）、长图保存与取消文案 —— 全部通过，无 JS 运行时错误、无横向溢出。
 - `LeapInject.m`：新增 `api`（NSURLSession 代理 + 路径白名单 + 超时/断网/非 2xx 错误映射）、`saveFile`
   （临时目录 + `UIActivityViewController`，iPad popover 兜底，60s 后清理临时文件）、`__lpApiResult/__lpSaveResult`
@@ -478,7 +480,7 @@ GOT 改写 / `__interpose` 全被绕过；svc 后是编译器给 noreturn 生成
 - 行程详情地图：替换为高德矢量瓦片实时渲染（256px 瓦片按 Web Mercator 投影、按视口复用 DOM，失败回退 OSM），
   实现拖拽平移、双指/按钮缩放、矢量/卫星/清浅切换、回到路线、点选轨迹显示时间与车速并驱动回放车标；
   `01-base.js mapTrackPoints` 为轨迹点补 `speed` 与 `gapBefore`；`speedColor()` 与 App `speedScale.ts` 同阈值，
-  长图 `drawPosterRoute` 同步按车速分段着色（长图底图仍为示意底图，避免跨域瓦片污染 canvas）。
+  长图轨迹同步按车速分段着色（随后已整体替换为 App 同版式海报，见下节）。
 - 统计页：默认 7 张卡（今日里程、上次充电后里程、累计天数、累计里程、下次保养还剩 km/天、里程与能耗），
   数值用线上真实 `/api/official-stats` 校验与零控 App 截图一致（0.0 / 0.0 / 84 / 1,994 / 1,006 / 6 / 162.0 km、
   周二 45.0 km）；支持编辑态、长按拖动排序、增删卡片、卡片库加回原有 6 张统计卡，`localStorage` 持久化。
@@ -486,3 +488,16 @@ GOT 改写 / `__interpose` 全被绕过；svc 后是编译器给 noreturn 生成
   390px 视口下长 JSON 不再触发横向滚动（实测 screen/panelBody/sheet/diag 的 scrollWidth 均等于 clientWidth）。
 - `home_html.h` 重新生成（200 段，解码回读与 `home.html` 逐字节一致，306,955 字节）；headless Chrome + mock 桥接
   75 项主回归 + 7 项地图交互 + 诊断换行检查全部通过，0 JS 错误。
+
+## 验证记录（2027-01-01 10:45，行程导出长图对齐零控 App）
+
+- `05-export.js buildTripPoster` 改为 async，按 `app/src/features/records/trackPoster.ts` 完整复刻 App 版式：
+  1080 宽动态高度、渐变天空背景、大号里程/耗时、高德矢量底图卡片（白底线 + 车速五档轨迹、起/终圆标、
+  比例尺、指北针、速度色带 `0 ~ 峰值 km/h`）、起终点卡片、「行程数据」6 格 + 2 列明细、
+  「轨迹曲线」速度/功率/电量/电池温四条独立泳道（面积渐变 + Y 轴刻度 + 时间刻度）。
+- 高德瓦片带 `Access-Control-Allow-Origin: *`，页面用 `fetch → blob → URL.createObjectURL → Image → drawImage`
+  绘制到 canvas，规避跨域图片污染，导出 PNG 可直接 `toDataURL`；无需改动 `LeapInject.m` 或重新编译 dylib。
+  瓦片失败时自动降级为渐变网格示意底图，不影响导出。
+- 实测 12-24 24.0 km 行程（与 App 截图同趟）：9 块高德瓦片全部成功，输出 1080×4428 PNG，
+  canvas 未污染，0 JS 错误；75 项主回归 + 7 项地图交互 + 诊断换行全部通过。
+- `home_html.h` 重新生成（209 段，322,778 字节 HTML，解码回读逐字节一致）。

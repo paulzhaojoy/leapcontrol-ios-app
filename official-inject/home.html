@@ -3394,98 +3394,387 @@ input, textarea { -webkit-user-select: text; user-select: text; }
     return true;
   }
 
-  function buildTripPoster(t) {
-    const W = 750, H = 1840;
-    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-    const ctx = cv.getContext('2d');
-    drawPosterBackdrop(ctx, W, H);
-    pText(ctx, '行程轨迹', 36, 86, 26, '#445d72', '600');
-    pText(ctx, dateCn(t.start), 714, 86, 22, '#445d72', '500', 'right');
-    pMetric(ctx, '行驶里程', fixOr(t.km, 1), 'km', 36, 148, 54);
-    pMetric(ctx, '行程耗时', t.min != null ? String(t.min) : '—', '分钟', 392, 148, 54);
-    // map card
-    const mx = 36, my = 258, mw = 678, mh = 470;
-    ctx.save();
-    ctx.shadowColor = 'rgba(37,61,87,.12)'; ctx.shadowBlur = 30; ctx.shadowOffsetY = 10;
-    rrPath(ctx, mx, my, mw, mh, 26); ctx.fillStyle = '#ffffff'; ctx.fill();
-    ctx.restore();
-    ctx.save();
-    rrPath(ctx, mx, my, mw, mh, 26); ctx.clip();
-    drawPosterMapBase(ctx, mx, my, mw, mh);
-    const dir = trackOf(t);
-    const hasRoute = drawPosterRoute(ctx, (dir.route || []).slice().sort((a, b) => a.at - b.at), mx, my, mw, mh, 70);
-    pText(ctx, '轨迹示意 · GCJ02 · 数据来自魔搭云端', mx + 24, my + 30, 12, '#8b9993', '500');
-    if (hasRoute) {
-      ctx.font = '600 16px ' + FONT;
-      const sLab = fitText(ctx, t.from + ' · ' + hhmm(t.start), 330);
-      pill(ctx, sLab, mx + 24, my + mh - 56, 16, '#16232e', 'rgba(255,255,255,.95)');
-      ctx.font = '600 16px ' + FONT;
-      const eLab = fitText(ctx, t.to + ' · ' + (t.active ? '进行中' : (t.end != null ? hhmm(t.end) : '—')), 330);
-      pillRight(ctx, eLab, mx + mw - 24, my + 42, 16, '#16232e', 'rgba(255,255,255,.95)');
-    } else {
-      pText(ctx, '这段行程暂无可绘制的轨迹点', mx + mw / 2, my + mh / 2 + 6, 17, '#6b7c8c', '600', 'center');
+  /* ---------- 行程长图：与零控 App trackPoster.ts 完全同版式 ---------- */
+  const PFONT = '-apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif';
+  const PINK = '#192632', PMUTED = '#5e6e7f', PGREEN = '#2b7767';
+  const PLANE = { speed: '#286bb5', power: '#228360', soc: '#8b5cf6', temp: '#d98200' };
+  const PM = { left: 52, width: 976, top: 340, height: 1348, lane: 332 };
+  function pNum(n, digits) { return n == null || !isFinite(n) ? '—' : Number(n).toFixed(digits == null ? 1 : digits); }
+  function pCompact(n) { return String(Number(Number(n).toFixed(1))); }
+  function pPad(n) { return String(n).padStart(2, '0'); }
+  function pTime(at, seconds) {
+    const d = new Date(at);
+    return pPad(d.getHours()) + ':' + pPad(d.getMinutes()) + (seconds ? ':' + pPad(d.getSeconds()) : '');
+  }
+  function pDateCn(at) {
+    const d = new Date(at);
+    return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日';
+  }
+  function pText2(c, str, x, y, size, color, weight, align, maxW) {
+    c.font = (weight || 500) + ' ' + size + 'px ' + PFONT;
+    c.fillStyle = color || PINK;
+    const s = String(str == null ? '' : str);
+    const width = Math.min(maxW == null ? 960 : maxW, c.measureText(s).width);
+    const offset = align === 'right' ? width : align === 'center' ? width / 2 : 0;
+    c.fillText(s, x - offset, y, width);
+    return width;
+  }
+  function pMetric2(c, x, y, name, value, unit, large) {
+    pText2(c, name, x, y - (large ? 105 : 73), large ? 34 : 31, PMUTED);
+    const w = pText2(c, value, x, y, large ? 108 : 58, PINK, 600, 'left', large ? 346 : 185);
+    if (value !== '—') pText2(c, unit, x + w + (large ? 17 : 10), y, large ? 38 : 29, PMUTED);
+  }
+  function pDisk(c, x, y, r, color) {
+    c.beginPath(); c.arc(x, y, r, 0, 2 * Math.PI); c.fillStyle = color; c.fill();
+  }
+  function pCard(c, y, height, x, width, radius) {
+    x = x == null ? PM.left : x; width = width == null ? PM.width : width;
+    radius = radius == null ? 44 : radius;
+    const right = x + width, bottom = y + height;
+    c.save();
+    c.beginPath();
+    c.moveTo(x + radius, y);
+    c.arcTo(right, y, right, bottom, radius);
+    c.arcTo(right, bottom, x, bottom, radius);
+    c.arcTo(x, bottom, x, y, radius);
+    c.arcTo(x, y, right, y, radius);
+    c.closePath();
+    c.shadowColor = '#253d571f'; c.shadowBlur = 36; c.shadowOffsetY = 11;
+    c.fillStyle = '#fff'; c.fill();
+    c.restore();
+  }
+  function pClipText(c, title, size, weight, maxWidth) {
+    c.font = weight + ' ' + size + 'px ' + PFONT;
+    if (c.measureText(title).width <= maxWidth) return title;
+    let low = 0, high = title.length;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      if (c.measureText(title.slice(0, mid) + '…').width <= maxWidth) low = mid;
+      else high = mid - 1;
     }
-    ctx.restore();
-    // data card
-    const dy = 748;
-    rrPath(ctx, 36, dy, 678, 428, 26); ctx.fillStyle = '#ffffff'; ctx.fill();
-    pText(ctx, '行程数据', 64, dy + 50, 21, '#16232e', '700');
-    const cells = tripDataCells(t);
-    const cols = [64, 292, 520];
-    cells.slice(0, 15).forEach((cell, i) => {
-      const cx = cols[i % 3], cy = dy + 104 + Math.floor(i / 3) * 68;
-      pText(ctx, cell[0], cx, cy, 13, '#6b7c8c', '500');
-      ctx.font = '700 23px ' + FONT;
-      const val = String(cell[1]);
-      const w = ctx.measureText(val).width;
-      pText(ctx, val, cx, cy + 32, 23, '#16232e', '700');
-      if (cell[2] && val !== '—') pText(ctx, cell[2], cx + w + 5, cy + 32, 12, '#6b7c8c', '600');
+    return title.slice(0, Math.max(1, low)) + '…';
+  }
+  function pProject(lat, lon, z) {
+    const scale = 256 * Math.pow(2, z);
+    const sin = Math.sin(Math.max(-85.0511, Math.min(85.0511, lat)) * Math.PI / 180);
+    return { x: (lon + 180) / 360 * scale, y: (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * scale };
+  }
+  function pUnproject(x, y, z) {
+    const scale = 256 * Math.pow(2, z);
+    const n = Math.PI - 2 * Math.PI * y / scale;
+    return [180 / Math.PI * Math.atan(Math.sinh(n)), x / scale * 360 - 180];
+  }
+  function pProjectTrack(route) {
+    let west = Infinity, east = -Infinity, north = Infinity, south = -Infinity;
+    let longitude = route.length ? route[0].lon : 0;
+    const pts = route.map(p => {
+      longitude += ((p.lon - longitude + 540) % 360 + 360) % 360 - 180;
+      const q = pProject(p.lat, longitude, 0);
+      west = Math.min(west, q.x); east = Math.max(east, q.x);
+      north = Math.min(north, q.y); south = Math.max(south, q.y);
+      return { x: q.x, y: q.y, gap: !!p.gapBefore, speed: p.speed };
     });
-    // curve card
-    const cy0 = 1196;
-    rrPath(ctx, 36, cy0, 678, 440, 26); ctx.fillStyle = '#ffffff'; ctx.fill();
-    pText(ctx, '轨迹曲线', 64, cy0 + 50, 21, '#16232e', '700');
-    const legend = [['速度', '#60a5fa'], ['功率', '#34d399'], ['电量', '#a78bfa'], ['电池温', '#fbbf24']];
-    legend.forEach((lg, i) => {
-      const lx = 438 + i * 70;
-      ctx.beginPath(); ctx.arc(lx, cy0 + 43, 5, 0, Math.PI * 2); ctx.fillStyle = lg[1]; ctx.fill();
-      pText(ctx, lg[0], lx + 10, cy0 + 49, 13, '#5b6570', '600');
+    if (!pts.length) return { points: [], scale: 1, view: { x: 0, y: 0, width: PM.width, height: PM.height, zoom: 0 } };
+    const midX = (east + west) / 2, midY = (north + south) / 2;
+    const lat = pUnproject(midX, midY, 0)[0];
+    const metres = 2 * Math.PI * 6378137 * Math.cos(lat * Math.PI / 180) / 256;
+    const ratio = Math.min(Math.pow(2, 20), 790 / Math.max(100 / metres, east - west), 1118 / Math.max(60 / metres, south - north));
+    const view = { x: midX * ratio - 488, y: midY * ratio - 681, width: PM.width, height: PM.height, zoom: Math.log2(ratio) };
+    pts.forEach(p => { p.x = 540 + (p.x - midX) * ratio; p.y = 1021 + (p.y - midY) * ratio; });
+    const visible = [];
+    pts.forEach((p, i) => {
+      const prev = visible[visible.length - 1];
+      if (!prev || p.gap || !pts[i + 1] || pts[i + 1].gap || Math.hypot(prev.x - p.x, prev.y - p.y) >= 1) visible.push(p);
     });
-    const chX = 64, chY = cy0 + 76, chW = 622, chH = 286;
-    ctx.strokeStyle = 'rgba(120,135,150,.16)'; ctx.lineWidth = 1;
-    [0, .33, .66, 1].forEach(k => { ctx.beginPath(); ctx.moveTo(chX, chY + chH * k); ctx.lineTo(chX + chW, chY + chH * k); ctx.stroke(); });
+    return { points: visible, scale: ratio / metres, view: view };
+  }
+  function pAmapTileUrl(z, x, y) {
+    const n = Math.pow(2, z), tx = ((x % n) + n) % n, s = ((tx + y) % 4) + 1;
+    return 'https://webrd0' + s + '.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x=' + tx + '&y=' + y + '&z=' + z;
+  }
+  function pLoadTileImage(url, ms) {
+    return new Promise((resolve, reject) => {
+      let done = false;
+      const timer = setTimeout(() => { if (!done) { done = true; reject(new Error('tile timeout')); } }, ms || 7000);
+      fetch(url, { mode: 'cors' }).then(r => {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.blob();
+      }).then(blob => {
+        const objUrl = URL.createObjectURL(blob);
+        const img = new Image();
+        img.onload = () => { if (done) return; done = true; clearTimeout(timer); URL.revokeObjectURL(objUrl); resolve(img); };
+        img.onerror = () => { if (done) return; done = true; clearTimeout(timer); URL.revokeObjectURL(objUrl); reject(new Error('tile decode')); };
+        img.src = objUrl;
+      }).catch(e => { if (done) return; done = true; clearTimeout(timer); reject(e); });
+    });
+  }
+  async function pPosterBasemap(view) {
+    const z = Math.max(0, Math.min(18, Math.round(view.zoom - 1)));
+    const scale = Math.pow(2, view.zoom - z);
+    const ox = view.x / scale, oy = view.y / scale, w = view.width / scale, h = view.height / scale;
+    const n = Math.pow(2, z), tiles = [];
+    for (let x = Math.floor(ox / 256); x <= Math.floor((ox + w) / 256); x++) {
+      for (let y = Math.max(0, Math.floor(oy / 256)); y <= Math.min(n - 1, Math.floor((oy + h) / 256)); y++) {
+        tiles.push({ left: x * 256 - ox, top: y * 256 - oy, src: pAmapTileUrl(z, x, y) });
+      }
+    }
+    if (!tiles.length) return null;
+    const images = await Promise.all(tiles.map(tile => pLoadTileImage(tile.src).catch(() => null)));
+    if (!images.some(Boolean)) return null;
+    return { scale: scale, tiles: tiles, images: images };
+  }
+  function pMapFurniture(c, scale) {
+    const mapBottom = PM.top + PM.height;
+    const base = Math.pow(10, Math.floor(Math.log10(166 / scale)));
+    const distance = base * (5 * base * scale <= 166 ? 5 : 2 * base * scale <= 166 ? 2 : 1);
+    const step = distance * scale;
+    const bar = mapBottom - 55;
+    c.beginPath(); c.moveTo(96, bar); c.lineTo(96, bar + 14); c.lineTo(96 + step, bar + 14); c.lineTo(96 + step, bar);
+    c.strokeStyle = '#506777'; c.lineWidth = 4; c.stroke();
+    pText2(c, distance >= 1000 ? distance / 1000 + ' km' : distance + ' m', 112 + step, bar + 18, 26, '#506777');
+    pText2(c, 'N', 960, 395, 24, '#42596b', 650, 'center');
+    c.beginPath(); c.moveTo(960, 406); c.lineTo(976, 447); c.lineTo(960, 438); c.lineTo(944, 447);
+    c.fillStyle = '#42596b'; c.fill();
+  }
+  function pChartData(t) {
     const series = buildTripSeries(t);
-    let drawn = 0;
-    [['speed', '#60a5fa'], ['power', '#34d399'], ['soc', '#a78bfa'], ['temp', '#fbbf24']].forEach(def => {
-      const pts = [];
-      series.forEach(s => { if (s[def[0]] != null) pts.push({ f: s.f, v: s[def[0]] }); });
-      if (pts.length < 2) return;
-      const b = curveBounds(pts, def[0] === 'speed');
-      if (drawPosterPoints(ctx, pts, chX, chY, chW, chH, def[1], b.min, b.max, 0.04)) drawn++;
+    const defs = [
+      { name: '速度', color: PLANE.speed, key: 'speed' },
+      { name: '功率', color: PLANE.power, key: 'power' },
+      { name: '电量', color: PLANE.soc, key: 'soc' },
+      { name: '电池温', color: PLANE.temp, key: 'temp' }
+    ];
+    return defs.map(def => {
+      let min = Infinity, max = -Infinity, lastAt = -Infinity;
+      const points = [];
+      series.forEach(s => {
+        const v = s[def.key];
+        if (v == null || !isFinite(v)) { lastAt = -Infinity; return; }
+        min = Math.min(min, v); max = Math.max(max, v);
+        points.push({ at: s.at, value: v, gap: s.at - lastAt > 180000 });
+        lastAt = s.at;
+      });
+      if (!points.length) return null;
+      let low = Math.floor(min - .5), high = Math.ceil(max + .5);
+      let summary = min === max ? pCompact(min) + ' °C' : pCompact(min) + ' 至 ' + pCompact(max) + ' °C';
+      if (def.key === 'speed') {
+        low = 0; high = Math.ceil(Math.max(1, max) / 10) * 10;
+        summary = '最高 ' + pCompact(max) + ' km/h · 最低 ' + pCompact(min) + ' km/h';
+      } else if (def.key === 'power') {
+        if (min >= 0) low = 0;
+        summary = '最高 ' + pCompact(max) + ' kW · 最低 ' + pCompact(min) + ' kW';
+      } else if (def.key === 'soc') {
+        low = Math.max(0, low); high = Math.min(100, high);
+        summary = pCompact(points[0].value) + '%';
+        if (points.length > 1) summary += '  →  ' + pCompact(points[points.length - 1].value) + '%';
+      }
+      if (high <= low) high = low + 1;
+      return { name: def.name, color: def.color, summary: summary, low: low, high: high, points: points };
+    }).filter(Boolean);
+  }
+  function pDetailPairs(t) {
+    const item = (label, reading, unit) => (reading == null || reading === '—')
+      ? null : { label: label, value: reading + (unit ? ' ' + unit : '') };
+    const ach = tripAchieve(t), cltcAch = tripCltcAchieve(t);
+    const rows = [
+      [item('预估费用', t.cost != null ? '¥' + t.cost.toFixed(2) : null),
+        item('采样比例', t.ratio != null ? t.ratio + (t.ratioDetail || '') : null)],
+      [item('起始表显续航', t.rangeStart != null ? String(Math.round(t.rangeStart)) : null, 'km'),
+        item('CLTC 起始表显续航', t.cltcStart != null ? String(Math.round(t.cltcStart)) : null, 'km')],
+      [item('结束表显续航', t.rangeEnd != null ? String(Math.round(t.rangeEnd)) : null, 'km'),
+        item('CLTC 结束表显续航', t.cltcEnd != null ? String(Math.round(t.cltcEnd)) : null, 'km')],
+      [item('续航达成率', ach != null ? ach.toFixed(1) : null, '%'),
+        item('CLTC 续航达成率', cltcAch != null ? cltcAch.toFixed(1) : null, '%')]
+    ];
+    return rows.filter(row => row.some(Boolean));
+  }
+  async function buildTripPoster(t) {
+    const route = (trackOf(t).route || []).slice().sort((a, b) => a.at - b.at);
+    const proj = pProjectTrack(route);
+    const mapBottom = PM.top + PM.height;
+    let base = null;
+    if (route.length > 1) {
+      try { base = await pPosterBasemap(proj.view); } catch (e) { base = null; }
+    }
+    const lanes = pChartData(t);
+    const pairs = pDetailPairs(t);
+    const endpointsTop = mapBottom + 24, endpointsHeight = 312;
+    const dataTop = endpointsTop + endpointsHeight + 24;
+    const dataHeight = pairs.length ? 596 + (pairs.length - 1) * 62 : 536;
+    const chartTop = dataTop + dataHeight + 24;
+    const contentBottom = lanes.length ? chartTop + lanes.length * PM.lane + 190 : dataTop + dataHeight;
+    const canvas = document.createElement('canvas');
+    canvas.width = 1080;
+    canvas.height = contentBottom + 56;
+    const c = canvas.getContext('2d');
+    c.lineJoin = c.lineCap = 'round';
+    // heading
+    const sky = c.createLinearGradient(0, 0, 260, 1120);
+    sky.addColorStop(0, '#d1e2f0'); sky.addColorStop(.58, '#e7eff5'); sky.addColorStop(1, '#f2f5f8');
+    c.fillStyle = sky; c.fillRect(0, 0, 1080, canvas.height);
+    pText2(c, '行程轨迹', 60, 100, 34, '#445d72');
+    pText2(c, pDateCn(t.start), 1026, 100, 34, '#445d72', 500, 'right', 430);
+    pMetric2(c, 60, 291, '行驶里程', pNum(t.km), 'km', true);
+    pMetric2(c, 560, 291, '行程耗时', t.min != null ? String(t.min) : '—', '分钟', true);
+    // map card
+    pCard(c, PM.top, PM.height);
+    c.save();
+    c.clip();
+    if (base) {
+      c.save();
+      c.beginPath(); c.rect(PM.left, PM.top, PM.width, PM.height); c.clip();
+      c.translate(PM.left, PM.top);
+      base.tiles.forEach((tile, i) => {
+        const img = base.images[i]; if (!img) return;
+        const x = Math.round(tile.left * base.scale), y = Math.round(tile.top * base.scale);
+        c.drawImage(img, x, y, Math.round((tile.left + 256) * base.scale) - x, Math.round((tile.top + 256) * base.scale) - y);
+      });
+      const tint = c.createLinearGradient(0, 0, 0, PM.height);
+      tint.addColorStop(0, '#ffffffed'); tint.addColorStop(.18, '#ffffff18');
+      tint.addColorStop(.84, '#ffffff18'); tint.addColorStop(1, '#fffffffa');
+      c.fillStyle = tint; c.fillRect(0, 0, PM.width, PM.height);
+      c.restore();
+    } else {
+      const bg = c.createLinearGradient(70, PM.top + 30, 970, mapBottom - 50);
+      bg.addColorStop(0, '#e2f1ec'); bg.addColorStop(1, '#e1edfa');
+      c.fillStyle = bg; c.fillRect(PM.left, PM.top, PM.width, PM.height);
+      const step = Math.max(40, 166 / proj.scale);
+      c.beginPath();
+      for (let x = 540 % step; x < PM.left + PM.width; x += step) { c.moveTo(x, PM.top); c.lineTo(x, mapBottom); }
+      for (let y = PM.top + (PM.height / 2 + 7) % step; y < mapBottom; y += step) { c.moveTo(PM.left, y); c.lineTo(PM.left + PM.width, y); }
+      c.lineWidth = 2; c.strokeStyle = '#ffffff95'; c.stroke();
+    }
+    pMapFurniture(c, proj.scale);
+    let peak = 0;
+    route.forEach(p => { if (p.speed != null) peak = Math.max(peak, p.speed); });
+    const points = proj.points;
+    const buckets = points.map(p => p.speed == null ? (peak ? '#8797a6' : PGREEN) : (speedColor(p.speed) || PGREEN));
+    const colors = [null].concat(Array.from(new Set(buckets)));
+    colors.forEach(color => {
+      c.beginPath();
+      for (let i = 0; i < points.length; i++) {
+        const p = points[i], prev = points[i - 1];
+        if (color && buckets[i] !== color) continue;
+        if (prev && !p.gap) { c.moveTo(prev.x, prev.y); c.lineTo(p.x, p.y); }
+        else if (!points[i + 1] || points[i + 1].gap) { c.moveTo(p.x, p.y); c.lineTo(p.x + .01, p.y); }
+      }
+      c.lineWidth = color ? 14 : 23; c.strokeStyle = color || '#fff'; c.stroke();
     });
-    if (!drawn) pText(ctx, '该行程暂无逐点采样曲线', chX + chW / 2, chY + chH / 2, 15, '#7c8185', '500', 'center');
-    pText(ctx, hhmm(t.start), chX, chY + chH + 26, 12, '#7c8185', '500');
-    pText(ctx, '速度 / 功率 / 电量 / 电池温', chX + chW / 2, chY + chH + 26, 12, '#7c8185', '500', 'center');
-    pText(ctx, t.end != null ? hhmm(t.end) : '进行中', chX + chW, chY + chH + 26, 12, '#7c8185', '500', 'right');
-    // endpoints
-    const ey = 1690;
-    ctx.font = '700 20px ' + FONT;
-    const fromTxt = fitText(ctx, t.from, 250);
-    const toTxt = fitText(ctx, t.to, 230);
-    ctx.beginPath(); ctx.arc(74, ey - 5, 8, 0, Math.PI * 2); ctx.fillStyle = '#3b82f6'; ctx.fill();
-    pText(ctx, fromTxt, 94, ey, 20, '#16232e', '700');
-    pText(ctx, hhmm(t.start), 352, ey, 15, '#6b7c8c', '500', 'right');
-    pText(ctx, '→', 376, ey, 20, '#7c8185', '600', 'center');
-    ctx.beginPath(); ctx.arc(404, ey - 5, 8, 0, Math.PI * 2); ctx.fillStyle = '#f97316'; ctx.fill();
-    pText(ctx, toTxt, 424, ey, 20, '#16232e', '700');
-    pText(ctx, t.end != null ? hhmm(t.end) : '进行中', 714, ey, 15, '#6b7c8c', '500', 'right');
-    // footer
-    ctx.strokeStyle = 'rgba(68,93,114,.15)'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(36, 1736); ctx.lineTo(714, 1736); ctx.stroke();
-    pText(ctx, '零控 · 魔搭云端记录', 36, 1772, 14, '#445d72', '600');
-    pText(ctx, '轨迹可能透露常用地点，请谨慎分享。', 714, 1772, 12, '#8b9993', '500', 'right');
-    pText(ctx, 'LEAPMORE 零控 · 行程导出', 36, 1802, 12, '#8b9993', '500');
-    return cv;
+    if (peak) {
+      const legend = mapBottom - 47;
+      const sc = c.createLinearGradient(642, 0, 790, 0);
+      SPEED_COLORS.forEach((col, i) => sc.addColorStop(i / 4, col));
+      c.strokeStyle = sc; c.lineWidth = 12;
+      c.beginPath(); c.moveTo(642, legend); c.lineTo(790, legend); c.stroke();
+      pText2(c, '速度', 532, legend + 10, 26, '#506777');
+      pText2(c, '0', 621, legend + 10, 26, '#506777', 500, 'right');
+      pText2(c, pCompact(peak) + ' km/h', 812, legend + 10, 26, '#506777', 500, 'left', 180);
+    }
+    const start = points[0], end = points[points.length - 1];
+    if (start && end) {
+      const offset = Math.hypot(start.x - end.x, start.y - end.y) < 74 ? (start.x < end.x ? -42 : 42) : 0;
+      [[start, '起', PGREEN, offset], [end, t.active ? '现' : '终', PINK, -offset]].forEach(row => {
+        const p = row[0], color = row[2], dx = row[3];
+        pDisk(c, p.x, p.y, 11, color);
+        pDisk(c, p.x + dx, p.y, 35, '#fff');
+        pDisk(c, p.x + dx, p.y, 30, color);
+        pText2(c, row[1], p.x + dx, p.y + 11, 31, '#fff', 600, 'center');
+      });
+    }
+    c.restore();
+    // endpoints card
+    pCard(c, endpointsTop, endpointsHeight);
+    const from = new Date(t.start);
+    const to = new Date(t.end != null ? t.end : (route.length ? route[route.length - 1].at : t.start));
+    const epRows = [
+      { label: '起点', date: from, place: t.from || '起点', color: PGREEN, ring: true },
+      { label: t.active ? '最新定位' : '终点', date: to, place: t.to || '终点', color: PINK, ring: false }
+    ];
+    epRows.forEach((row, index) => {
+      const top = endpointsTop + (index ? 152 : 0);
+      pDisk(c, 110, top + 52, 15, row.color);
+      if (row.ring) pDisk(c, 110, top + 52, 7, '#fff');
+      pText2(c, row.label, 144, top + 64, 34, PMUTED);
+      const nextDay = row.date.toDateString() !== from.toDateString();
+      const label = (nextDay ? (row.date.getMonth() + 1) + '/' + row.date.getDate() + ' ' : '') + pTime(+row.date);
+      pText2(c, label, 984, top + 66, 42, PINK, 600, 'right', 460);
+      pText2(c, pClipText(c, row.place, 44, 600, 840), 144, top + 124, 44, PINK, 600, 'left', 840);
+    });
+    c.beginPath(); c.moveTo(96, endpointsTop + 152); c.lineTo(984, endpointsTop + 152);
+    c.lineWidth = 2; c.strokeStyle = '#e8edf1'; c.stroke();
+    // details card
+    pCard(c, dataTop, dataHeight);
+    pText2(c, '行程数据', 96, dataTop + 78, 36, PINK, 650);
+    const cells = [
+      { name: '平均速度', value: pNum(t.avg), unit: 'km/h' },
+      { name: '估算耗电', value: pNum(t.energy), unit: 'kWh' },
+      { name: '百公里电耗', value: pNum(t.eff), unit: 'kWh/100km' },
+      { name: '最高速度', value: pNum(t.maxSpeed, 0), unit: 'km/h' },
+      { name: 'SOC 消耗', value: tripSocUsedText(t.socStart, t.socEnd), unit: '' },
+      { name: '静止等待', value: pNum(t.idle), unit: '分钟' }
+    ];
+    cells.forEach((cell, index) => {
+      const x = [96, 405, 715][index % 3], row = Math.floor(index / 3);
+      pText2(c, cell.name, x, dataTop + 152 + row * 192, 31, PMUTED);
+      const size = cell.value.length > 6 ? 44 : 58;
+      const w = pText2(c, cell.value, x, dataTop + 244 + row * 192, size, PINK, 600, 'left', 250);
+      if (cell.unit && cell.value !== '—') {
+        pText2(c, cell.unit, x + w + 10, dataTop + 244 + row * 192, cell.unit.length > 4 ? 26 : 29, PMUTED, 500, 'left', 120);
+      }
+    });
+    c.beginPath(); c.moveTo(96, dataTop + 492); c.lineTo(984, dataTop + 492);
+    c.lineWidth = 2; c.strokeStyle = '#e8edf1'; c.stroke();
+    pairs.forEach((pair, row) => {
+      pair.forEach((item, col) => {
+        if (!item) return;
+        const x = col ? 570 : 96, right = col ? 984 : 514;
+        const lw = pText2(c, item.label, x, dataTop + 556 + row * 62, 31, PMUTED, 450, 'left', 240);
+        pText2(c, item.value, right, dataTop + 558 + row * 62, 32, PINK, 550, 'right', Math.max(60, right - x - lw - 18));
+      });
+    });
+    // lane charts card
+    if (lanes.length) {
+      const start = t.start;
+      const end = Math.max(t.end != null ? t.end : 0, route.length ? route[route.length - 1].at : 0,
+        ...lanes.map(lane => lane.points[lane.points.length - 1].at));
+      const left = 181, right = 978, laneTop = chartTop + 110, height = lanes.length * PM.lane;
+      const x = at => left + (right - left) * (start === end ? .5 : (at - start) / (end - start));
+      pCard(c, chartTop, height + 190);
+      pText2(c, '轨迹曲线', 96, chartTop + 76, 36, PINK, 650);
+      pText2(c, lanes.map(lane => lane.name).join(' · '), 984, chartTop + 74, 30, PMUTED, 500, 'right', 520);
+      lanes.forEach((lane, index) => {
+        const y0 = laneTop + index * PM.lane, bottom = y0 + 302;
+        const y = v => bottom - (v - lane.low) / (lane.high - lane.low) * 186;
+        pDisk(c, 106, y0 + 57, 10, lane.color);
+        pText2(c, lane.name, 136, y0 + 70, 37, PINK, 600);
+        pText2(c, lane.summary, right, y0 + 70, 34, lane.color, 550, 'right', 560);
+        c.beginPath();
+        [lane.low, (lane.low + lane.high) / 2, lane.high].forEach(tick => {
+          c.moveTo(left, y(tick)); c.lineTo(right, y(tick));
+          pText2(c, pCompact(tick), left - 20, y(tick) + 9, 26, PMUTED, 450, 'right', 80);
+        });
+        c.lineWidth = 2; c.strokeStyle = '#e8edf1'; c.stroke();
+        const tint = c.createLinearGradient(0, y(lane.high), 0, bottom);
+        tint.addColorStop(0, lane.color + '39'); tint.addColorStop(1, lane.color + '08');
+        [true, false].forEach(area => {
+          c.beginPath();
+          let firstX = 0;
+          lane.points.forEach((p, i) => {
+            const px = x(p.at), py = y(p.value), last = !lane.points[i + 1] || lane.points[i + 1].gap;
+            if (p.gap) { c.moveTo(px, py); firstX = px; } else c.lineTo(px, py);
+            if (area && last) { c.lineTo(px, bottom); c.lineTo(firstX, bottom); c.closePath(); }
+            if (!area && p.gap && last) c.lineTo(px + .01, py);
+          });
+          if (area) { c.fillStyle = tint; c.fill(); }
+          else { c.lineWidth = 6; c.strokeStyle = lane.color; c.stroke(); }
+        });
+      });
+      const seconds = end - start < 60000;
+      const labels = end === start ? [start] : [start, (start + end) / 2, end];
+      labels.forEach(at => pText2(c, pTime(at, seconds), x(at), laneTop + height + 29, 26, PMUTED, 450,
+        labels.length === 1 ? 'center' : at === start ? 'left' : at === end ? 'right' : 'center'));
+    }
+    return canvas;
   }
 
   function buildChargePoster(c) {
@@ -3616,7 +3905,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
       const t = exportTarget(); if (!t) return;
       const count = trackOf(t).route.length;
       if (desc) desc.textContent = count
-        ? count + ' 个定位点 · ' + (png ? '包含地图、起终点、全部行程数据与车速/功率/电量/电池温度曲线，生成后可保存或分享。' : '包含采样时间、经纬度、坐标系和可用的车况数据。')
+        ? count + ' 个定位点 · ' + (png ? '与零控 App 同版式：高德底图、车速五档轨迹、起终点、行程数据与四轨独立曲线，生成后可保存或分享。' : '包含采样时间、经纬度、坐标系和可用的车况数据。')
         : '正在读取轨迹点…';
       if (warn) warn.textContent = '轨迹可能透露常用地点，请谨慎分享。';
       if (btn) btn.disabled = exportBusy || !count;
@@ -3702,7 +3991,8 @@ input, textarea { -webkit-user-select: text; user-select: text; }
         const t = exportTarget(); if (!t) throw new Error('没有可导出的行程记录');
         if (resultEl) resultEl.textContent = '正在读取轨迹点…';
         await ensureTracks(t);
-        cv = buildTripPoster(t); name = 'leapmore-track-' + fileStamp(t.start) + '.png'; title = '轨迹长图';
+        if (resultEl) resultEl.textContent = '正在加载高德底图并生成长图…';
+        cv = await buildTripPoster(t); name = 'leapmore-track-' + fileStamp(t.start) + '.png'; title = '轨迹长图';
       }
       const dataUrl = cv.toDataURL('image/png');
       lastPoster = { dataUrl: dataUrl, name: name, w: cv.width, h: cv.height };
