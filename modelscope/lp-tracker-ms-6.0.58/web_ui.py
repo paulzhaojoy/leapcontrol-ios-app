@@ -584,6 +584,36 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   .pricing-msg { font-size: 12px; color: #4ade80; }
   .pricing-err { font-size: 12px; color: var(--accent-red); min-height: 18px; }
   .pricing-note { font-size: 11.5px; color: var(--text-sub); margin: 6px 0 10px; }
+  #vehicleModal .modal-box { max-width: 760px; }
+  .vm-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--border-soft); border-radius: 10px; background: rgba(255,255,255,0.035); margin-bottom: 14px; flex-wrap: wrap; }
+  .vm-head-title { font-size: 13.5px; font-weight: 700; }
+  .vm-head-sub { font-size: 11.5px; color: var(--text-sub); margin-top: 2px; }
+  .vm-badge { font-size: 11.5px; padding: 3px 9px; border-radius: 999px; background: rgba(245,158,11,0.14); color: #fbbf24; border: 1px solid rgba(245,158,11,0.3); }
+  .vm-badge.ok { background: rgba(0,200,83,0.14); color: #4ade80; border-color: rgba(0,200,83,0.32); }
+  .vm-section { margin-bottom: 15px; }
+  .vm-section-title { font-size: 12.5px; font-weight: 600; margin-bottom: 3px; }
+  .vm-section-sub { font-size: 11.5px; color: var(--text-sub); margin-bottom: 8px; }
+  .vm-grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .vm-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .vm-field { display: flex; flex-direction: column; gap: 5px; }
+  .vm-field label { font-size: 11.5px; color: var(--text-sub); }
+  .vm-field select, .vm-field input[type=number] { width: 100%; height: 32px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--border-strong); background: rgba(0,0,0,0.3); color: var(--text-main); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .vm-packs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: 9px; }
+  .vm-pack { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px; border-radius: 9px; border: 1px solid var(--border-soft); background: rgba(255,255,255,0.035); cursor: pointer; font-size: 12.5px; }
+  .vm-pack:hover { border-color: var(--border-strong); }
+  .vm-pack.on { border: 1.5px solid rgba(0,200,83,0.65); background: rgba(0,200,83,0.11); }
+  .vm-pack b { font-weight: 600; white-space: nowrap; }
+  .vm-eff { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 11px; border-radius: 8px; background: rgba(255,255,255,0.045); border: 1px solid var(--border-soft); font-size: 12px; }
+  .vm-eff input { width: 66px; height: 28px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--border-strong); background: rgba(0,0,0,0.3); color: var(--text-main); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+  .vm-preview { padding: 10px 12px; border-radius: 9px; background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.22); font-size: 12px; line-height: 1.65; color: var(--text-main); }
+  .vm-preview small { display: block; color: var(--text-sub); font-size: 11px; margin-bottom: 4px; }
+  .vm-options { display: flex; flex-direction: column; gap: 5px; font-size: 12px; margin: 12px 0; }
+  .vm-options label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+  .vm-options small { color: var(--text-sub); font-size: 11px; padding-left: 23px; }
+  .vm-actions { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 14px; }
+  .vm-msg { font-size: 12px; color: #4ade80; margin-right: auto; }
+  .vm-msg.err { color: var(--accent-red); }
+  @media (max-width: 620px) { .vm-grid3, .vm-grid2, .vm-packs { grid-template-columns: 1fr; } }
 
   .admin-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 13px; }
   .storage-panel {
@@ -708,6 +738,7 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
         <button id="btnOverlay" class="pill-btn" type="button">轨迹叠加</button>
         <button id="btnOfficialStats" class="pill-btn" type="button">官方统计</button>
         <button id="btnChargeModal" class="pill-btn" type="button">充电记录</button>
+        <button id="btnVehicleModal" class="pill-btn" type="button">车型管理</button>
         <button id="btnHealthModal" class="pill-btn" type="button">驻车/健康</button>
         <button id="btnAdminModal" class="pill-btn" type="button">运维管理</button>
         <button id="btnRefresh" class="pill-btn" type="button">刷新</button>
@@ -900,6 +931,17 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
       </div>
     </div>
     <div id="chargeModalBody" class="modal-body">加载中...</div>
+  </div>
+</div>
+
+<!-- 3a. 车型与电池容量管理弹窗 -->
+<div id="vehicleModal" class="modal-backdrop">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h3>🚗 车型管理 · 电池容量与充电效率</h3>
+      <button class="detail-close" data-close="vehicleModal" type="button">×</button>
+    </div>
+    <div id="vehicleModalBody" class="modal-body">加载中...</div>
   </div>
 </div>
 
@@ -4349,6 +4391,9 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
       addF("动态续航", dStart != null && dEnd != null ? dStart.toFixed(0) + " → " + dEnd.toFixed(0) + " km" : null);
       addF("CLTC 续航", e.cltc_start_km != null && e.cltc_end_km != null ? Number(e.cltc_start_km).toFixed(0) + " → " + Number(e.cltc_end_km).toFixed(0) + " km" : null);
       addF("补能速度", chargeNumTxt(e.replenish_speed_kmh, 1, " km/h"));
+      addF("电网取电量", e.grid_energy_kwh != null
+        ? Number(e.grid_energy_kwh).toFixed(2) + " kWh" + (e.charge_efficiency_pct != null ? "（效率 " + Number(e.charge_efficiency_pct).toFixed(1) + "%）" : "")
+        : null);
       addF("每公里成本", e.cost_per_km_cny != null ? Number(e.cost_per_km_cny).toFixed(3) + " 元/km" : null);
       addF("最高/最低/平均功率", (e.max_power_kw != null || e.min_power_kw != null || e.avg_power_kw != null)
         ? [chargeNumTxt(e.max_power_kw, 1, ""), chargeNumTxt(e.min_power_kw, 1, ""), chargeNumTxt(e.avg_power_kw, 1, "")].join(" / ") + " kW" : null);
@@ -4534,7 +4579,7 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
       const r = await apiFetch("./api/pricing");
       acPricingState = (r && r.pricing) ? r.pricing : null;
       $("pricingModalBody").innerHTML =
-        '<div class="pricing-note">仅适用于交流慢充；直流快充每个站点电价不同，请在每条充电记录展开区手填本次电价，系统按「充入电量 × 单价」计算费用。</div>'
+        '<div class="pricing-note">仅适用于交流慢充；直流快充每个站点电价不同，请在每条充电记录展开区手填本次电价。费用按「电池侧充入电量 ÷ 充电效率 × 单价」计算，充电效率可在「车型管理」中设置。</div>'
         + '<div class="pricing-row"><span style="min-width:70px;color:var(--text-sub)">交流计价</span>'
         + '<div class="pricing-seg" id="acModeSeg"><button data-mode="peak" type="button">峰谷电价</button><button data-mode="periods" type="button">分时电价</button></div></div>'
         + '<div id="acPeakEditor"><div class="pricing-row">'
@@ -4911,6 +4956,201 @@ _DASHBOARD_HTML_TEMPLATE = r"""<!DOCTYPE html>
   }
   $("btnAdminModal").addEventListener("click", openAdminModalAndRefresh);
   $("statStorageWrap").addEventListener("click", openAdminModalAndRefresh);
+
+  // ==================== 车型管理：车型/电池容量/充电效率 ====================
+  // 车型容量表移植自零控 App app/src/data/batteryPacks.ts（第三项为容量口径：标称/可用）
+  const VM_PACKS = {
+    "T03": { bev: [["200 km", 21.6, "标称"], ["310 km", 31.9, "标称"], ["403 km · 2023款起", 41.3, "标称"], ["403 km · 2020款", 36.5, "标称"], ["403 km · 2021款 38 kWh 电池", 38, "标称"], ["403 km · 2021款 41 kWh 电池", 41, "标称"]] },
+    "A05": { bev: [["405 km", 39.8, "标称"], ["510 km", 53, "标称"]] },
+    "A10": { bev: [["403 km", 39.8, "标称"], ["505 km", 53, "标称"]] },
+    "B01": { bev: [["430 km", 43.9, "标称"], ["550 km", 56.2, "标称"], ["650 km", 67.1, "标称"], ["590 km · 2027款", 60.8, "标称"], ["670 km · 2027款", 69.7, "标称"]] },
+    "B10": { bev: [["510 km · 2025款", 56.2, "标称"], ["600 km · 2025款", 67.1, "标称"], ["540 km · 2027款", 60.8, "标称"], ["610 km · 2027款", 69.7, "标称"]] },
+    "LAFA5": { bev: [["515 km · 2026款", 56.2, "标称"], ["605 km · 2026款", 67.1, "标称"], ["640 km · 2027款预售", 69.7, "标称"]] },
+    "C10": { bev: [["410 km · 2024款", 52.9, "标称"], ["530 km 后驱", 67, "可用"], ["605 km · 2026款", 74.9, "标称"], ["660 km · 2027款", 81.9, "标称"]], reev: [["210 km · 2024/2026款", 28.4, "标称"], ["290 km · 2027款", 38.7, "标称"]] },
+    "C11": { bev: [["515 km · 2024款", 69.2, "标称"], ["580 km 后驱 · 2024款", 78.5, "标称"], ["580 km 四驱", 89.97, "标称"], ["640 km · 2026/2027款", 81.9, "标称"]], reev: [["180/200 km · 2023/2024款", 30.1, "标称"], ["285/300 km · 2023/2024款", 43.74, "标称"], ["300 km · 2026/2027款", 41.7, "标称"]] },
+    "C16": { bev: [["520 km · 2024款", 67.7, "标称"], ["580 km · 2024/2026款", 74.9, "标称"], ["630 km · 2026/2027款", 81.9, "标称"]], reev: [["200 km · 2024/2026款", 28.4, "标称"], ["280 km · 2026款", 38.7, "标称"], ["280 km · 2027款", 38.9, "标称"]] },
+    "D19": { bev: [["620 km", 99.6, "标称"], ["680/720 km", 115, "标称"]], reev: [["400 km", 63.7, "标称"], ["500 km", 80.3, "标称"]] },
+    "D99": { bev: [["700 km", 115, "标称"]], reev: [["480 km", 80.3, "标称"]] },
+    "C01": { bev: [["525 km", 62.8, "标称"], ["625 km · 2024款", 78.5, "标称"], ["2022/2023款长续航", 78.54, "标称"], ["超长续航／四驱", 90, "标称"]], reev: [["216 km", 30.1, "标称"], ["316 km", 43.7, "标称"]] },
+    "S01": { bev: [["380 版", 35.6, "标称"], ["460 版", 48, "标称"]] }
+  };
+  let vmState = null;
+  function vmPacksFor(series, power) {
+    const fam = VM_PACKS[series] || {};
+    return fam[power] || [];
+  }
+  function vmNumber(v, min, max) {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= min && n <= max ? n : null;
+  }
+  function vmReadValues() {
+    const cap = vmNumber($("vmKwh") ? $("vmKwh").value : null, 10, 200);
+    const acEff = vmNumber($("vmAcEff") ? $("vmAcEff").value : null, 50, 100);
+    const dcEff = vmNumber($("vmDcEff") ? $("vmDcEff").value : null, 50, 100);
+    return { capacity: cap, acEff: acEff, dcEff: dcEff };
+  }
+  function vmValidate() {
+    const v = vmReadValues();
+    if (v.capacity === null) { $("vmMsg").className = "vm-msg err"; $("vmMsg").textContent = "请选择车型版本或手动填写 10–200 kWh 的电池容量"; return null; }
+    if (v.acEff === null || v.dcEff === null) { $("vmMsg").className = "vm-msg err"; $("vmMsg").textContent = "交流/直流充电效率须为 50%–100%"; return null; }
+    return { capacity: Math.round(v.capacity * 100) / 100, acEff: Math.round(v.acEff * 10) / 10, dcEff: Math.round(v.dcEff * 10) / 10 };
+  }
+  function vmUpdatePreview() {
+    const el = $("vmPreview");
+    if (!el || !vmState) return;
+    const v = vmReadValues();
+    if (v.acEff !== null) vmState.acEff = v.acEff;
+    if (v.dcEff !== null) vmState.dcEff = v.dcEff;
+    if (v.capacity !== null) vmState.capacity = v.capacity;
+    const acEff = v.acEff !== null ? v.acEff : 90;
+    const cap = v.capacity !== null ? v.capacity : vmState.capacity;
+    const exKwh = vmState.exampleKwh, exPrice = vmState.examplePrice;
+    const grid = exKwh * 100 / acEff;
+    const cost = grid * exPrice;
+    const oldCost = exKwh * exPrice;
+    const capNote = vmState.profile && vmState.profile.battery_capacity_kwh != null
+      ? "档案容量 " + Number(vmState.profile.battery_capacity_kwh).toFixed(1) + " kWh → " + cap.toFixed(2).replace(/0$/, "") + " kWh · "
+      : "容量 " + cap.toFixed(2).replace(/0$/, "") + " kWh · ";
+    el.innerHTML = "<small>保存后影响预览 · 以示例慢充 " + exKwh.toFixed(2) + " kWh（电池侧）、均价 ¥" + exPrice.toFixed(2) + " 为例</small>"
+      + capNote + "电网取电 <b>" + grid.toFixed(2) + " kWh</b>（含损耗 " + (grid - exKwh).toFixed(2) + " kWh）· 估算电费 <b>¥" + cost.toFixed(2) + "</b>"
+      + "（未校正 ¥" + oldCost.toFixed(2) + "；交流效率 " + acEff.toFixed(1) + "%）";
+  }
+  function vmRender() {
+    const s = vmState;
+    const packs = vmPacksFor(s.series, s.power);
+    const isManual = s.source === "manual";
+    const badge = s.profile && s.profile.battery_capacity_kwh != null
+      ? '<span class="vm-badge ok">已手动设置 ' + Number(s.profile.battery_capacity_kwh).toFixed(2).replace(/0$/, "") + ' kWh</span>'
+      : '<span class="vm-badge">当前：车型估算 ' + Number(s.estimatedCap).toFixed(1) + ' kWh</span>';
+    const packHtml = packs.length ? packs.map((p, i) => {
+      const on = !isManual && i === s.packIdx;
+      return '<div class="vm-pack' + (on ? ' on' : '') + '" data-pack="' + i + '"><span>' + escHtml(p[0]) + ' <small style="color:var(--text-sub)">' + p[2] + '容量</small></span><b>' + p[1] + ' kWh</b></div>';
+    }).join("") : '<div class="vm-section-sub">该车型组合未收录容量，请切换「手动填写」。</div>';
+    $("vehicleModalBody").innerHTML =
+      '<div class="vm-head"><div><div class="vm-head-title">车辆档案与能耗口径</div>'
+      + '<div class="vm-head-sub">VIN ' + escHtml(s.vin || "未绑定") + ' · 官方识别车系 ' + escHtml(s.carType || "未知") + ' · 保存后立即生效，无需重启</div></div>' + badge + '</div>'
+      + '<div class="vm-section"><div class="vm-section-title">车型与电池容量</div>'
+      + '<div class="vm-section-sub">容量表与零控 App 一致；未手动设置前仅按车系粗略估算，不区分续航版本</div>'
+      + '<div class="vm-grid3">'
+      + '<div class="vm-field"><label>车系</label><select id="vmSeries">' + Object.keys(VM_PACKS).map(k => '<option value="' + k + '"' + (k === s.series ? ' selected' : '') + '>' + k + '</option>').join("") + '</select></div>'
+      + '<div class="vm-field"><label>动力类型</label><select id="vmPower"><option value="bev"' + (s.power === "bev" ? ' selected' : '') + '>纯电</option><option value="reev"' + (s.power === "reev" ? ' selected' : '') + '>增程</option></select></div>'
+      + '<div class="vm-field"><label>容量来源</label><select id="vmSource"><option value="preset"' + (!isManual ? ' selected' : '') + '>按车型版本选择</option><option value="manual"' + (isManual ? ' selected' : '') + '>手动填写</option></select></div>'
+      + '</div><div id="vmPacks" class="vm-packs">' + packHtml + '</div>'
+      + '<div id="vmManual" class="vm-field" style="margin-top:9px;' + (isManual ? '' : 'display:none') + '"><label>手动容量 (kWh) · 范围 10–200，两位小数</label>'
+      + '<input id="vmKwh" type="number" min="10" max="200" step="0.01" value="' + s.capacity + '" style="max-width:180px"></div></div>'
+      + '<div class="vm-section"><div class="vm-section-title">充电效率</div>'
+      + '<div class="vm-section-sub">只用于把「电池侧充入电量」折算为「电网取电量」和电费；不改变充入电量、功率与百公里电耗；填 100% 即不校正</div>'
+      + '<div class="vm-grid2">'
+      + '<div class="vm-eff"><span>交流慢充</span><span><input id="vmAcEff" type="number" min="50" max="100" step="0.1" value="' + s.acEff + '"> %</span></div>'
+      + '<div class="vm-eff"><span>直流快充</span><span><input id="vmDcEff" type="number" min="50" max="100" step="0.1" value="' + s.dcEff + '"> %</span></div>'
+      + '</div></div>'
+      + '<div id="vmPreview" class="vm-preview"></div>'
+      + '<div class="vm-options"><label><input id="vmRecalc" type="checkbox"> 同时重算历史估算值（默认不勾，仅影响新采样）</label>'
+      + '<small>勾选后按新容量重算历史「ΔSOC × 容量」推算值；官方度数与手填实付金额不变</small></div>'
+      + '<div class="vm-actions"><span id="vmMsg" class="vm-msg"></span>'
+      + '<button class="pill-btn" data-close="vehicleModal" type="button">取消</button>'
+      + '<button id="vmSave" class="pricing-primary" type="button">保存档案</button></div>';
+    vmUpdatePreview();
+  }
+  $("btnVehicleModal").addEventListener("click", async function() {
+    $("vehicleModal").classList.add("open");
+    $("vehicleModalBody").textContent = "正在读取车辆档案...";
+    try {
+      const [st, profRes, ledger] = await Promise.all([
+        apiFetch("./api/status"),
+        apiFetch("./api/vehicle-profile"),
+        apiFetch("./api/charge-ledger?limit=200").catch(() => null)
+      ]);
+      statusData = st;
+      const sess = (st && st.session) || {};
+      const prof = (profRes && profRes.profile) || null;
+      const vin = (profRes && profRes.vin) || sess.vin || "";
+      const carType = String((prof && prof.model) || sess.car_type || "").toUpperCase();
+      const family = Object.keys(VM_PACKS).find(k => carType.indexOf(k) === 0) || "A10";
+      const power = prof && prof.power_type === "range_extender" ? "reev" : "bev";
+      const packs = vmPacksFor(family, power);
+      const matchIdx = prof && prof.battery_capacity_kwh != null
+        ? packs.findIndex(p => Math.abs(Number(p[1]) - Number(prof.battery_capacity_kwh)) < 0.05) : -1;
+      const manual = !!(prof && prof.battery_capacity_kwh != null && matchIdx < 0);
+      const single = packs.length === 1 ? 0 : -1;
+      const capacity = prof && prof.battery_capacity_kwh != null ? Number(prof.battery_capacity_kwh)
+        : (matchIdx >= 0 ? packs[matchIdx][1] : 53.0);
+      const cycles = (ledger && Array.isArray(ledger.cycles)) ? ledger.cycles : [];
+      const acCycle = cycles.find(c => !c.is_fast_charge && c.energy_kwh != null
+        && c.ext && (c.ext.auto_price_cny != null || c.ext.manual_price_cny != null));
+      const exKwh = acCycle ? Number(acCycle.energy_kwh) : 43.78;
+      const exPrice = acCycle ? Number(acCycle.ext.manual_price_cny != null ? acCycle.ext.manual_price_cny : acCycle.ext.auto_price_cny) : 0.47;
+      vmState = {
+        vin: vin, carType: sess.car_type || family, profile: prof, estimatedCap: 53.0,
+        series: family, power: power, source: manual ? "manual" : "preset",
+        packIdx: manual ? -1 : (matchIdx >= 0 ? matchIdx : single),
+        capacity: capacity,
+        acEff: prof && prof.ac_charge_efficiency_pct != null ? Number(prof.ac_charge_efficiency_pct) : 90,
+        dcEff: prof && prof.dc_charge_efficiency_pct != null ? Number(prof.dc_charge_efficiency_pct) : 92,
+        exampleKwh: exKwh > 0 ? exKwh : 43.78, examplePrice: exPrice > 0 ? exPrice : 0.47
+      };
+      vmRender();
+    } catch (err) {
+      $("vehicleModalBody").textContent = "读取失败：" + err.message;
+    }
+  });
+  $("vehicleModalBody").addEventListener("change", function(ev) {
+    if (!vmState) return;
+    const t = ev.target;
+    if (t.id === "vmSeries" || t.id === "vmPower") {
+      vmState.series = t.id === "vmSeries" ? t.value : vmState.series;
+      vmState.power = t.id === "vmPower" ? t.value : vmState.power;
+      const packs = vmPacksFor(vmState.series, vmState.power);
+      vmState.packIdx = packs.length === 1 ? 0 : -1;
+      vmState.capacity = vmState.packIdx >= 0 ? packs[0][1] : vmState.capacity;
+      vmRender();
+    } else if (t.id === "vmSource") {
+      vmState.source = t.value;
+      vmRender();
+    } else vmUpdatePreview();
+  });
+  $("vehicleModalBody").addEventListener("click", function(ev) {
+    const t = ev.target.closest(".vm-pack");
+    if (t && vmState) {
+      const p = vmPacksFor(vmState.series, vmState.power)[Number(t.dataset.pack)];
+      if (p) { vmState.packIdx = Number(t.dataset.pack); vmState.capacity = p[1]; vmRender(); }
+      return;
+    }
+    if (ev.target.id === "vmSave") vmSave();
+  });
+  $("vehicleModalBody").addEventListener("input", vmUpdatePreview);
+  async function vmSave() {
+    const v = vmValidate();
+    if (!v || !vmState) return;
+    const msg = $("vmMsg");
+    msg.className = "vm-msg";
+    msg.textContent = "正在保存...";
+    try {
+      const profile = Object.assign({}, vmState.profile || {}, {
+        updated_at_ms: Date.now(),
+        model: vmState.series,
+        power_type: vmState.power === "bev" ? "pure_electric" : "range_extender",
+        battery_capacity_kwh: v.capacity,
+        ac_charge_efficiency_pct: v.acEff,
+        dc_charge_efficiency_pct: v.dcEff
+      });
+      const saved = await apiFetch("./api/vehicle-profile/sync", { method: "POST", json: { vin: vmState.vin, profile: profile } });
+      let recalcMsg = "";
+      if ($("vmRecalc").checked) {
+        const rr = await apiFetch("./api/vehicle-profile/recalc", { method: "POST", json: { vin: vmState.vin, capacity_kwh: v.capacity } });
+        recalcMsg = "；已重算历史估算（充电 " + rr.charges + " / 行程 " + rr.trips + " / 驻车 " + rr.parked_drains + " 条）";
+      }
+      chargeLedgerCache = null;
+      chargeOpenIds.clear();
+      vmState.profile = saved && saved.profile ? saved.profile : profile;
+      msg.textContent = "已保存" + recalcMsg;
+      reloadAllData(true);
+      setTimeout(() => $("vehicleModal").classList.remove("open"), 900);
+    } catch (err) {
+      msg.className = "vm-msg err";
+      msg.textContent = "保存失败：" + err.message;
+    }
+  }
   function closeOfficialStatsModal() {
     $("officialStatsModal").classList.remove("open");
     $("officialStatsFrame").src = "about:blank";

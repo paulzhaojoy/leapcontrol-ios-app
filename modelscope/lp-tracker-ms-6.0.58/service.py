@@ -581,6 +581,21 @@ class TrackerService:
             raise ValueError("缺少车辆 VIN，且服务端尚未绑定默认车辆")
         return self.db.sync_vehicle_profile(vin=effective_vin, profile=profile)
 
+    def recalc_vehicle_history(
+        self,
+        vin: Optional[str] = None,
+        capacity_kwh: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        effective_vin = self._resolve_vin(vin)
+        if not effective_vin:
+            raise ValueError("缺少车辆 VIN，且服务端尚未绑定默认车辆")
+        if capacity_kwh is None:
+            prof = self.db.get_vehicle_profile(vin=effective_vin) or {}
+            capacity_kwh = prof.get("battery_capacity_kwh") if isinstance(prof, dict) else None
+        if capacity_kwh is None:
+            raise ValueError("尚未设置电池容量，无法重算历史估算值")
+        return self.db.recalc_estimated_history(vin=effective_vin, capacity_kwh=capacity_kwh)
+
     def list_parked_drains(self, vin: Optional[str] = None, limit: int = 100) -> Dict[str, Any]:
         effective_vin = self._resolve_vin(vin)
         if not effective_vin:

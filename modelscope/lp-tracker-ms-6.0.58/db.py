@@ -666,6 +666,7 @@ class TrackerDatabase:
         self._active_trip_by_vin: Dict[str, Optional[Dict[str, Any]]] = {}
         self._last_point_by_trip_id: Dict[int, Optional[Dict[str, Any]]] = {}
         self._profile_cap_by_vin: Dict[str, Optional[float]] = {}
+        self._profile_eff_by_vin: Dict[tuple, float] = {}
         self._has_pending_ec_by_vin: Dict[str, bool] = {}
         self._sqlite_file_path: Optional[str] = None
 
@@ -2089,7 +2090,14 @@ class TrackerDatabase:
                             ext = {}
                         price = self._cycle_price_per_kwh({"is_fast_charge": cr["is_fast_charge"], "ext": ext})
                         if price is not None:
-                            prices_by_vin.setdefault(str(cr["vin"]), []).append((int(cr["start_time_ms"]), float(price)))
+                            eff = ext.get("charge_efficiency_pct")
+                            try:
+                                eff = float(eff) if eff is not None else None
+                            except (TypeError, ValueError):
+                                eff = None
+                            if eff is None or not (50.0 <= eff <= 100.0):
+                                eff = self.get_charge_efficiency(str(cr["vin"]), bool(cr["is_fast_charge"]))
+                            prices_by_vin.setdefault(str(cr["vin"]), []).append((int(cr["start_time_ms"]), float(price), eff))
                 except Exception:
                     prices_by_vin = {}
                 finally:
@@ -2097,14 +2105,14 @@ class TrackerDatabase:
             for row in rows:
                 official = [float(row[k]) for k in ("driver_ec_kwh", "ac_ec_kwh", "other_ec_kwh") if row.get(k) is not None]
                 est_kwh = round(sum(official), 2) if official else row.get("energy_kwh")
-                last_price = None
-                for p_time, p_val in prices_by_vin.get(str(row.get("vin") or ""), []):
+                last_price, last_eff = None, None
+                for p_time, p_val, p_eff in prices_by_vin.get(str(row.get("vin") or ""), []):
                     if p_time <= int(row.get("start_time_ms") or 0):
-                        last_price = p_val
+                        last_price, last_eff = p_val, p_eff
                         break
                 row["est_cost_cny"] = (
-                    round(float(est_kwh) * last_price, 2)
-                    if (est_kwh is not None and float(est_kwh) > 0 and last_price is not None) else None
+                    round(float(est_kwh) * 100.0 / last_eff * last_price, 2)
+                    if (est_kwh is not None and float(est_kwh) > 0 and last_price is not None and last_eff) else None
                 )
             return rows
 
@@ -3506,12 +3514,20 @@ class TrackerDatabase:
                     raise ValueError("无法按电价计算本次费用")
                 for key in ("manual_price_cny", "manual_cost_cny"):
                     ext.pop(key, None)
+                eff = self.get_charge_efficiency(clean_vin, bool(cycle.get("is_fast_charge")))
+                grid_kwh = float(cycle["energy_kwh"]) * 100.0 / eff
+                ext["charge_efficiency_pct"] = eff
+                ext["grid_energy_kwh"] = round(grid_kwh, 2)
                 ext["auto_price_cny"] = avg
-                ext["cost_cny"] = round(float(cycle["energy_kwh"]) * avg, 2)
+                ext["cost_cny"] = round(grid_kwh * avg, 2)
                 ext["price_source"] = "auto"
             else:
+                eff = self.get_charge_efficiency(clean_vin, bool(cycle.get("is_fast_charge")))
+                grid_kwh = float(cycle["energy_kwh"]) * 100.0 / eff
+                ext["charge_efficiency_pct"] = eff
+                ext["grid_energy_kwh"] = round(grid_kwh, 2)
                 ext["manual_price_cny"] = round(price, 3)
-                ext["manual_cost_cny"] = round(float(cycle["energy_kwh"]) * price, 2)
+                ext["manual_cost_cny"] = round(grid_kwh * price, 2)
                 ext["cost_cny"] = ext["manual_cost_cny"]
                 ext["price_source"] = "manual"
             cur.execute(
@@ -3860,14 +3876,25 @@ class TrackerDatabase:
             self.derive_charge_cycle_fields(cycles, nominal_capacity_kwh=nominal_kwh)
             for cycle in cycles:
                 ext = dict(cycle.get("ext") or {})
+                is_dc = bool(cycle.get("is_fast_charge"))
+                eff = self.get_charge_efficiency(clean_vin, is_dc)
+                grid_kwh = (
+                    float(cycle["energy_kwh"]) * 100.0 / eff
+                    if cycle.get("energy_kwh") is not None else None
+                )
+                ext["charge_efficiency_pct"] = eff
+                if grid_kwh is not None:
+                    ext["grid_energy_kwh"] = round(grid_kwh, 2)
+                else:
+                    ext.pop("grid_energy_kwh", None)
                 if ext.get("manual_price_cny") is not None:
                     ext["cost_cny"] = ext.get("manual_cost_cny")
                     ext["price_source"] = "manual"
-                elif not cycle.get("is_fast_charge"):
+                elif not is_dc:
                     avg = self.ac_price_for_window(effective_ac, cycle["start_time_ms"], cycle["end_time_ms"])
                     if avg is not None:
                         ext["auto_price_cny"] = avg
-                        ext["cost_cny"] = round(float(cycle["energy_kwh"]) * avg, 2)
+                        ext["cost_cny"] = round(grid_kwh * avg, 2) if grid_kwh is not None else None
                         ext["price_source"] = "auto"
                 else:
                     ext["price_source"] = "unset"
@@ -4394,6 +4421,16 @@ class TrackerDatabase:
             3.0,
             20.0,
         )
+        ac_eff = cls._clean_opt_float(
+            raw.get("ac_charge_efficiency_pct") if raw.get("ac_charge_efficiency_pct") is not None else raw.get("acChargeEfficiencyPct"),
+            50.0,
+            100.0,
+        )
+        dc_eff = cls._clean_opt_float(
+            raw.get("dc_charge_efficiency_pct") if raw.get("dc_charge_efficiency_pct") is not None else raw.get("dcChargeEfficiencyPct"),
+            50.0,
+            100.0,
+        )
         nick_explicit_raw = (
             raw.get("nickname_explicit")
             if raw.get("nickname_explicit") is not None
@@ -4408,6 +4445,8 @@ class TrackerDatabase:
             "nickname": _s("nickname", "nickname", 32),
             "nickname_explicit": bool(int(nick_explicit_raw) if isinstance(nick_explicit_raw, (int, float)) else nick_explicit_raw),
             "battery_capacity_kwh": round(battery_cap, 2) if battery_cap is not None else None,
+            "ac_charge_efficiency_pct": round(ac_eff, 1) if ac_eff is not None else None,
+            "dc_charge_efficiency_pct": round(dc_eff, 1) if dc_eff is not None else None,
             "fuel_tank_liters": round(fuel_tank, 1) if fuel_tank is not None else None,
             "fuel_price": round(fuel_price, 2) if fuel_price is not None else None,
         }
@@ -4452,6 +4491,25 @@ class TrackerDatabase:
             self._profile_cap_by_vin[clean_vin] = cap
         return cap
 
+    def get_charge_efficiency(self, vin: str, is_fast_charge: bool = False) -> float:
+        """读取车辆档案中的交流/直流充电效率（百分比）；未设置时沿用零控 App 默认值 90% / 92%。"""
+        clean_vin = (vin or "").strip()
+        default_eff = 92.0 if is_fast_charge else 90.0
+        if not clean_vin:
+            return default_eff
+        cache_key = (clean_vin, bool(is_fast_charge))
+        with self._lock:
+            if cache_key in self._profile_eff_by_vin:
+                return self._profile_eff_by_vin[cache_key]
+        prof = self.get_vehicle_profile(clean_vin)
+        field = "dc_charge_efficiency_pct" if is_fast_charge else "ac_charge_efficiency_pct"
+        val = prof.get(field) if isinstance(prof, dict) else None
+        eff = self._clean_opt_float(val, 50.0, 100.0)
+        result = round(eff, 1) if eff is not None else default_eff
+        with self._lock:
+            self._profile_eff_by_vin[cache_key] = result
+        return result
+
     def sync_vehicle_profile(self, vin: str, profile: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         clean_vin = (vin or "").strip()
         if not clean_vin:
@@ -4480,7 +4538,9 @@ class TrackerDatabase:
                 # 仅当客户端显式标明 nickname_explicit=True 时才允许用 "" 清空云端已有昵称，防止新手机确认动力类型时误清空车主昵称
                 merged_profile = dict(clean_inc)
                 if stored is not None:
-                    for opt_key in ("model_year", "power_type", "model", "color", "battery_capacity_kwh", "fuel_tank_liters", "fuel_price"):
+                    for opt_key in ("model_year", "power_type", "model", "color", "battery_capacity_kwh",
+                                    "ac_charge_efficiency_pct", "dc_charge_efficiency_pct",
+                                    "fuel_tank_liters", "fuel_price"):
                         if not merged_profile.get(opt_key) and stored.get(opt_key):
                             merged_profile[opt_key] = stored[opt_key]
                     if (not merged_profile.get("nickname")) and (not merged_profile.get("nickname_explicit")) and stored.get("nickname"):
@@ -4513,7 +4573,82 @@ class TrackerDatabase:
                     if prof_res.get("battery_capacity_kwh") is not None
                     else None
                 )
+                self._profile_eff_by_vin.pop((clean_vin, False), None)
+                self._profile_eff_by_vin.pop((clean_vin, True), None)
         return result
+
+    def recalc_estimated_history(self, vin: str, capacity_kwh: float) -> Dict[str, Any]:
+        """按新电池容量重算历史「ΔSOC × 容量」估算值；官方度数与手填实付金额保持不变。"""
+        clean_vin = (vin or "").strip()
+        cap = self._clean_opt_float(capacity_kwh, 10.0, 200.0)
+        if not clean_vin or cap is None:
+            return {"vin": clean_vin, "charges": 0, "trips": 0, "parked_drains": 0}
+
+        def _exec(conn: Any) -> Dict[str, Any]:
+            cur = conn.cursor()
+            charges = 0
+            cur.execute(
+                self._sql(
+                    "SELECT id, start_soc, end_soc, is_fast_charge, ext_json FROM charge_cycles "
+                    "WHERE vin = %s AND energy_estimated = 1 AND start_soc IS NOT NULL AND end_soc IS NOT NULL "
+                    "AND end_soc > start_soc"
+                ),
+                (clean_vin,),
+            )
+            for row in cur.fetchall():
+                new_kwh = round((float(row["end_soc"]) - float(row["start_soc"])) / 100.0 * cap, 2)
+                if new_kwh <= 0:
+                    continue
+                ext: Dict[str, Any] = {}
+                try:
+                    loaded = json.loads(row["ext_json"] or "{}")
+                    if isinstance(loaded, dict):
+                        ext = loaded
+                except Exception:
+                    ext = {}
+                if ext.get("price_source") == "auto" and ext.get("auto_price_cny") is not None:
+                    eff = self.get_charge_efficiency(clean_vin, bool(row["is_fast_charge"]))
+                    ext["cost_cny"] = round(new_kwh * 100.0 / eff * float(ext["auto_price_cny"]), 2)
+                cur.execute(
+                    self._sql("UPDATE charge_cycles SET energy_kwh = %s, ext_json = %s WHERE id = %s"),
+                    (new_kwh, json.dumps(ext, ensure_ascii=False, separators=(",", ":")), row["id"]),
+                )
+                charges += 1
+
+            cur.execute(
+                self._sql(
+                    "SELECT id, start_soc, end_soc FROM trips WHERE vin = %s "
+                    "AND driver_ec_kwh IS NULL AND ac_ec_kwh IS NULL AND other_ec_kwh IS NULL "
+                    "AND energy_kwh IS NOT NULL AND start_soc IS NOT NULL AND end_soc IS NOT NULL "
+                    "AND start_soc > end_soc"
+                ),
+                (clean_vin,),
+            )
+            trip_rows = cur.fetchall()
+            for row in trip_rows:
+                new_kwh = round((float(row["start_soc"]) - float(row["end_soc"])) / 100.0 * cap, 2)
+                if new_kwh > 0:
+                    cur.execute(self._sql("UPDATE trips SET energy_kwh = %s WHERE id = %s"), (new_kwh, row["id"]))
+
+            cur.execute(
+                self._sql(
+                    "SELECT id, start_soc, end_soc FROM parked_drain_logs "
+                    "WHERE vin = %s AND start_soc IS NOT NULL AND end_soc IS NOT NULL AND start_soc > end_soc"
+                ),
+                (clean_vin,),
+            )
+            drain_rows = cur.fetchall()
+            for row in drain_rows:
+                new_kwh = round((float(row["start_soc"]) - float(row["end_soc"])) / 100.0 * cap, 2)
+                if new_kwh > 0:
+                    cur.execute(
+                        self._sql("UPDATE parked_drain_logs SET energy_kwh = %s WHERE id = %s"), (new_kwh, row["id"])
+                    )
+            cur.close()
+            return {"vin": clean_vin, "capacity_kwh": cap, "charges": charges,
+                    "trips": len(trip_rows), "parked_drains": len(drain_rows)}
+
+        return self._run_with_retry(_exec)
 
     def record_parked_drain(
         self,

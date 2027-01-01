@@ -139,6 +139,11 @@ class VehicleProfileSyncRequest(BaseModel):
     profile: Optional[Dict[str, Any]] = None
 
 
+class VehicleProfileRecalcRequest(BaseModel):
+    vin: str = ""
+    capacity_kwh: Optional[float] = None
+
+
 class TrackOverlayRequest(BaseModel):
     trip_ids: List[int] = []
     max_points: int = Field(default=30000, ge=1, le=30000)
@@ -449,6 +454,13 @@ def build_fastapi_app(service: TrackerService) -> FastAPI:
     def api_sync_vehicle_profile(req: VehicleProfileSyncRequest) -> Dict[str, Any]:
         try:
             return service.sync_vehicle_profile(vin=req.vin, profile=req.profile)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/vehicle-profile/recalc", dependencies=[Depends(require_secret)])
+    def api_recalc_vehicle_history(req: VehicleProfileRecalcRequest) -> Dict[str, Any]:
+        try:
+            return service.recalc_vehicle_history(vin=req.vin, capacity_kwh=req.capacity_kwh)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

@@ -11,6 +11,7 @@
 - `service.py`：`get_official_charges` 新增 `pending` / `pending_count`——官方列表非空时，把本地账本中与官方记录无 ≥60s 重叠的充电单独列出（`source=local_ledger_pending`，含起止 / 类型 / 账本电量 / SOC），供前端标注「待官方归档」，官方归档后自动并入 items 对账。
 - `web_ui.py` 官方统计「官方充电记录」页：在官方表下方新增「待官方归档（本地账本）」提示与明细表（充电时间 / 时长 / 类型 / 账本电量 / SOC 变化 / 状态），说明官方次日归档、立即补采无法提前、归档后自动并入；状态栏显示「官方充电 N 条（另 M 条待官方归档）」。
 - 服务版本常量与 `tracker-version.json` 升为 6.0.58。
+- **同日补充 · 车型管理入口**：顶栏新增「车型管理」弹窗，移植零控 App `app/src/data/batteryPacks.ts` 车型容量表（车系/动力类型/续航版本/标称与可用容量标签），支持手动填写 10–200 kWh；新增 `ac_charge_efficiency_pct` / `dc_charge_efficiency_pct`（默认 90% / 92%，50–100%），电费与行程预估费用改为按 `电池侧电量 ÷ 效率 × 单价`（与零控 App `charges.ts` 一致），充电明细新增「电网取电量」；`db.py` 新增 `get_charge_efficiency()` 与 `recalc_estimated_history()`，`app.py` / `service.py` 新增 `POST /api/vehicle-profile/recalc`，默认仅影响新采样，勾选历史重算时只重算 ΔSOC 估算部分、不动官方度数与手填实付金额。
 
 ## 6.0.57（2026-12-31）修复驻车实时掉电监控在插枪预约/已充满时消失，弹窗实时卡片常显并自动刷新
 - 根因：`poller.py` 的 `_observe_parked_drain` 把 `charge_state in (1, 2, 4, 6)`（充电中 / 已充满 / 预约充电等待 / 放电）统一按「开始充电」处理并清除驻车观察基线；插枪预约充电（如 22 点开始）时车辆仍在静置掉电，但 watch 被清掉导致 `/api/parked-drains/live` 返回 `active:false`，`web_ui.py` 6.0.55 弹窗仅在 `active && watch` 时渲染实时卡片，卡片因此整块不显示。
