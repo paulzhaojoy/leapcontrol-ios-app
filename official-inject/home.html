@@ -992,6 +992,90 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .cd .cc-legend .tc-leg { height: 28px; }
 .stats-empty { padding: 16px 0 6px; font-size: 12px; color: var(--weak); text-align: center; }
 
+/* ================= 行程详情：高德真实底图 + 车速五档 ================= */
+.td { background: #dfe6ec; }
+.td-map { overflow: hidden; touch-action: none; }
+.td-tiles { position: absolute; inset: 0; background: #dfe6ec; }
+.td-tiles img { position: absolute; display: block; max-width: none; pointer-events: none; user-select: none; -webkit-user-drag: none; }
+.td-tiles.soft img { filter: saturate(.72) brightness(1.04) contrast(.94); }
+.td-tiles.satellite img { filter: brightness(.94); }
+.td-route-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; z-index: 1; }
+.td-map-pan { position: absolute; inset: 0; z-index: 2; touch-action: none; }
+.td-map-msg { position: absolute; left: 50%; top: 44%; transform: translate(-50%, -50%); z-index: 3;
+  padding: 9px 14px; border-radius: 10px; background: rgba(19, 25, 31, .84); color: #fff; font-size: 12px; font-weight: 600; }
+.td-map-tip { position: absolute; z-index: 5; transform: translate(-50%, -100%); white-space: nowrap;
+  padding: 5px 9px; border-radius: 8px; background: rgba(19, 25, 31, .9); color: #fff; font-size: 11px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.td-legend i { width: 72px; background: linear-gradient(90deg, #ef4444 0 20%, #f59e0b 20% 40%, #22c55e 40% 60%, #16a34a 60% 80%, #15803d 80% 100%); }
+.td-tools { position: absolute; right: 56px; top: 186px; z-index: 6; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+.td-tools[hidden] { display: none; }
+.td-zoom { display: flex; width: 38px; border-radius: 12px; overflow: hidden; background: rgba(19, 25, 31, .88); box-shadow: 0 4px 12px rgba(0, 0, 0, .25); }
+.td-zoom button { flex: 1; height: 36px; color: #fff; font-size: 19px; line-height: 36px; text-align: center; }
+.td-zoom button + button { border-top: 1px solid rgba(255, 255, 255, .14); }
+.td-tool-btn { padding: 7px 10px; border-radius: 12px; background: rgba(19, 25, 31, .88); color: #fff; font-size: 11px; font-weight: 650; white-space: nowrap; box-shadow: 0 4px 12px rgba(0, 0, 0, .25); }
+
+/* 同步诊断长 JSON 换行，避免整页横向滚动 */
+.sync-layer, .sync-layer .sheet, .sync-diag, .diag-body, .cfg-box, .cfg-body, .sync-status, .sync-txt { max-width: 100%; overflow-x: hidden; }
+.diag-body { overflow-wrap: anywhere; word-break: break-word; }
+.diag-body b { display: block; overflow-wrap: anywhere; }
+.diag-body code { display: block; white-space: normal; overflow-wrap: anywhere; word-break: break-all; max-width: 100%; padding: 6px 8px; margin-top: 4px; }
+.cfg-body, .cfg-field, .cfg-field input { min-width: 0; box-sizing: border-box; }
+
+/* ================= 统计卡片网格 / 编辑 / 卡片库 ================= */
+.statspage .s-head { align-items: center; }
+.s-head-right { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.s-head-right span { font-size: 11px; color: var(--weak); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.s-edit-btn { flex: none; padding: 5px 11px; border-radius: 9px; background: var(--card2); border: 1px solid var(--line2); color: var(--brand-ink); font-size: 12px; font-weight: 700; }
+.s-edit-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; padding: 8px 11px; border-radius: 12px; background: var(--card2); border: 1px solid var(--line2); font-size: 11.5px; color: var(--sub); }
+.s-edit-bar[hidden] { display: none; }
+.s-edit-bar span { flex: 1; }
+.s-edit-bar button { padding: 5px 10px; border-radius: 8px; background: var(--brand-soft); color: var(--brand-ink); font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.energy-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ecard { position: relative; grid-column: span 3; min-width: 0; background: var(--card); border: 1px solid var(--line2); border-radius: 16px; box-shadow: var(--shadow); }
+.ecard.sm { grid-column: span 1; }
+.ecard.editing { touch-action: pan-y; }
+.ecard.dragging { opacity: .88; z-index: 20; box-shadow: 0 10px 26px rgba(0, 0, 0, .35); }
+.ecard.drop-target { outline: 2px dashed var(--brand); outline-offset: 2px; }
+.ecard-del { position: absolute; right: -5px; top: -5px; z-index: 3; width: 22px; height: 22px; border-radius: 50%; background: #ef4444; color: #fff; font-size: 16px; font-weight: 700; line-height: 20px; text-align: center; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+.sm-card { padding: 12px 11px 11px; min-height: 116px; display: flex; flex-direction: column; }
+.sm-head { display: flex; align-items: center; gap: 3px; color: var(--sub); font-size: 10px; font-weight: 650; line-height: 1.25; }
+.sm-ic { display: flex; flex: none; color: var(--weak); }
+.sm-ic .ic { font-size: 13px; }
+.sm-label { min-width: 0; }
+.sm-val { margin-top: auto; padding-top: 8px; font-size: 22px; font-weight: 800; letter-spacing: -.03em; line-height: 1.15; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sm-val small { font-size: 10px; font-weight: 600; color: var(--weak); margin-left: 2px; letter-spacing: 0; }
+.sm-note { margin-top: 6px; font-size: 10px; line-height: 1.35; color: var(--weak); }
+.sm-note:empty { display: none; }
+.card-lib-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 0 14px 18px; overflow-y: auto; }
+.lib-item { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 10px 10px; border-radius: 12px; background: var(--card2); border: 1px solid var(--line2); color: var(--text); font-size: 12px; font-weight: 600; text-align: left; }
+.lib-item:disabled { opacity: .45; }
+.lib-item > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-ic { display: flex; color: var(--brand-ink); flex: none; }
+.lib-ic .ic { font-size: 15px; }
+.lib-plus { font-size: 16px; color: var(--weak); font-weight: 500; }
+#statsLibSeg { margin: 0 14px 12px; }
+
+/* 里程与能耗（对齐零控 App Trend 卡） */
+.tr-card { padding: 15px 14px 13px; }
+.tr-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.tr-title { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 750; color: var(--text); }
+.tr-title .ic { font-size: 16px; color: var(--sub); }
+.tr-ctl { display: flex; align-items: center; gap: 6px; }
+.tr-ctl .seg { margin: 0; padding: 2px; }
+.tr-ctl .seg button { padding: 5px 9px; font-size: 11px; }
+.tr-style { width: 28px; height: 28px; border-radius: 8px; background: var(--card2); color: var(--sub); display: flex; align-items: center; justify-content: center; }
+.tr-style .ic { font-size: 15px; }
+.tr-overview { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 11px 0 4px; }
+.tr-big { font-size: 27px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.tr-big small { font-size: 11px; font-weight: 600; color: var(--weak); margin-left: 3px; }
+.tr-chips { display: flex; gap: 4px; }
+.tr-chips button { padding: 4px 7px; border-radius: 7px; font-size: 11px; color: var(--weak); }
+.tr-chips button.on { background: var(--brand-soft); color: var(--brand-ink); font-weight: 700; }
+.tr-wrap { width: 100%; }
+.tr-wrap svg { display: block; width: 100%; height: auto; overflow: visible; }
+.tr-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 11px; color: var(--weak); font-variant-numeric: tabular-nums; }
+.tr-foot span:last-child { color: var(--text); font-weight: 650; }
+.tr-note { margin-top: 7px; font-size: 10.5px; color: var(--weak); }
+
 </style>
 </head>
 <body>
@@ -1119,97 +1203,38 @@ input, textarea { -webkit-user-select: text; user-select: text; }
       <!-- ===== 统计页 ===== -->
       <div class="zpage" id="pageStats" hidden>
         <div class="statspage">
-          <div class="s-head"><h1>统计</h1><span id="statsSub">魔搭云端记录</span></div>
-
-          <div class="s-card">
-            <div class="s-top">
-              <div>
-                <div class="k" id="monthK">本月行驶 · 本月逐日</div>
-                <div class="s-big" id="monthBig">—<span>km</span></div>
-                <div class="s-big-sub" id="monthSub">—</div>
-              </div>
-              <span class="chip" id="monthChip">—</span>
-            </div>
-            <div class="chart" id="monthChart">
-              <div class="bars" id="monthBars"></div>
-              <div class="chart-tip" id="monthTip"></div>
-              <div class="chart-axis" id="monthAxis"><span></span><span></span><span></span></div>
+          <div class="s-head">
+            <h1>统计</h1>
+            <div class="s-head-right">
+              <span id="statsSub">魔搭云端记录</span>
+              <button type="button" class="s-edit-btn" id="btnStatsEdit" aria-label="编辑统计卡片">编辑</button>
             </div>
           </div>
-
-          <div class="s-card">
-            <div class="s-metrics" style="margin-top:0;padding-top:0;border-top:0">
-              <div><span>本周行驶</span><b id="weekKmBig">—<small>km</small></b></div>
-              <div><span>平均能耗</span><b id="weekEffBig">—<small>kWh/100km</small></b></div>
-              <div class="green"><span>能耗排名</span><b id="weekRankBig">—<small>%</small></b></div>
-            </div>
-            <div class="s-big-sub" id="rankNote" style="margin-top:8px;color:var(--weak)">—</div>
+          <div class="s-edit-bar" id="statsEditBar" hidden>
+            <span>长按卡片排序</span>
+            <button type="button" id="btnStatsAdd">+ 添加卡片</button>
+            <button type="button" id="btnStatsDone">完成</button>
           </div>
-
-          <div class="s-card">
-            <div class="s-top">
-              <div>
-                <div class="k">近 6 周</div>
-                <div class="s-big" id="trendBig">—<span>km</span></div>
-              </div>
-              <div class="seg" id="trendSeg" style="margin-bottom:0">
-                <button class="on" data-metric="km">里程</button>
-                <button data-metric="kwh">耗电</button>
-                <button data-metric="per">能耗</button>
-              </div>
-            </div>
-            <div class="trend-wrap" id="trendWrap">
-              <svg id="trendSvg" viewBox="0 0 320 122"></svg>
-              <div class="chart-tip hide-arrow" id="trendTip"></div>
-            </div>
-            <div class="trend-hint" id="trendHint">每周里程 · 点按数据点查看数值</div>
-          </div>
-
-          <div class="s-card">
-            <div class="s-top">
-              <div>
-                <div class="k" id="weekLabel">上周</div>
-                <div class="s-big" id="weekBig">—<span>km</span></div>
-              </div>
-              <div class="seg" id="weekSeg" style="margin-bottom:0">
-                <button class="on" data-week="last">上周</button>
-                <button data-week="prev">上月</button>
-              </div>
-            </div>
-            <div class="chart" id="weekChart">
-              <div class="bars" id="weekBars"></div>
-              <div class="chart-tip" id="weekTip"></div>
-              <div class="chart-axis" id="weekAxis"></div>
-            </div>
-          </div>
-
-          <div class="s-card">
-            <div class="s-top"><div class="k">累计</div><small id="cumRange">交付以来</small></div>
-            <div class="cum">
-              <div><span>累计天数</span><b id="cumDays">—<small>天</small></b><i>交付以来</i></div>
-              <div><span>累计里程</span><b id="cumKm">—<small>km</small></b><i>车辆总里程</i></div>
-              <div><span>累计能耗</span><b id="cumKwh">—<small>kWh</small></b><i>交付以来</i></div>
-            </div>
-          </div>
-
-          <div class="s-card">
-            <div class="s-top"><div class="k">上周能耗构成</div><small id="donutRange">—</small></div>
-            <div class="donut-wrap">
-              <div class="donut-box">
-                <svg viewBox="0 0 120 120" id="donutSvg"></svg>
-                <div class="donut-center"><b id="donutBig">—<small>kWh</small></b><span id="donutSub">总耗电</span></div>
-              </div>
-              <div class="legend" id="legend">
-                <button data-seg="0" class="on"><i class="sw" style="background:#34d399"></i><span class="lg-name">行车</span><b id="leg0">—</b></button>
-                <button data-seg="1"><i class="sw" style="background:#60a5fa"></i><span class="lg-name">空调</span><b id="leg1">—</b></button>
-                <button data-seg="2"><i class="sw" style="background:#fbbf24"></i><span class="lg-name">其他</span><b id="leg2">—</b></button>
-              </div>
-            </div>
-            <div class="s-big-sub" id="donutNote" style="margin-top:10px;color:var(--weak)">—</div>
-          </div>
+          <div class="energy-grid" id="statsGrid"></div>
+          <div class="stats-empty" id="statsEmpty" hidden>还没有统计卡片，点「编辑」添加</div>
         </div>
       </div>
 
+      <div class="sync-layer" id="statsLibLayer">
+        <div class="sync-scrim" id="statsLibScrim"></div>
+        <div class="sheet" id="statsLibSheet">
+          <div class="sheet-grab"></div>
+          <div class="sheet-head">
+            <h3>添加统计卡片</h3>
+            <button class="sheet-close" id="statsLibClose" aria-label="关闭"><svg class="ic"><use href="#i-x"/></svg></button>
+          </div>
+          <div class="seg" id="statsLibSeg">
+            <button class="on" data-sgroup="small">小号 1×1</button>
+            <button data-sgroup="chart">图表与明细</button>
+          </div>
+          <div class="card-lib-grid" id="statsLibGrid"></div>
+        </div>
+      </div>
 
       <!-- 首次加载占位 -->
       <div class="loading-view" id="loadingView" hidden>
@@ -1551,6 +1576,14 @@ input, textarea { -webkit-user-select: text; user-select: text; }
     });
     route.sort((a, b) => a.at - b.at);
     telemetry.sort((a, b) => a.at - b.at);
+    const speedByAt = new Map();
+    telemetry.forEach(s => { if (s.speed != null) speedByAt.set(s.at, s.speed); });
+    let prev = null;
+    route.forEach(p => {
+      p.speed = speedByAt.has(p.at) ? speedByAt.get(p.at) : null;
+      p.gapBefore = prev && (p.at - prev.at > 300000 || haversineKm(prev.lat, prev.lon, p.lat, p.lon) > 2);
+      prev = p;
+    });
     return { route: route, telemetry: telemetry };
   }
 
@@ -2257,65 +2290,274 @@ input, textarea { -webkit-user-select: text; user-select: text; }
     return mx;
   }
 
-  function buildRouteMapSvg(t) {
+  /* ===== 高德真实底图 + 车速五档着色（对齐零控 App speedScale.ts / AmapView.tsx） ===== */
+  const SPEED_COLORS = ['#ef4444', '#f59e0b', '#22c55e', '#16a34a', '#15803d'];
+  function speedColor(speed) {
+    if (speed == null || !isFinite(speed)) return null;
+    if (speed > 95) return SPEED_COLORS[4];
+    if (speed >= 55) return SPEED_COLORS[3];
+    if (speed >= 30) return SPEED_COLORS[2];
+    if (speed >= 15) return SPEED_COLORS[1];
+    return SPEED_COLORS[0];
+  }
+  const TILE_SIZE = 256;
+  function lpProject(lat, lon, z) {
+    const scale = TILE_SIZE * Math.pow(2, z);
+    const sin = Math.sin(Math.max(-85.0511, Math.min(85.0511, lat)) * Math.PI / 180);
+    return { x: (lon + 180) / 360 * scale, y: (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * scale };
+  }
+  function amapTileUrl(style, tz, x, y) {
+    const n = Math.pow(2, tz);
+    const tx = ((x % n) + n) % n;
+    const s = ((tx + y) % 4) + 1;
+    return style === 'satellite'
+      ? 'https://webst0{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}'
+          .replace('{s}', s).replace('{z}', tz).replace('{x}', tx).replace('{y}', y)
+      : 'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}'
+          .replace('{s}', s).replace('{z}', tz).replace('{x}', tx).replace('{y}', y);
+  }
+  const mapState = {
+    trip: null, route: [], screenPts: [], z: 15, cx: 0, cy: 0, w: 393, h: 760,
+    style: 'vector', soft: false, tileEls: new Map(), pointers: new Map(),
+    drag: null, pinch: null, picked: null
+  };
+
+  function buildTripMapHtml() {
+    return `<div class="td-map" id="tdMap">
+      <div class="td-tiles" id="tdTiles"></div>
+      <svg class="td-route-svg" id="tdRouteSvg" viewBox="0 0 393 760" xmlns="http://www.w3.org/2000/svg"></svg>
+      <div class="td-map-pan" id="tdMapPan"></div>
+      <div class="td-map-msg" id="tdMapMsg" hidden></div>
+      <div class="td-map-tip" id="tdMapTip" hidden></div>
+    </div>`;
+  }
+
+  function fitTripMap() {
+    const r = mapState.route, W = mapState.w, H = mapState.h;
+    if (!r.length) { mapState.z = 15; mapState.cx = mapState.cy = 0; return; }
+    const availW = Math.max(120, W - 96), availH = Math.max(140, H - 360);
+    const bounds = z => {
+      let mnx = Infinity, mxx = -Infinity, mny = Infinity, mxy = -Infinity;
+      r.forEach(p => { const w = lpProject(p.lat, p.lon, z);
+        if (w.x < mnx) mnx = w.x; if (w.x > mxx) mxx = w.x;
+        if (w.y < mny) mny = w.y; if (w.y > mxy) mxy = w.y; });
+      return { mnx, mxx, mny, mxy };
+    };
+    let z = 17;
+    for (; z > 6; z -= 0.25) { const b = bounds(z); if (b.mxx - b.mnx <= availW && b.mxy - b.mny <= availH) break; }
+    z = Math.max(6, Math.min(17, z));
+    const b = bounds(z);
+    mapState.z = z;
+    mapState.cx = (b.mnx + b.mxx) / 2;
+    mapState.cy = (b.mny + b.mxy) / 2 + 32;
+  }
+
+  function renderTripMap() {
+    const mapEl = $('#tdMap'), tilesEl = $('#tdTiles'), svg = $('#tdRouteSvg');
+    if (!mapEl || !tilesEl || !svg) return;
+    const W = mapState.w = mapEl.clientWidth || 393, H = mapState.h = mapEl.clientHeight || 760;
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    const tz = Math.max(3, Math.min(18, Math.round(mapState.z)));
+    const scale = Math.pow(2, mapState.z - tz);
+    const size = TILE_SIZE * scale, n = Math.pow(2, tz);
+    const x0 = Math.floor((mapState.cx - W / 2) / size), x1 = Math.floor((mapState.cx + W / 2) / size);
+    const y0 = Math.max(0, Math.floor((mapState.cy - H / 2) / size)), y1 = Math.min(n - 1, Math.floor((mapState.cy + H / 2) / size));
+    const want = new Set();
+    for (let tx = x0; tx <= x1; tx++) {
+      for (let ty = y0; ty <= y1; ty++) {
+        const key = mapState.style + '/' + tz + '/' + tx + '/' + ty;
+        want.add(key);
+        let img = mapState.tileEls.get(key);
+        if (!img) {
+          img = document.createElement('img');
+          img.alt = ''; img.draggable = false; img.decoding = 'async';
+          img.src = amapTileUrl(mapState.style, tz, tx, ty);
+          img.onerror = () => {
+            if (img.dataset.fb) return;
+            img.dataset.fb = '1';
+            img.src = 'https://tile.openstreetmap.org/' + tz + '/' + (((tx % n) + n) % n) + '/' + ty + '.png';
+          };
+          tilesEl.appendChild(img);
+          mapState.tileEls.set(key, img);
+        }
+        img.style.left = (tx * size - mapState.cx + W / 2).toFixed(1) + 'px';
+        img.style.top = (ty * size - mapState.cy + H / 2).toFixed(1) + 'px';
+        img.style.width = size.toFixed(1) + 'px';
+        img.style.height = size.toFixed(1) + 'px';
+      }
+    }
+    for (const [key, img] of mapState.tileEls) {
+      if (!want.has(key)) { img.remove(); mapState.tileEls.delete(key); }
+    }
+    tilesEl.className = 'td-tiles' + (mapState.style === 'satellite' ? ' satellite' : '') + (mapState.soft ? ' soft' : '');
+
+    const r = mapState.route;
+    const pts = r.map(p => { const w = lpProject(p.lat, p.lon, mapState.z);
+      return { x: w.x - mapState.cx + W / 2, y: w.y - mapState.cy + H / 2, at: p.at, speed: p.speed, gapBefore: p.gapBefore }; });
+    mapState.screenPts = pts;
+    let s = '';
+    if (pts.length >= 2) {
+      const segs = [];
+      let withSpeed = false;
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], b = pts[i];
+        const sp = a.speed != null && b.speed != null ? (a.speed + b.speed) / 2 : null;
+        const color = sp == null ? null : speedColor(sp);
+        if (color) withSpeed = true;
+        segs.push({ a, b, color, gap: !!b.gapBefore });
+      }
+      const lineOf = seg => 'M' + seg.a.x.toFixed(1) + ' ' + seg.a.y.toFixed(1) + ' L' + seg.b.x.toFixed(1) + ' ' + seg.b.y.toFixed(1);
+      const solid = segs.filter(g => !g.gap);
+      // 白色底线 + 缺口虚线 + 按车速五档分段的彩色轨迹
+      if (solid.length) s += `<path class="td-route-case" d="${solid.map(lineOf).join(' ')}" fill="none" stroke="rgba(255,255,255,.92)" stroke-width="6.5" stroke-linecap="round"/>`;
+      let groupColor = null, group = [];
+      const flush = () => {
+        if (group.length && groupColor) s += `<path class="td-speed-path" data-color="${groupColor}" d="${group.map(lineOf).join(' ')}" fill="none" stroke="${groupColor}" stroke-width="4" stroke-linecap="round"/>`;
+        group = [];
+      };
+      segs.forEach(g => {
+        if (g.gap) { flush(); groupColor = null; s += `<path class="td-route-gap" d="${lineOf(g)}" fill="none" stroke="#727781" stroke-width="2.5" stroke-dasharray="4 4"/>`; return; }
+        const col = g.color || (withSpeed ? null : '#0ca1ee');
+        if (col !== groupColor) { flush(); groupColor = col; }
+        if (col) group.push(g);
+      });
+      flush();
+      const first = pts[0], last = pts[pts.length - 1];
+      s += `<circle cx="${first.x.toFixed(1)}" cy="${first.y.toFixed(1)}" r="6" fill="#3b82f6" stroke="#fff" stroke-width="2"/>
+        <circle cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="6" fill="#f97316" stroke="#fff" stroke-width="2"/>
+        <circle id="tdMarker" r="7" fill="#60a5fa" stroke="#fff" stroke-width="3" style="display:none"/>
+        <g id="tdCar" style="display:none"><g class="td-car-rot"><path d="M0 -9 L8 8 L-8 8 Z" fill="#60a5fa" stroke="#fff" stroke-width="1.5"/></g>
+          <g transform="translate(0 -32)"><rect x="-30" y="-11" width="60" height="22" rx="11" fill="#13191f" opacity=".92"/>
+          <text id="tdCarText" x="0" y="4" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">0 km/h</text></g></g>`;
+      const legend = $('#tdLegend'); if (legend) legend.hidden = !withSpeed;
+    } else {
+      s += `<circle id="tdMarker" r="7" fill="#60a5fa" stroke="#fff" stroke-width="3" style="display:none"/>
+        <g id="tdCar" style="display:none"><g class="td-car-rot"><path d="M0 -9 L8 8 L-8 8 Z" fill="#60a5fa" stroke="#fff" stroke-width="1.5"/></g>
+          <g transform="translate(0 -32)"><rect x="-30" y="-11" width="60" height="22" rx="11" fill="#13191f" opacity=".92"/>
+          <text id="tdCarText" x="0" y="4" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">0 km/h</text></g></g>`;
+      const legend = $('#tdLegend'); if (legend) legend.hidden = true;
+    }
+    svg.innerHTML = s;
+  }
+
+  function routeSampleAt(x, y, tol) {
+    const pts = mapState.screenPts || [];
+    let best = -1, bestD = tol || 28;
+    for (let i = 0; i < pts.length; i++) {
+      const d = Math.hypot(pts[i].x - x, pts[i].y - y);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return best;
+  }
+
+  function initTripMap(t) {
+    const el = $('#tdMap'); if (!el) return;
     const dir = trackOf(t);
     const route = (dir.route || []).slice().sort((a, b) => a.at - b.at);
-    let routeSvg;
-    if (route.length >= 2) {
-      let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
-      route.forEach(p => { minLat = Math.min(minLat, p.lat); maxLat = Math.max(maxLat, p.lat); minLon = Math.min(minLon, p.lon); maxLon = Math.max(maxLon, p.lon); });
-      const midLat = (minLat + maxLat) / 2;
-      const kx = Math.max(0.2, Math.cos(midLat * Math.PI / 180));
-      const x0 = 34, x1 = 359, y0 = 112, y1 = 636;
-      const wSpan = Math.max(1e-6, (maxLon - minLon) * kx), hSpan = Math.max(1e-6, maxLat - minLat);
-      const scale = Math.min((x1 - x0) / wSpan, (y1 - y0) / hSpan);
-      const cx = (minLon + maxLon) / 2, cy = (minLat + maxLat) / 2;
-      const px = lon => (x0 + x1) / 2 + (lon - cx) * kx * scale;
-      const py = lat => (y0 + y1) / 2 - (lat - cy) * scale;
-      const maxPts = 300;
-      const step = Math.max(1, Math.ceil(route.length / maxPts));
-      const pts = [];
-      for (let i = 0; i < route.length; i += step) pts.push({ x: px(route[i].lon), y: py(route[i].lat) });
-      const last = route[route.length - 1];
-      pts.push({ x: px(last.lon), y: py(last.lat) });
-      const d = 'M' + pts.map(p => p.x.toFixed(1) + ' ' + p.y.toFixed(1)).join(' L');
-      const s = pts[0], e = pts[pts.length - 1];
-      routeSvg = `<path d="${d}" fill="none" stroke="rgba(22,163,74,.2)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
-        <path id="tdRoute" d="${d}" fill="none" stroke="#16a34a" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-        <circle cx="${s.x.toFixed(1)}" cy="${s.y.toFixed(1)}" r="6.2" fill="#3b82f6" stroke="#fff" stroke-width="2.4"/>
-        <circle cx="${e.x.toFixed(1)}" cy="${e.y.toFixed(1)}" r="6.2" fill="#f97316" stroke="#fff" stroke-width="2.4"/>
-        <circle id="tdMarker" r="5.6" fill="#16a34a" stroke="#fff" stroke-width="2.4" style="display:none"/>`;
-    } else {
-      const msg = dir.error ? '轨迹读取失败：' + esc(dir.error) : '暂无轨迹点';
-      routeSvg = `<text x="196" y="388" text-anchor="middle" font-size="13" font-weight="600" fill="#6b7c8c">${msg}</text>
-        <circle id="tdMarker" r="5.6" fill="#16a34a" stroke="#fff" stroke-width="2.4" style="display:none"/>`;
+    mapState.trip = t; mapState.route = route; mapState.picked = null;
+    mapState.tileEls.forEach(img => img.remove()); mapState.tileEls.clear();
+    mapState.pointers.clear(); mapState.drag = null; mapState.pinch = null;
+    mapState.style = 'vector'; mapState.soft = false;
+    mapState.w = el.clientWidth || 393; mapState.h = el.clientHeight || 760;
+    fitTripMap();
+    renderTripMap();
+    const msg = $('#tdMapMsg');
+    if (msg) {
+      if (route.length < 2) { msg.hidden = false; msg.textContent = dir.error ? '轨迹读取失败：' + dir.error : '暂无轨迹点'; }
+      else msg.hidden = true;
     }
-    return `<svg viewBox="0 0 393 760" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif">
-      <rect width="393" height="760" fill="#f7f2e8"/>
-      <g fill="#dcebd5">
-        <path d="M20 150 Q70 132 126 144 L128 190 Q72 198 22 192 Z"/>
-        <path d="M240 230 Q310 214 393 228 L393 286 Q320 292 246 280 Z"/>
-        <path d="M40 470 Q84 458 118 470 L118 520 Q72 526 38 512 Z"/>
-        <path d="M214 552 Q262 540 300 554 L298 598 Q252 604 214 590 Z"/>
-      </g>
-      <path d="M0 214 C 70 196, 130 178, 196 168 C 262 158, 330 138, 393 118 L393 168 C 330 184, 270 198, 204 210 C 138 222, 70 240, 0 252 Z" fill="#b4d3f4"/>
-      <g fill="#efe7da">
-        <rect x="66" y="262" width="46" height="26" rx="4"/><rect x="170" y="286" width="44" height="24" rx="4"/>
-        <rect x="238" y="248" width="36" height="22" rx="4"/><rect x="70" y="352" width="40" height="24" rx="4"/>
-        <rect x="160" y="370" width="34" height="26" rx="4"/><rect x="238" y="366" width="46" height="24" rx="4"/>
-        <rect x="150" y="446" width="42" height="24" rx="4"/><rect x="230" y="456" width="40" height="26" rx="4"/>
-      </g>
-      <g stroke="#ffffff" stroke-width="5" fill="none" stroke-linecap="round">
-        <path d="M40 0 C 52 200, 34 420, 50 760"/><path d="M120 0 C 128 240, 112 500, 124 760"/>
-        <path d="M210 0 C 200 260, 220 520, 208 760"/><path d="M292 0 C 300 220, 282 480, 294 760"/><path d="M350 0 C 340 260, 356 520, 346 760"/>
-        <path d="M0 300 C 130 292, 260 306, 393 292"/><path d="M0 392 C 130 384, 260 398, 393 384"/>
-        <path d="M0 486 C 130 478, 260 492, 393 478"/><path d="M0 580 C 130 572, 260 586, 393 572"/>
-      </g>
-      <g stroke="#f6c453" stroke-width="6.5" fill="none" stroke-linecap="round">
-        <path d="M280 0 C 300 40, 340 70, 393 84"/><path d="M0 686 C 50 688, 110 708, 160 760"/>
-      </g>
-      ${routeSvg}
-    </svg>`;
+    const tip = $('#tdMapTip'); if (tip) tip.hidden = true;
+    const attrib = $('#tdAmap'); if (attrib) attrib.textContent = '© 高德地图 · GCJ02';
+    const tool = $('#tdTools'); if (tool) tool.hidden = true;
+  }
+
+  function zoomTripMap(nz, ax, ay) {
+    const W = mapState.w, H = mapState.h;
+    nz = Math.max(6, Math.min(18, nz));
+    const k = Math.pow(2, nz - mapState.z);
+    const wx = mapState.cx + (ax - W / 2), wy = mapState.cy + (ay - H / 2);
+    mapState.z = nz;
+    mapState.cx = wx * k - (ax - W / 2);
+    mapState.cy = wy * k - (ay - H / 2);
+    renderTripMap();
+    setTripMarker(td.cursor, !!td.playing || mapState.picked != null);
+  }
+
+  function pickRoutePoint(idx) {
+    const pts = mapState.screenPts; if (!pts || idx < 0 || !pts[idx]) return;
+    const p = pts[idx], raw = mapState.route[idx];
+    if (td.playing) stopPlayback();
+    mapState.picked = idx;
+    applyTripFraction(mapState.route.length > 1 ? idx / (mapState.route.length - 1) : 0, { marker: true, fromMap: true });
+    const tip = $('#tdMapTip');
+    if (tip) {
+      tip.hidden = false;
+      tip.textContent = hhmm(raw.at) + (raw.speed != null ? ' · ' + Math.round(raw.speed) + ' km/h' : '');
+      tip.style.left = Math.max(46, Math.min(mapState.w - 46, p.x)) + 'px';
+      tip.style.top = Math.max(54, Math.min(mapState.h - 168, p.y - 34)) + 'px';
+    }
+    const mk = $('#tdMarker');
+    if (mk) { mk.setAttribute('cx', p.x.toFixed(1)); mk.setAttribute('cy', p.y.toFixed(1)); mk.style.display = ''; }
+  }
+
+  function bindTripMap(t) {
+    const pan = $('#tdMapPan'), host = $('#tripDetail');
+    if (!pan || !host) return;
+    const pointers = mapState.pointers;
+    const local = e => { const r = pan.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    pan.addEventListener('pointerdown', e => {
+      if (e.button !== undefined && e.button !== 0) return;
+      e.preventDefault();
+      try { pan.setPointerCapture(e.pointerId); } catch (_) {}
+      const p = local(e);
+      pointers.set(e.pointerId, p);
+      if (pointers.size === 2) {
+        const [a, b] = Array.from(pointers.values());
+        mapState.pinch = { dist: Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)), z: mapState.z,
+          ax: (a.x + b.x) / 2, ay: (a.y + b.y) / 2 };
+        mapState.drag = null;
+      } else {
+        const idx = routeSampleAt(p.x, p.y, 28);
+        mapState.drag = { sx: p.x, sy: p.y, cx: mapState.cx, cy: mapState.cy, picking: idx >= 0 };
+        if (idx >= 0) pickRoutePoint(idx);
+      }
+    });
+    pan.addEventListener('pointermove', e => {
+      if (!pointers.has(e.pointerId)) return;
+      const p = local(e);
+      pointers.set(e.pointerId, p);
+      if (pointers.size >= 2 && mapState.pinch) {
+        const [a, b] = Array.from(pointers.values());
+        const dist = Math.max(10, Math.hypot(a.x - b.x, a.y - b.y));
+        zoomTripMap(mapState.pinch.z + Math.log2(dist / mapState.pinch.dist), mapState.pinch.ax, mapState.pinch.ay);
+        return;
+      }
+      const d = mapState.drag; if (!d) return;
+      if (d.picking) { const idx = routeSampleAt(p.x, p.y, 36); if (idx >= 0) pickRoutePoint(idx); return; }
+      const dx = p.x - d.sx, dy = p.y - d.sy;
+      if (Math.abs(dx) + Math.abs(dy) < 2) return;
+      mapState.cx = d.cx - dx; mapState.cy = d.cy - dy;
+      renderTripMap();
+    });
+    const end = e => {
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) mapState.pinch = null;
+      if (!pointers.size) mapState.drag = null;
+    };
+    pan.addEventListener('pointerup', end);
+    pan.addEventListener('pointercancel', end);
+    pan.addEventListener('lostpointercapture', end);
+    pan.addEventListener('wheel', e => { e.preventDefault(); const p = local(e); zoomTripMap(mapState.z + (e.deltaY < 0 ? 0.5 : -0.5), p.x, p.y); }, { passive: false });
+    host.querySelectorAll('[data-map]').forEach(b => b.addEventListener('click', () => {
+      const act = b.dataset.map;
+      if (act === 'zin') zoomTripMap(mapState.z + 1, mapState.w / 2, mapState.h / 2);
+      else if (act === 'zout') zoomTripMap(mapState.z - 1, mapState.w / 2, mapState.h / 2);
+      else if (act === 'style') {
+        mapState.style = mapState.style === 'vector' ? 'satellite' : 'vector';
+        const at = $('#tdAmap'); if (at) at.textContent = (mapState.style === 'satellite' ? '© 高德卫星图' : '© 高德地图') + ' · GCJ02';
+        renderTripMap();
+      } else if (act === 'soft') { mapState.soft = !mapState.soft; renderTripMap(); }
+    }));
   }
 
   function tripDataCells(t) {
@@ -2338,12 +2580,11 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   function tripDetailHtml(t) {
     const tm = (l, v, u) => `<div class="tm"><div class="l">${l}</div><div class="v">${v}${u ? `<small>${u}</small>` : ''}</div></div>`;
     const data = tripDataCells(t);
-    const maxV = Math.max(60, Math.ceil(Math.max(tripSeriesMax(t, 'speed') || 0, t.maxSpeed || 0) / 10) * 10);
     const endLabel = t.active ? '进行中' : hhmm(t.end);
     const durTxt = t.min != null ? t.min + ' 分钟' : '—';
     const sampleTxt = t.ratio ? (t.ratio + ' ' + (t.ratioDetail || '')).trim() : '—';
     return `<div class="td">
-      <div class="td-map">${buildRouteMapSvg(t)}</div>
+      ${buildTripMapHtml()}
       <div class="td-scrim"></div>
       <div class="td-head">
         <button type="button" class="td-back" aria-label="返回">${icon('back')}</button>
@@ -2355,8 +2596,13 @@ input, textarea { -webkit-user-select: text; user-select: text; }
         <button type="button" class="td-dl" aria-label="导出轨迹">${icon('download')}</button>
       </div>
       <div class="td-side">
-        <button type="button" class="td-ib" data-td="locate" aria-label="定位车辆">${icon('locate')}</button>
-        <button type="button" class="td-ib" data-td="layers" aria-label="切换图层">${icon('layers')}</button>
+        <button type="button" class="td-ib" data-td="locate" aria-label="回到路线">${icon('locate')}</button>
+        <button type="button" class="td-ib" data-td="layers" aria-label="地图设置">${icon('layers')}</button>
+        <div class="td-tools" id="tdTools" hidden>
+          <div class="td-zoom"><button type="button" data-map="zin" aria-label="放大">+</button><button type="button" data-map="zout" aria-label="缩小">−</button></div>
+          <button type="button" class="td-tool-btn" data-map="style" aria-label="切换底图">底图：高德</button>
+          <button type="button" class="td-tool-btn" data-map="soft" aria-label="切换配色">清浅配色</button>
+        </div>
         <div class="td-play">
           <button type="button" class="td-playbtn" data-td="play" aria-label="回放轨迹">${icon('play')}</button>
           <div class="td-prog" data-prog><i></i><b></b></div>
@@ -2366,8 +2612,8 @@ input, textarea { -webkit-user-select: text; user-select: text; }
           <button type="button" class="sp" data-speed="60">60</button>
         </div>
       </div>
-      <div class="td-legend"><span>0</span><i></i><span>${maxV}+ km/h</span></div>
-      <div class="td-amap">轨迹示意 · GCJ02</div>
+      <div class="td-legend" id="tdLegend"><span>0</span><i></i><span>95+ km/h</span></div>
+      <div class="td-amap" id="tdAmap">© 高德地图 · GCJ02</div>
       <section class="td-sheet" id="tdSheet">
         <div class="td-sh-head" id="tdSheetHead">
           <div class="td-grab"></div>
@@ -2483,19 +2729,43 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   }
 
   function setTripMarker(f, show) {
-    const route = $('#tdRoute'), mk = $('#tdMarker');
-    if (!route || !mk) { if (mk) mk.style.display = 'none'; return; }
-    if (!show || f == null) { mk.style.display = 'none'; return; }
-    try {
-      const len = route.getTotalLength();
-      const p = route.getPointAtLength(len * clamp01(f));
-      mk.setAttribute('cx', p.x.toFixed(1)); mk.setAttribute('cy', p.y.toFixed(1));
-      mk.style.display = '';
-    } catch (e) { mk.style.display = 'none'; }
+    const pts = mapState.screenPts || [];
+    const mk = $('#tdMarker'), car = $('#tdCar'), tip = $('#tdMapTip');
+    if (!pts.length) { if (mk) mk.style.display = 'none'; if (car) car.style.display = 'none'; return; }
+    const ff = clamp01(f == null ? 0 : f);
+    if (pts.length === 1) {
+      const only = pts[0];
+      if (car) { car.style.display = show ? '' : 'none'; car.setAttribute('transform', 'translate(' + only.x.toFixed(1) + ' ' + only.y.toFixed(1) + ')'); }
+      if (mk) mk.style.display = 'none';
+      return;
+    }
+    const pos = ff * (pts.length - 1);
+    const i = Math.max(0, Math.min(pts.length - 2, Math.floor(pos))), k = pos - i;
+    const a = pts[i], b = pts[i + 1] || a;
+    const x = a.x + (b.x - a.x) * k, y = a.y + (b.y - a.y) * k;
+    const ang = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI + 90;
+    const idx = Math.round(pos);
+    if (car) {
+      car.style.display = show ? '' : 'none';
+      car.setAttribute('transform', 'translate(' + x.toFixed(1) + ' ' + y.toFixed(1) + ')');
+      const rot = car.querySelector('.td-car-rot'); if (rot) rot.setAttribute('transform', 'rotate(' + ang.toFixed(1) + ')');
+      const txt = $('#tdCarText');
+      const rp = mapState.route[idx];
+      let sp = rp && rp.speed;
+      if (sp == null) { const smp = nearestSeriesPoint(td.series || [], ff); sp = smp && smp.speed; }
+      if (txt) txt.textContent = (sp != null ? Math.round(sp) : 0) + ' km/h';
+    }
+    if (mk) {
+      const picked = show && mapState.picked != null ? pts[mapState.picked] : null;
+      if (picked) { mk.setAttribute('cx', picked.x.toFixed(1)); mk.setAttribute('cy', picked.y.toFixed(1)); mk.style.display = ''; }
+      else mk.style.display = 'none';
+    }
+    if (!show && tip) tip.hidden = true;
   }
   function applyTripFraction(f, opts) {
     opts = opts || {};
     td.cursor = td.prog = clamp01(f);
+    if (!opts.fromMap) mapState.picked = null;
     const pct = (td.cursor * 100).toFixed(2) + '%';
     const pi = $('.td-prog i'), pb = $('.td-prog b');
     if (pi) pi.style.height = pct;
@@ -2603,13 +2873,19 @@ input, textarea { -webkit-user-select: text; user-select: text; }
     host.querySelectorAll('[data-td]').forEach(b => b.addEventListener('click', () => {
       const act = b.dataset.td;
       if (act === 'play') { td.playing ? stopPlayback() : startPlayback(); }
-      else if (act === 'locate') toast('起点：' + t.from + ' · 终点：' + t.to);
-      else if (act === 'layers') toast('地图为轨迹示意底图 · 坐标 GCJ02');
+      else if (act === 'locate') {
+        mapState.picked = null; fitTripMap(); renderTripMap();
+        setTripMarker(td.cursor, td.playing);
+        const tip = $('#tdMapTip'); if (tip) tip.hidden = true;
+      } else if (act === 'layers') {
+        const tool = $('#tdTools'); if (tool) tool.hidden = !tool.hidden;
+      }
     }));
     host.querySelectorAll('[data-speed]').forEach(b => b.addEventListener('click', () => {
       td.speed = Number(b.dataset.speed);
       host.querySelectorAll('[data-speed]').forEach(x => x.classList.toggle('on', x === b));
     }));
+    bindTripMap(t);
     bindTripSheet();
   }
 
@@ -2626,6 +2902,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
     host.innerHTML = tripDetailHtml(t);
     host.classList.add('open');
     const sheet = $('#tdSheet'); if (sheet) sheet.classList.remove('open');
+    initTripMap(t);
     bindTripDetail(t);
     applyTripFraction(0.46, { marker: false });
     if (!TRACK_CACHE.has(t.rawId)) {
@@ -2635,6 +2912,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
         td.series = buildTripSeries(t);
         const wasOpen = !!(document.querySelector('#tdSheet') && document.querySelector('#tdSheet').classList.contains('open'));
         host.innerHTML = tripDetailHtml(t);
+        initTripMap(t);
         bindTripDetail(t);
         const ns = $('#tdSheet');
         if (wasOpen && ns) { ns.classList.add('open'); const a = $('#tdSheetAct'); if (a) a.textContent = '下滑收起'; }
@@ -3086,9 +3364,9 @@ input, textarea { -webkit-user-select: text; user-select: text; }
     const py = lat => y + h / 2 - (lat - cy) * scale;
     const step = Math.max(1, Math.ceil(route.length / 240));
     const pts = [];
-    for (let i = 0; i < route.length; i += step) { const p = route[i]; if (p.lat != null && p.lon != null) pts.push({ x: px(p.lon), y: py(p.lat) }); }
+    for (let i = 0; i < route.length; i += step) { const p = route[i]; if (p.lat != null && p.lon != null) pts.push({ x: px(p.lon), y: py(p.lat), speed: p.speed }); }
     const last = route[route.length - 1];
-    if (last.lat != null && last.lon != null) pts.push({ x: px(last.lon), y: py(last.lat) });
+    if (last.lat != null && last.lon != null) pts.push({ x: px(last.lon), y: py(last.lat), speed: last.speed });
     if (pts.length < 2) return false;
     const stroke = () => {
       ctx.beginPath();
@@ -3096,8 +3374,18 @@ input, textarea { -webkit-user-select: text; user-select: text; }
       ctx.stroke();
     };
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    ctx.strokeStyle = 'rgba(22,163,74,.22)'; ctx.lineWidth = 22; stroke();
-    ctx.strokeStyle = '#16a34a'; ctx.lineWidth = 9; stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.lineWidth = 13; stroke();
+    const withSpeed = pts.some(p => p.speed != null);
+    if (!withSpeed) { ctx.strokeStyle = '#0ca1ee'; ctx.lineWidth = 9; stroke(); }
+    else {
+      ctx.lineWidth = 9;
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], b = pts[i];
+        const sp = a.speed != null && b.speed != null ? (a.speed + b.speed) / 2 : null;
+        const col = sp == null ? '#858b94' : (speedColor(sp) || '#858b94');
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.strokeStyle = col; ctx.stroke();
+      }
+    }
     const dot = (p, color) => {
       ctx.beginPath(); ctx.arc(p.x, p.y, 10, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
       ctx.beginPath(); ctx.arc(p.x, p.y, 7, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
@@ -3536,28 +3824,12 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   }
 
   function renderStatsEmpty(msg) {
-    const setHtml = (id, html) => { const el = $('#' + id); if (el) el.innerHTML = html; };
-    const setText = (id, txt) => { const el = $('#' + id); if (el) el.textContent = txt; };
-    setText('monthK', '本月行驶 · 每日里程');
-    setHtml('monthBig', '—<span>km</span>'); setText('monthSub', msg); setText('monthChip', '—');
-    emptyChartBars($('#monthBars'), msg);
-    const mt = $('#monthTip'); if (mt) mt.classList.remove('on');
-    setHtml('weekKmBig', '—<small>km</small>'); setHtml('weekEffBig', '—<small>kWh/100km</small>'); setHtml('weekRankBig', '—');
-    setText('rankNote', '');
-    setHtml('trendBig', '—<span>km</span>');
-    const ts = $('#trendSvg'); if (ts) ts.innerHTML = '<text x="160" y="66" text-anchor="middle" font-size="10.5" fill="#7c8185">' + esc(msg) + '</text>';
-    const tt = $('#trendTip'); if (tt) tt.classList.remove('on');
-    setText('trendHint', '近 6 周 · 点按数据点查看数值');
-    setText('weekLabel', '上周'); setHtml('weekBig', '—<span>km</span>');
-    emptyChartBars($('#weekBars'), msg);
-    const wt = $('#weekTip'); if (wt) wt.classList.remove('on');
-    const wa = $('#weekAxis'); if (wa) wa.innerHTML = '';
-    setHtml('cumDays', '—<small>天</small>'); setHtml('cumKm', '—<small>km</small>'); setHtml('cumKwh', '—<small>kWh</small>'); setText('cumRange', '—');
     donut = []; donutTotal = 0; donutRangeText = ''; donutSel = -1; trendPts = [];
-    drawDonut();
-    setHtml('donutBig', '—<small>kWh</small>'); setText('donutSub', '暂无数据');
-    ['leg0', 'leg1', 'leg2'].forEach(id => setText(id, '—'));
-    setText('donutNote', msg); setText('donutRange', '—');
+    const grid = $('#statsGrid');
+    if (grid) grid.innerHTML = '<div class="s-card stats-empty">' + esc(msg) + '</div>';
+    const empty = $('#statsEmpty'); if (empty) empty.hidden = true;
+    const bar = $('#statsEditBar'); if (bar) bar.hidden = true;
+    SD = null;
   }
 
   function renderMonthCard(now) {
@@ -3841,6 +4113,225 @@ input, textarea { -webkit-user-select: text; user-select: text; }
     selectDonut(-1);
   }
 
+  /* ================= 统计卡片目录与配置（默认截图 7 项 + 编辑） ================= */
+  const STAT_CARDS = {
+    dayKm: { label: '今日里程', size: 'small', icon: 'i-trip', note: '' },
+    sinceChargeKm: { label: '上次充电后里程', size: 'small', icon: 'i-trip', note: '魔搭里程表差值' },
+    totalDays: { label: '累计天数', size: 'small', icon: 'i-calendar', note: '交付以来' },
+    totalKm: { label: '累计里程', size: 'small', icon: 'i-car', note: '车辆总里程' },
+    nextServiceKm: { label: '下次保养还剩', size: 'small', icon: 'i-wrench', note: '3000km / 之后每 10000km' },
+    nextServiceDays: { label: '下次保养还剩', size: 'small', icon: 'i-calendar', note: '3 个月 / 之后每 1 年' },
+    trend: { label: '里程与能耗', size: 'chart' },
+    // 卡片库可加回的原有统计卡
+    monthKm: { label: '本月行驶 · 每日里程', size: 'chart' },
+    weekSummary: { label: '本周行驶与排名', size: 'chart' },
+    trend6w: { label: '近 6 周趋势', size: 'chart' },
+    weekBars: { label: '上周 / 上月周柱', size: 'chart' },
+    cum: { label: '累计（官方统计）', size: 'chart' },
+    donut: { label: '上周能耗构成', size: 'chart' }
+  };
+  const DEFAULT_STAT_CARDS = ['dayKm', 'sinceChargeKm', 'totalDays', 'totalKm', 'nextServiceKm', 'nextServiceDays', 'trend'];
+  const STAT_CARD_STORE = 'lp_stat_cards_v1';
+  let statCards = loadStatCards();
+  let statEditing = false;
+  let statLibGroup = 'small';
+
+  function loadStatCards() {
+    try {
+      const raw = localStorage.getItem(STAT_CARD_STORE);
+      if (raw) {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) {
+          const valid = Array.from(new Set(arr.filter(k => Object.prototype.hasOwnProperty.call(STAT_CARDS, k))));
+          if (valid.length) return valid;
+        }
+      }
+    } catch (e) {}
+    return DEFAULT_STAT_CARDS.slice();
+  }
+  function saveStatCards() {
+    try { localStorage.setItem(STAT_CARD_STORE, JSON.stringify(statCards)); } catch (e) {}
+  }
+  function mdDay(day) { return Number(day.slice(5, 7)) + '月' + Number(day.slice(8, 10)) + '日'; }
+  function maintRemaining(km, days) {
+    const ok = v => v != null && isFinite(v) && v >= 0;
+    const remKm = ok(km) ? (km <= 3000 ? 3000 : 3000 + Math.ceil((km - 3000) / 10000) * 10000) : null;
+    const remDays = ok(days) ? (days <= 90 ? 90 : Math.ceil(days / 365) * 365) : null;
+    return {
+      km: remKm != null ? Math.max(0, Math.ceil(remKm - km)) : null,
+      days: remDays != null ? Math.max(0, remDays - days) : null
+    };
+  }
+  function statMetricData(key) {
+    const sum = (OFFICIAL && OFFICIAL.summary) ? OFFICIAL.summary : null;
+    const info = STAT_CARDS[key];
+    if (key === 'dayKm') {
+      const i = SD ? dayInfo(dayKeyOf(Date.now())) : null;
+      return { value: fmt1(i && i.km != null ? i.km : 0), unit: 'km', note: info.note };
+    }
+    if (key === 'sinceChargeKm') {
+      const last = CHARGES.filter(c => c.currOdo != null).sort((a, b) => b.start - a.start)[0];
+      const anchor = last ? last.currOdo : null;
+      let mx = anchor;
+      TRIPS.forEach(t => { [t.endMileage, t.startMileage].forEach(v => { if (v != null && (mx == null || v > mx)) mx = v; }); });
+      const v = anchor != null && mx != null ? Math.max(0, mx - anchor) : null;
+      return { value: v != null ? fmt1(v) : '—', unit: 'km', note: info.note };
+    }
+    if (key === 'totalDays') {
+      return { value: sum && sum.delivery_days != null ? String(sum.delivery_days) : '—', unit: '天', note: info.note };
+    }
+    if (key === 'totalKm') {
+      return { value: sum && sum.total_km != null ? fmtThousand(sum.total_km, 0) : '—', unit: 'km', note: info.note };
+    }
+    if (key === 'nextServiceKm' || key === 'nextServiceDays') {
+      const rem = maintRemaining(sum && sum.total_km, sum && sum.delivery_days);
+      const byKm = key === 'nextServiceKm';
+      const v = byKm ? rem.km : rem.days;
+      return { value: v != null ? (byKm ? fmtThousand(v, 0) : String(v)) : '—', unit: byKm ? 'km' : '天', note: info.note };
+    }
+    return { value: '—', unit: '', note: '' };
+  }
+  function smallCardHtml(key) {
+    const info = STAT_CARDS[key], d = statMetricData(key);
+    return `<div class="sm-card">
+      <div class="sm-head"><span class="sm-ic"><svg class="ic"><use href="#${info.icon}"/></svg></span><span class="sm-label">${esc(info.label)}</span></div>
+      <div class="sm-val">${d.value}<small>${d.unit}</small></div>
+      ${d.note ? `<div class="sm-note">${esc(d.note)}</div>` : ''}
+    </div>`;
+  }
+
+  /* 里程与能耗（本周 / 上周 / 上月 · 里程 / 耗电 / 百公里能耗 · 柱状 / 折线） */
+  let trPeriod = 'current', trMetric = 'km', trLine = false, trIndex = -1, trState = null;
+  const TR_METRICS = [
+    { key: 'km', label: '里程', unit: 'km', color: '#60a5fa' },
+    { key: 'kwh', label: '耗电', unit: 'kWh', color: '#34d399' },
+    { key: 'efficiency', label: '百公里能耗', unit: 'kWh/100km', color: '#fbbf24' }
+  ];
+  function trRows(now) {
+    const nowD = new Date(now);
+    if (trPeriod === 'month') {
+      const y = nowD.getFullYear(), m = nowD.getMonth() - 1;
+      const yy = new Date(y, m, 1).getFullYear(), mm = new Date(y, m, 1).getMonth();
+      const days = new Date(yy, mm + 1, 0).getDate();
+      const out = [];
+      for (let d = 1; d <= days; d++) out.push({ day: keyYMD(yy, mm, d), label: String(d) });
+      return out;
+    }
+    let mon = mondayStartMs(now);
+    if (trPeriod === 'week') mon -= 7 * DAY;
+    const limit = trPeriod === 'current' ? Math.min(7, Math.max(1, Math.floor((startOfDayMs(now) - mon) / DAY) + 1)) : 7;
+    const wd = '一二三四五六日';
+    const out = [];
+    for (let i = 0; i < limit; i++) {
+      const ms = mon + i * DAY;
+      out.push({ day: dayKeyOf(ms), label: wd[i] });
+    }
+    return out;
+  }
+  function trCardHtml() {
+    const now = Date.now();
+    const rows = trRows(now);
+    const mInfo = TR_METRICS.filter(x => x.key === trMetric)[0];
+    const raw = rows.map(r => {
+      const i = dayInfo(r.day);
+      const km = i && i.km != null ? i.km : null;
+      const kwh = i && i.kwh != null ? i.kwh : null;
+      const v = trMetric === 'km' ? km : trMetric === 'kwh' ? kwh : (km > 0 && kwh != null ? kwh / km * 100 : null);
+      return { day: r.day, label: r.label, km: km, kwh: kwh, v: v };
+    });
+    const numbers = raw.filter(r => r.v != null).map(r => r.v);
+    const paired = raw.filter(r => r.km > 0 && r.kwh != null);
+    const total = !numbers.length ? null : trMetric === 'efficiency'
+      ? (paired.reduce((s, r) => s + r.km, 0) > 0 ? 100 * paired.reduce((s, r) => s + r.kwh, 0) / paired.reduce((s, r) => s + r.km, 0) : null)
+      : numbers.reduce((s, v) => s + v, 0);
+    const maxV = Math.max(1, ...numbers);
+    const step = Math.pow(10, Math.floor(Math.log10(maxV)));
+    const topTick = Math.ceil(maxV / (step / 2)) * step / 2;
+    const L = 44, R = 342, T = 10, B = 63;
+    const spacing = rows.length > 1 ? (R - L) / (rows.length - 1) : 0;
+    const xOf = i => rows.length === 1 ? (L + R) / 2 : L + i * spacing;
+    const yOf = v => B - (v == null ? 0 : v) * (B - T) / topTick;
+    const width = Math.min(19, spacing * 0.62 || 19);
+    if (trIndex < 0 || trIndex >= rows.length) {
+      trIndex = numbers.length ? raw.map((r, i) => ({ i: i, v: r.v })).filter(r => r.v != null)
+        .sort((a, b) => b.v - a.v)[0].i : rows.length - 1;
+    }
+    trState = { rows: raw, vals: raw.map(r => r.v), xOf: xOf, yOf: yOf, metric: mInfo };
+    let svg = '';
+    [0, topTick / 2, topTick].forEach(n => {
+      const y = yOf(n).toFixed(1);
+      svg += `<line x1="${L}" y1="${y}" x2="${R}" y2="${y}" stroke="var(--line-strong, rgba(255,255,255,.14))"/>
+        <text x="${L - 6}" y="${(Number(y) + 4).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--weak)">${trimNum(n, 1)}</text>`;
+    });
+    if (trLine) {
+      let path = '';
+      raw.forEach((r, i) => { if (r.v != null) path += (i > 0 && raw[i - 1].v != null ? 'L' : 'M') + xOf(i).toFixed(1) + ' ' + yOf(r.v).toFixed(1) + ' '; });
+      if (path) svg += `<path d="${path}" fill="none" stroke="${mInfo.color}" stroke-width="2.2" stroke-linejoin="round"/>`;
+      raw.forEach((r, i) => { if (r.v != null) svg += `<circle cx="${xOf(i).toFixed(1)}" cy="${yOf(r.v).toFixed(1)}" r="${i === trIndex ? 4 : 3}" fill="${mInfo.color}" stroke="var(--card)" stroke-width="1.5"/>`; });
+    } else {
+      raw.forEach((r, i) => {
+        if (r.v == null) return;
+        const y = yOf(r.v);
+        svg += `<rect data-tr-bar="${i}" x="${(xOf(i) - width / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${width.toFixed(1)}" height="${Math.max(1, B - y).toFixed(1)}" rx="${trPeriod === 'month' ? 2 : 4}" fill="${mInfo.color}" opacity="${i === trIndex ? 1 : .46}"/>`;
+      });
+    }
+    if (trIndex >= 0 && trIndex < rows.length) svg += `<line x1="${xOf(trIndex).toFixed(1)}" y1="${T}" x2="${xOf(trIndex).toFixed(1)}" y2="${B}" stroke="${mInfo.color}" stroke-opacity=".5" stroke-dasharray="3 3"/>`;
+    rows.forEach((r, i) => {
+      svg += `<text data-tr-x="${i}" x="${Math.min(344, xOf(i)).toFixed(1)}" y="80" text-anchor="middle" font-size="10.5" fill="${i === trIndex ? mInfo.color : 'var(--weak)'}">${esc(r.label)}</text>`;
+    });
+    const sel = raw[trIndex];
+    const footLeft = rows.length ? mdDay(rows[0].day) + ' – ' + mdDay(rows[rows.length - 1].day) : '—';
+    const footRight = sel ? (trPeriod === 'month' ? mdDay(sel.day) : '周' + sel.label) + ' ' + (sel.v != null ? fmt1(sel.v) : '—') + ' ' + mInfo.unit : '—';
+    const note = !numbers.length ? '所选范围暂无已结束的完整日期'
+      : numbers.length < rows.length ? '空白日期缺少' + mInfo.label + '采样，仅统计已读取的数据。' : '';
+    return `<div class="tr-card">
+      <div class="tr-head"><div class="tr-title"><svg class="ic"><use href="#i-chart"/></svg><b>里程与能耗</b></div>
+        <div class="tr-ctl">
+          <div class="seg" id="trPeriodSeg">
+            <button class="${trPeriod === 'current' ? 'on' : ''}" data-trp="current">本周</button>
+            <button class="${trPeriod === 'week' ? 'on' : ''}" data-trp="week">上周</button>
+            <button class="${trPeriod === 'month' ? 'on' : ''}" data-trp="month">上月</button>
+          </div>
+          <button type="button" class="tr-style" id="trStyle" aria-label="切换柱状或折线图"><svg class="ic"><use href="#${trLine ? 'i-chart' : 'i-linechart'}"/></svg></button>
+        </div></div>
+      <div class="tr-overview"><div class="tr-big">${total != null ? fmt1(total) : '0.0'}<small>${mInfo.unit}</small></div>
+        <div class="tr-chips">${TR_METRICS.map(m => `<button type="button" class="${m.key === trMetric ? 'on' : ''}" data-trm="${m.key}">${m.label}</button>`).join('')}</div></div>
+      <div class="tr-wrap" id="trWrap"><svg id="trSvg" viewBox="0 0 350 84">${svg}</svg></div>
+      <div class="tr-foot"><span>${footLeft}</span><span>${footRight}</span></div>
+      ${note ? `<div class="tr-note">${esc(note)}</div>` : ''}
+    </div>`;
+  }
+  function selectTrIndex(i) {
+    if (!trState || i < 0 || i >= trState.rows.length) return;
+    trIndex = i;
+    renderStats();
+  }
+  function legacyCardHtml(key) {
+    if (key === 'monthKm') return `<div class="s-card">
+      <div class="s-top"><div><div class="k" id="monthK">本月行驶 · 每日里程</div><div class="s-big" id="monthBig">—<span>km</span></div><div class="s-big-sub" id="monthSub">—</div></div><span class="chip" id="monthChip">—</span></div>
+      <div class="chart" id="monthChart"><div class="bars" id="monthBars"></div><div class="chart-tip" id="monthTip"></div><div class="chart-axis" id="monthAxis"><span></span><span></span><span></span></div></div></div>`;
+    if (key === 'weekSummary') return `<div class="s-card">
+      <div class="s-metrics" style="margin-top:0;padding-top:0;border-top:0"><div><span>本周行驶</span><b id="weekKmBig">—<small>km</small></b></div><div><span>平均能耗</span><b id="weekEffBig">—<small>kWh/100km</small></b></div><div class="green"><span>能耗排名</span><b id="weekRankBig">—</b></div></div>
+      <div class="s-big-sub" id="rankNote" style="margin-top:8px;color:var(--weak)">—</div></div>`;
+    if (key === 'trend6w') return `<div class="s-card">
+      <div class="s-top"><div><div class="k">近 6 周</div><div class="s-big" id="trendBig">—<span>km</span></div></div>
+      <div class="seg" id="trendSeg" style="margin-bottom:0"><button class="on" data-metric="km">里程</button><button data-metric="kwh">耗电</button><button data-metric="per">能耗</button></div></div>
+      <div class="trend-wrap" id="trendWrap"><svg id="trendSvg" viewBox="0 0 320 122"></svg><div class="chart-tip hide-arrow" id="trendTip"></div></div>
+      <div class="trend-hint" id="trendHint">每周里程 · 点按数据点查看数值</div></div>`;
+    if (key === 'weekBars') return `<div class="s-card">
+      <div class="s-top"><div><div class="k" id="weekLabel">上周</div><div class="s-big" id="weekBig">—<span>km</span></div></div>
+      <div class="seg" id="weekSeg" style="margin-bottom:0"><button class="on" data-week="last">上周</button><button data-week="prev">上月</button></div></div>
+      <div class="chart" id="weekChart"><div class="bars" id="weekBars"></div><div class="chart-tip" id="weekTip"></div><div class="chart-axis" id="weekAxis"></div></div></div>`;
+    if (key === 'cum') return `<div class="s-card">
+      <div class="s-top"><div class="k">累计</div><small id="cumRange">交付以来</small></div>
+      <div class="cum"><div><span>累计天数</span><b id="cumDays">—<small>天</small></b><i>交付以来</i></div><div><span>累计里程</span><b id="cumKm">—<small>km</small></b><i>车辆总里程</i></div><div><span>累计能耗</span><b id="cumKwh">—<small>kWh</small></b><i>交付以来</i></div></div></div>`;
+    return `<div class="s-card">
+      <div class="s-top"><div class="k">上周能耗构成</div><small id="donutRange">—</small></div>
+      <div class="donut-wrap"><div class="donut-box"><svg viewBox="0 0 120 120" id="donutSvg"></svg><div class="donut-center"><b id="donutBig">—<small>kWh</small></b><span id="donutSub">总耗电</span></div></div>
+      <div class="legend" id="legend"><button data-seg="0" class="on"><i class="sw" style="background:#34d399"></i><span class="lg-name">行车</span><b id="leg0">—</b></button><button data-seg="1"><i class="sw" style="background:#60a5fa"></i><span class="lg-name">空调</span><b id="leg1">—</b></button><button data-seg="2"><i class="sw" style="background:#fbbf24"></i><span class="lg-name">其他</span><b id="leg2">—</b></button></div></div>
+      <div class="s-big-sub" id="donutNote" style="margin-top:10px;color:var(--weak)">—</div></div>`;
+  }
+
   function renderStats() {
     const sub = $('#statsSub');
     if (sub) {
@@ -3849,17 +4340,29 @@ input, textarea { -webkit-user-select: text; user-select: text; }
       else if (LOADED_AT) sub.textContent = '魔搭云端记录 · ' + hhmm(LOADED_AT);
       else sub.textContent = '魔搭云端记录';
     }
-    if (!CONFIGURED) { SD = null; renderStatsEmpty('尚未连接魔搭云端'); return; }
-    if (!LOADED_AT && LOADING) { SD = null; renderStatsEmpty('正在读取魔搭云端记录…'); return; }
-    if (LOAD_ERROR && !LOADED_AT) { SD = null; renderStatsEmpty('读取失败：' + LOAD_ERROR); return; }
+    const editBtn = $('#btnStatsEdit'), editBar = $('#statsEditBar');
+    if (editBtn) editBtn.textContent = statEditing ? '完成' : '编辑';
+    if (editBar) editBar.hidden = !statEditing;
+    if (!CONFIGURED) { renderStatsEmpty('尚未连接魔搭云端'); return; }
+    if (!LOADED_AT && LOADING) { renderStatsEmpty('正在读取魔搭云端记录…'); return; }
+    if (LOAD_ERROR && !LOADED_AT) { renderStatsEmpty('读取失败：' + LOAD_ERROR); return; }
     const now = Date.now();
     SD = buildStatsModel(now);
-    renderMonthCard(now);
-    renderWeekSummaryCard(now);
-    renderTrendCard(now);
-    renderWeekBarsCard(now);
-    renderCumCard(now);
-    renderDonutCard(now);
+    const grid = $('#statsGrid'); if (!grid) return;
+    grid.innerHTML = statCards.map(key => {
+      const info = STAT_CARDS[key]; if (!info) return '';
+      const body = info.size === 'small' ? smallCardHtml(key) : key === 'trend' ? trCardHtml() : legacyCardHtml(key);
+      return `<article class="ecard${info.size === 'small' ? ' sm' : ''}${statEditing ? ' editing' : ''}" data-ecard="${key}">${statEditing ? `<button type="button" class="ecard-del" data-ecard-del="${key}" aria-label="删除卡片">−</button>` : ''}${body}</article>`;
+    }).join('');
+    const empty = $('#statsEmpty'); if (empty) empty.hidden = statCards.length > 0;
+    statCards.forEach(key => {
+      if (key === 'monthKm') renderMonthCard(now);
+      else if (key === 'weekSummary') renderWeekSummaryCard(now);
+      else if (key === 'trend6w') renderTrendCard(now);
+      else if (key === 'weekBars') renderWeekBarsCard(now);
+      else if (key === 'cum') renderCumCard(now);
+      else if (key === 'donut') renderDonutCard(now);
+    });
   }
   function animateStats() {
     [['#monthBars', 22], ['#weekBars', 24]].forEach(pair => {
@@ -3867,6 +4370,66 @@ input, textarea { -webkit-user-select: text; user-select: text; }
         el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; el.style.animationDelay = (i * pair[1]) + 'ms';
       });
     });
+  }
+  function setStatEditing(on) {
+    statEditing = !!on;
+    renderStats();
+  }
+  function renderStatLibrary() {
+    const grid = $('#statsLibGrid'); if (!grid) return;
+    $$('#statsLibSeg button').forEach(b => b.classList.toggle('on', b.dataset.sgroup === statLibGroup));
+    grid.innerHTML = Object.keys(STAT_CARDS).filter(k => STAT_CARDS[k].size === statLibGroup).map(k => {
+      const installed = statCards.includes(k);
+      return `<button type="button" class="lib-item" data-lib-card="${k}" ${installed ? 'disabled' : ''}>
+        <span class="lib-ic"><svg class="ic"><use href="#${STAT_CARDS[k].icon || 'i-chart'}"/></svg></span>
+        <span>${esc(STAT_CARDS[k].label)}</span>${installed ? '<svg class="ic"><use href="#i-check"/></svg>' : '<b class="lib-plus">+</b>'}</button>`;
+    }).join('');
+  }
+  function openStatLibrary() {
+    const layer = $('#statsLibLayer'); if (layer) layer.classList.add('open');
+    renderStatLibrary();
+  }
+  function closeStatLibrary() { const layer = $('#statsLibLayer'); if (layer) layer.classList.remove('open'); }
+  function bindStatReorder() {
+    const grid = $('#statsGrid'); if (!grid) return;
+    let press = null;
+    const clear = () => {
+      if (press) { clearTimeout(press.timer); if (press.el) { press.el.classList.remove('dragging'); press.el.style.transform = ''; } }
+      grid.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
+      press = null;
+    };
+    grid.addEventListener('pointerdown', e => {
+      if (!statEditing || e.button !== 0 || e.target.closest('button')) return;
+      const el = e.target.closest('.ecard'); if (!el) return;
+      press = { el: el, id: e.pointerId, x: e.clientX, y: e.clientY, active: false,
+        timer: setTimeout(() => { if (press) { press.active = true; press.el.classList.add('dragging'); } }, 240) };
+    });
+    grid.addEventListener('pointermove', e => {
+      if (!press || press.id !== e.pointerId) return;
+      if (!press.active) { if (Math.hypot(e.clientX - press.x, e.clientY - press.y) > 9) clear(); return; }
+      e.preventDefault();
+      press.el.style.transform = 'translate(' + (e.clientX - press.x) + 'px,' + (e.clientY - press.y) + 'px)';
+      grid.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
+      const hit = document.elementFromPoint(e.clientX, e.clientY);
+      const target = hit && hit.closest('.ecard');
+      if (target && target !== press.el) target.classList.add('drop-target');
+    });
+    const end = e => {
+      if (!press || press.id !== e.pointerId) return;
+      const p = press; clear();
+      if (!p.active) return;
+      const hit = document.elementFromPoint(e.clientX, e.clientY);
+      const target = hit && hit.closest('.ecard');
+      if (target && target !== p.el) {
+        const from = p.el.dataset.ecard, to = target.dataset.ecard;
+        const arr = statCards.filter(k => k !== from);
+        arr.splice(arr.indexOf(to), 0, from);
+        statCards = arr; saveStatCards(); renderStats();
+      }
+    };
+    grid.addEventListener('pointerup', end);
+    grid.addEventListener('pointercancel', clear);
+    grid.addEventListener('lostpointercapture', clear);
   }
 
   /* ================= 页面切换 / 横幅 / 空态 ================= */
@@ -4123,29 +4686,72 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 
   /* ================= 事件 / 主流程 ================= */
   function bindStatsControls() {
-    $$('#trendSeg button').forEach(btn => btn.addEventListener('click', () => {
-      $$('#trendSeg button').forEach(b => b.classList.toggle('on', b === btn));
-      renderTrend(btn.dataset.metric);
-    }));
-    const ts = $('#trendSvg');
-    if (ts) ts.addEventListener('click', e => {
-      if (!trendPts.length) return;
-      const r = ts.getBoundingClientRect(); if (!r.width) return;
-      const xv = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * 320;
-      let idx = 0, best = Infinity;
-      trendPts.forEach((p, i) => { const d = Math.abs(p.x - xv); if (d < best) { best = d; idx = i; } });
-      selectTrend(idx);
+    const grid = $('#statsGrid');
+    if (grid) grid.addEventListener('click', e => {
+      const del = e.target.closest('[data-ecard-del]');
+      if (del) {
+        statCards = statCards.filter(k => k !== del.dataset.ecardDel);
+        saveStatCards(); renderStats(); return;
+      }
+      const trp = e.target.closest('#trPeriodSeg [data-trp]');
+      if (trp) { trPeriod = trp.dataset.trp; trIndex = -1; renderStats(); return; }
+      const trm = e.target.closest('[data-trm]');
+      if (trm) { trMetric = trm.dataset.trm; trIndex = -1; renderStats(); return; }
+      if (e.target.closest('#trStyle')) { trLine = !trLine; renderStats(); return; }
+      const tSvg = e.target.closest('#trSvg');
+      if (tSvg && trState) {
+        const r = tSvg.getBoundingClientRect();
+        const xv = (e.clientX - r.left) / (r.width || 1) * 350;
+        let idx = 0, best = Infinity;
+        trState.rows.forEach((row, i) => { const d = Math.abs(trState.xOf(i) - xv); if (d < best) { best = d; idx = i; } });
+        selectTrIndex(idx); return;
+      }
+      const seg = e.target.closest('#trendSeg [data-metric]');
+      if (seg) {
+        $$('#trendSeg button').forEach(b => b.classList.toggle('on', b === seg));
+        renderTrend(seg.dataset.metric); return;
+      }
+      const ts = e.target.closest('#trendSvg');
+      if (ts && trendPts.length) {
+        const r = ts.getBoundingClientRect(); if (!r.width) return;
+        const xv = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * 320;
+        let idx = 0, best = Infinity;
+        trendPts.forEach((p, i) => { const d = Math.abs(p.x - xv); if (d < best) { best = d; idx = i; } });
+        selectTrend(idx); return;
+      }
+      const dn = e.target.closest('#donutSvg .seg');
+      if (dn) { selectDonut(Number(dn.dataset.seg)); return; }
+      const lg = e.target.closest('#legend button');
+      if (lg) { selectDonut(Number(lg.dataset.seg)); return; }
+      const wk = e.target.closest('#weekSeg [data-week]');
+      if (wk) {
+        $$('#weekSeg button').forEach(b => b.classList.toggle('on', b === wk));
+        weekMode = wk.dataset.week === 'prev' ? 'prev' : 'last';
+        if (SD) { renderWeekBarsCard(SD.now); animateStats(); }
+      }
     });
-    const ds = $('#donutSvg');
-    if (ds) ds.addEventListener('click', e => { const seg = e.target.closest('.seg'); if (seg) selectDonut(Number(seg.dataset.seg)); });
-    $$('#legend button').forEach(b => b.addEventListener('click', () => selectDonut(Number(b.dataset.seg))));
-    $$('#weekSeg button').forEach(btn => btn.addEventListener('click', () => {
-      $$('#weekSeg button').forEach(b => b.classList.toggle('on', b === btn));
-      weekMode = btn.dataset.week === 'prev' ? 'prev' : 'last';
-      if (!SD) return;
-      renderWeekBarsCard(SD.now);
-      animateStats();
-    }));
+    const editBtn = $('#btnStatsEdit');
+    if (editBtn) editBtn.addEventListener('click', () => setStatEditing(!statEditing));
+    const doneBtn = $('#btnStatsDone');
+    if (doneBtn) doneBtn.addEventListener('click', () => setStatEditing(false));
+    const addBtn = $('#btnStatsAdd');
+    if (addBtn) addBtn.addEventListener('click', openStatLibrary);
+    const libClose = $('#statsLibClose'), libScrim = $('#statsLibScrim');
+    if (libClose) libClose.addEventListener('click', closeStatLibrary);
+    if (libScrim) libScrim.addEventListener('click', closeStatLibrary);
+    const libSeg = $('#statsLibSeg');
+    if (libSeg) libSeg.addEventListener('click', e => {
+      const b = e.target.closest('[data-sgroup]'); if (!b) return;
+      statLibGroup = b.dataset.sgroup; renderStatLibrary();
+    });
+    const libGrid = $('#statsLibGrid');
+    if (libGrid) libGrid.addEventListener('click', e => {
+      const b = e.target.closest('[data-lib-card]'); if (!b || b.disabled) return;
+      const k = b.dataset.libCard;
+      if (!statCards.includes(k)) { statCards.push(k); saveStatCards(); }
+      closeStatLibrary(); renderStats();
+    });
+    bindStatReorder();
   }
 
   function onScreenClick(e) {

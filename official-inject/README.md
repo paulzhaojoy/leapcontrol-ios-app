@@ -13,8 +13,13 @@
    - **记录**：行程 / 充电 / 驻车 / 电池温度 四个子页，右上角只有「刷新」与「时间范围（最近一次 / 本周 / 本月 / 全部）」；
      行程详情（全屏固定地图 + 回放 + 四轨曲线 + 数据卡）、充电详情（三轨曲线或空态提示 + 明细）、
      驻车实时观察与归档、电池温度日表；
-   - **统计**：本月每日里程、本周汇总与官方排名、近 6 周趋势（里程/耗电/百公里能耗）、上周/上月周柱、累计（官方统计）、
-     能耗构成环图（行车/空调/其他）；
+   - **统计**：默认展示与零控 App 一致的 7 项卡片（今日里程、上次充电后里程、累计天数、累计里程、下次保养还剩 km / 天、
+     「里程与能耗」柱状/折线图：本周/上周/上月 × 里程/耗电/百公里能耗）；右上角「编辑」可长按拖动排序、删除卡片、
+     从卡片库添加（含原有的月日柱、本周汇总、近 6 周趋势、周柱、累计、能耗构成环图），配置本地持久化。
+   - **行程详情地图**：高德公开矢量瓦片（GCJ02 Web Mercator，`webrd0{s}.is.autonavi.com`，支持切换卫星图与清浅配色），
+     支持单指拖拽、双指捏合缩放、图层面板缩放、回到路线、点按/拖动轨迹选点驱动回放与读数；轨迹按车速 5 档着色
+     （红慢绿快：0~15 / 15~30 / 30~55 / 55~95 / >95 km/h，图例 0 ~ 95+ km/h，白色底线 + 缺口虚线），
+     与零控 `speedScale.ts`、魔搭 `speedColor()` 一致；导出长图里的轨迹也同步改用 5 档车速着色。
    - **同步凭据面板**：点顶栏「同步凭据」打开，展示同步状态、账号/登录态/车辆/魔搭服务/版本、连接配置表单
      （魔搭服务地址、管理密码 `X-Tracker-Secret`、可选手机号 / VIN、自动同步开关）与同步诊断。
    - 页面里的所有数据都来自魔搭 `/api/*`（`status / trips / tracks / charge-ledger / parked-drains / parked-drains/live /
@@ -222,7 +227,8 @@ SOC 消耗、充电三轨曲线（功率按 `energy_slices` 推算、温度/续�
 （`type,source,date,distance_km,energy_kwh,coverage` 与 `timestamp_utc,timestamp_ms,latitude,longitude,coordinate_system,speed_kmh,soc_percent,battery_temperature_c,gps_distance_km,gap_before`）、
 长图版式（行程 750×1840、充电 750×1470）均按 App 现有文案与计算方式实现。
 
-**与旧版的差异**：移除了「车辆」「我的」两个页面与记录页右上角的设置齿轮（连接配置/同步入口改为顶栏「同步凭据」→ 页面内面板）；
+**与旧版的差异**：行程详情地图由示意 SVG 改为高德真实底图；统计改为截图 7 项 + 卡片配置；同步诊断长 JSON 自动换行防横向滚动；
+移除了「车辆」「我的」两个页面与记录页右上角的设置齿轮（连接配置/同步入口改为顶栏「同步凭据」→ 页面内面板）；
 未配置时记录页显示空态并引导去配置，点右上角刷新也会直接打开连接配置。
 
 ## 同步诊断
@@ -466,3 +472,17 @@ GOT 改写 / `__interpose` 全被绕过；svc 后是编译器给 noreturn 生成
 - `LeapInject.m`：新增 `api`（NSURLSession 代理 + 路径白名单 + 超时/断网/非 2xx 错误映射）、`saveFile`
   （临时目录 + `UIActivityViewController`，iPad popover 兜底，60s 后清理临时文件）、`__lpApiResult/__lpSaveResult`
   注入、深色顶栏/背景、顶栏「同步凭据」改为打开页面内面板。**Windows 无 iOS clang，需在 macOS / Codemagic 编译**。
+
+## 验证记录（2027-01-01 10:10，高德底图 + 车速着色 + 统计卡片配置）
+
+- 行程详情地图：替换为高德矢量瓦片实时渲染（256px 瓦片按 Web Mercator 投影、按视口复用 DOM，失败回退 OSM），
+  实现拖拽平移、双指/按钮缩放、矢量/卫星/清浅切换、回到路线、点选轨迹显示时间与车速并驱动回放车标；
+  `01-base.js mapTrackPoints` 为轨迹点补 `speed` 与 `gapBefore`；`speedColor()` 与 App `speedScale.ts` 同阈值，
+  长图 `drawPosterRoute` 同步按车速分段着色（长图底图仍为示意底图，避免跨域瓦片污染 canvas）。
+- 统计页：默认 7 张卡（今日里程、上次充电后里程、累计天数、累计里程、下次保养还剩 km/天、里程与能耗），
+  数值用线上真实 `/api/official-stats` 校验与零控 App 截图一致（0.0 / 0.0 / 84 / 1,994 / 1,006 / 6 / 162.0 km、
+  周二 45.0 km）；支持编辑态、长按拖动排序、增删卡片、卡片库加回原有 6 张统计卡，`localStorage` 持久化。
+- 同步诊断：`#syncDiag code` 设为 `overflow-wrap:anywhere; word-break:break-all`，容器 `overflow-x:hidden`，
+  390px 视口下长 JSON 不再触发横向滚动（实测 screen/panelBody/sheet/diag 的 scrollWidth 均等于 clientWidth）。
+- `home_html.h` 重新生成（200 段，解码回读与 `home.html` 逐字节一致，306,955 字节）；headless Chrome + mock 桥接
+  75 项主回归 + 7 项地图交互 + 诊断换行检查全部通过，0 JS 错误。
