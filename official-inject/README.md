@@ -39,8 +39,11 @@
    拼成魔搭 `/api/session/import` 的 `raw_auth`（顶层 `accountId/token/refreshToken/deviceID/phone` +
    内嵌 `newAuth{accountId, accessToken, refreshToken, signKeyBase64, accessTokenExpiresAt}`），POST 到
    `{魔搭地址}/api/session/import`，请求头 `X-Tracker-Secret`。成功后魔搭云端自动开始 24 小时采集。
-4. **不再内嵌魔搭工作台**：面板不再用 WKWebView 打开魔搭页面，也不再往 `localStorage` 预写管理密码
-   （原生 `openTracker` 分支保留但页面不再调用）；数据读取改由 `/api/*` 代理直连。
+4. **不再内嵌魔搭工作台 + 15 分钟持久化缓存**：面板不再用 WKWebView 打开魔搭页面，也不再往 `localStorage`
+   预写管理密码（原生 `openTracker` 分支保留但页面不再调用）；数据读取改由 `/api/*` 代理直连。
+   页面把 `/api/status`、6 个列表接口及已加载轨迹点按 `{baseUrl, secret, vin}` 分键存入 `localStorage`
+   （TTL 15 分钟）：TTL 内重复打开零网络请求、秒显缓存；过期先显缓存再后台静默刷新；手动刷新与凭据同步成功强制穿透；
+   弱网/离线时降级显示缓存数据。原生 `openPanel` 复用已加载的 WKWebView，不再每次开关都重建 JS 上下文。
 5. **自动同步**：前台启动 / 回到前台（延迟 2 秒）以及每 5 分钟，若已配置且开启自动同步，则自动再推一次凭据
    （内部 20 秒节流）；App 升级/重新登录后无需手动点同步。
 
@@ -198,8 +201,10 @@ python3 official-inject/pack_injected_ipa.py <完整官方IPA> <LeapInject.dylib
 
 ## 面板页面与桥接协议（2027-01-01 起）
 
-`home.html` 是单文件自包含页面（CSS / JS / SVG 全部内联，无外链资源），在 `WKWebView` 里以 `about:blank` 为 baseURL
-装载。原生与页面只通过一个 `WKScriptMessageHandler`（名称 `leapInject`）和 4 个全局回调通信：
+`home.html` 是单文件自包含页面（CSS / JS / SVG 全部内联，无外链资源），在 `WKWebView` 里以固定同源
+`https://leapmore.local/` 为 baseURL 装载（`about:blank` 属不透明源，无法持久化 `localStorage`；
+页面所有资源内联、API 经原生桥接代理，不会向该域名发请求）。
+原生与页面只通过一个 `WKScriptMessageHandler`（名称 `leapInject`）和 4 个全局回调通信：
 
 **页面 → 原生（`window.webkit.messageHandlers.leapInject.postMessage({action, ...})`）**
 
@@ -501,3 +506,19 @@ GOT 改写 / `__interpose` 全被绕过；svc 后是编译器给 noreturn 生成
 - 实测 12-24 24.0 km 行程（与 App 截图同趟）：9 块高德瓦片全部成功，输出 1080×4428 PNG，
   canvas 未污染，0 JS 错误；75 项主回归 + 7 项地图交互 + 诊断换行全部通过。
 - `home_html.h` 重新生成（209 段，322,778 字节 HTML，解码回读逐字节一致）。
+
+## 验证记录（2027-01-01 13:10，15 分钟持久化缓存与 WebView 复用）
+
+- `01-base.js` 新增 `lp_dash_cache_v1:` 前缀的持久化缓存：按 `{baseUrl, secret, vin}` 双 FNV 哈希分键，
+  保存原始 `/api/status`、行程/账本/驻车/实时驻车/电池温度/官方统计响应及最多 14 条行程轨迹点，
+  读回时用当前 `mapTrip/mapCharge/mapTrackPoints` 重新映射，避免版本升级导致缓存结构不兼容；
+  超配额自动丢弃轨迹重试，并只保留最近 2 个缓存键。
+- `loadAll` 策略：TTL 15 分钟内命中缓存直接秒显且零请求；过期先用缓存渲染再后台静默刷新；
+  手动刷新 / 同步成功 / 配置变更强制穿透；静默刷新失败保留缓存并给出警告，主动刷新失败显示错误与重试；
+  界面时间标签在展示缓存数据时标注「缓存」。
+- `LeapInject.m`：`loadHome` baseURL 改为固定 `https://leapmore.local/`，`openPanel` 增加 `homeLoaded` 判定，
+  复用已加载 WKWebView 时只调 `sendStatus` 而不重建 JS 上下文；仅从魔搭工作台返回（`loadTracker`）后才会重新 `loadHome`。
+- 验证：`_work/check_cache.mjs` 16/16 通过（首次写缓存、TTL 内零请求重开、复用推送状态零请求、手动刷新穿透、
+  过期静默刷新、离线降级显示缓存、同步成功穿透、VIN 分键隔离、缓存轨迹复用、0 JS 错误）；
+  75 项主回归 + 7 项地图交互 + 诊断换行 + 行程导出长图回归全部通过。
+- `home_html.h` 重新生成（213 段，328,300 字节 HTML，解码回读逐字节一致）。需 Codemagic 重编 dylib 后重打注入 IPA。

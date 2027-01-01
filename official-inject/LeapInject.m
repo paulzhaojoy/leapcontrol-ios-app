@@ -449,6 +449,7 @@ static NSString *LPSafeFileName(NSString *raw, NSString *fallback) {
 @property (nonatomic, strong) WKWebView *webView;
 @property (nonatomic, strong) UILabel *toast;
 @property (nonatomic, assign) BOOL moved;
+@property (nonatomic, assign) BOOL homeLoaded;
 @end
 
 @interface LPOverlayController ()
@@ -533,9 +534,17 @@ static NSString *LPSafeFileName(NSString *raw, NSString *fallback) {
 }
 
 - (void)openPanel {
-  if (!self.panel) [self buildPanel];
+  BOOL first = !self.panel;
+  if (first) [self buildPanel];
   self.panel.hidden = NO;
-  [self loadHome];
+  // 复用已加载的 WebView：不重建 JS 上下文，页面内存缓存与 localStorage 缓存均保留，
+  // 仅推送一次原生状态，由页面按 15 分钟 TTL 决定是否静默刷新
+  if (first || !self.homeLoaded || !self.webView || self.webView.URL == nil ||
+      [self.webView.URL.absoluteString isEqualToString:@"about:blank"]) {
+    [self loadHome];
+  } else {
+    [self sendStatus];
+  }
 }
 
 - (void)closePanel {
@@ -733,7 +742,10 @@ static NSString *LPSafeFileName(NSString *raw, NSString *fallback) {
 - (void)loadHome {
   [self prepareScriptsForSecret:nil];
   NSString *html = [NSString stringWithUTF8String:(const char *)kHomeHTML];
-  NSURL *base = [NSURL URLWithString:@"about:blank"];
+  // 固定同源 baseURL：WKWebView 下 about:blank 属不透明源，localStorage 无法持久化；
+  // 页面所有资源内联、API 经原生桥接代理，因此不会向该域名发起任何请求。
+  NSURL *base = [NSURL URLWithString:@"https://leapmore.local/"];
+  self.homeLoaded = YES;
   [self.webView loadHTMLString:html ?: @"<html><body></body></html>" baseURL:base];
 }
 
@@ -746,6 +758,7 @@ static NSString *LPSafeFileName(NSString *raw, NSString *fallback) {
     return;
   }
   [self prepareScriptsForSecret:cfg[@"secret"]];
+  self.homeLoaded = NO;
   NSURL *url = [NSURL URLWithString:[base stringByAppendingString:@"/"]];
   if (!url) { [self showToast:@"魔搭地址无效"]; return; }
   [self.webView loadRequest:[NSURLRequest requestWithURL:url]];
@@ -964,9 +977,7 @@ static NSString *LPSafeFileName(NSString *raw, NSString *fallback) {
 }
 
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
-  if (self.webView.URL.absoluteString.length == 0 || [self.webView.URL.absoluteString isEqualToString:@"about:blank"]) {
-    [self sendStatus];
-  }
+  if (self.homeLoaded) [self sendStatus];
 }
 
 - (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {

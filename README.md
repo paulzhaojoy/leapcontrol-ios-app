@@ -667,13 +667,15 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 - **2027-01-01 10:45 补充（`971df5d`）：注入版行程导出长图改为零控 App 同版式**。对照 `app/src/features/records/trackPoster.ts` 重写 `05-export.js buildTripPoster`（async）：1080 宽动态高度，渐变背景 + 大号里程/耗时 + 高德真实矢量底图卡片（白底线 + 车速五档轨迹、起/终圆标、比例尺、指北针、速度色带）+ 起终点卡片 + 「行程数据」6 格主指标与 2 列明细 + 「轨迹曲线」速度/功率/电量/电池温四条独立泳道（面积渐变、Y 轴刻度、时间刻度）。高德瓦片返回 `Access-Control-Allow-Origin: *`，页面用 `fetch → blob → URL.createObjectURL → Image → drawImage` 绘制，canvas 不污染可直接 `toDataURL`，无需改动 `LeapInject.m` 或重编译原生层；瓦片失败降级渐变网格底图。实测 12-24 24.0 km 行程 9 块瓦片全成功，输出 1080×4428 PNG、0 JS 错误，75 项主回归 + 7 项地图交互 + 诊断换行全通过。`home_html.h` 重生成（209 段，322,778 字节 HTML）。桌面新编译的 `LeapInject.dylib`（476,160 字节，sha256 `ff4ed037…`）已重打注入版 IPA（189,467,751 字节，dylib 与桌面逐字节一致，内嵌 HTML 与 `home.html` 逐字节一致）。Codemagic 此后固定选 **`main`** 分支（远端 `main` 与 `master` 已同步至同一提交，避免版本不一致）。
 - **2027-01-01 11:45 补充（`ae8e17d` / `29b8d6a`）：魔搭 6.0.59 新增「车型管理」并修正版本号**。此前零控 App 的「车辆管理 → 电池与充电」设置只存 App 本地，换到注入插件后无入口，线上 `/api/vehicle-profile` 为 `profile:null`，只能按车系粗估容量（A10 一律 53 kWh，不区分 403/505 续航版本），且魔搭电费按电池侧电量直接乘单价未折算充电损耗。因线上已是 6.0.58，本次升为 **6.0.59（6000059）**：`web_ui.py` 顶栏新增「车型管理」按钮与弹窗，移植零控 App `batteryPacks.ts` 全表（13 车系、纯电/增程、续航版本、标称/可用容量标签），支持版本点选或手动填写 10–200 kWh、交流/直流充电效率（默认 90%/92%，50–100%）、实时影响预览与可选「同时重算历史估算值」；`db.py` 扩展 `ac_charge_efficiency_pct` / `dc_charge_efficiency_pct`，新增 `get_charge_efficiency()` 与 `recalc_estimated_history()`，电费与行程预估费用统一改为 `电池侧电量 ÷ 效率 × 单价` 并输出 `grid_energy_kwh`，充电明细新增「电网取电量」；`app.py` / `service.py` 新增 `POST /api/vehicle-profile/recalc`；`README.md` 与 `tracker-version.json`、`CHANGELOG.md` 同步升版。后端 17/17、浏览器 15/15 断言通过。部署包 `lp-tracker-ms-6.0.59.zip`（216,502 字节，12 文件平铺），待上传魔搭创空间根目录并重启；纯服务端改动，无需重编译 dylib 或重打 IPA。App 版本仍为 **v0.1.85 / build 108**，无改动。
 
-## 当前三方同步状态（2027-01-01 11:45）
+- **2027-01-01 13:10 补充：注入版面板新增 15 分钟持久化缓存与 WebView 复用**。`01-base.js` 将 `/api/status`、6 个列表接口与最多 14 条行程轨迹点按 `{baseUrl, secret, vin}` 分键存入 `localStorage`（`lp_dash_cache_v1:` 前缀，保存原始响应、读回时按当前映射函数重建），TTL 15 分钟内重复打开零请求秒显缓存；过期先显缓存再后台静默刷新；手动刷新 / 凭据同步成功 / 配置变更强制穿透；弱网或离线降级显示缓存并标注「缓存」，主动刷新失败仍显示错误与重试。`LeapInject.m` 的 `loadHome` baseURL 从 `about:blank` 改为固定同源 `https://leapmore.local/` 以持久化 `localStorage`，`openPanel` 增加 `homeLoaded` 判定复用已加载 WKWebView，不再每次开关重建 JS 上下文；仅从魔搭工作台返回后重新 `loadHome`。`home_html.h` 重生成（213 段，328,300 字节，逐字节一致）。`_work/check_cache.mjs` 16/16 + 主回归 75/75 + 地图 7/7 + 诊断换行 + 行程导出长图全通过，0 JS 错误。需 Codemagic 基于 `main` 重编 dylib 并重打注入 IPA。
+
+## 当前三方同步状态（2027-01-01 13:10）
 
 | 模块 | 最新版本 | 代码位置 | 当前状态 |
 | --- | --- | --- | --- |
 | 魔搭服务端 | **6.0.59**（6000059，待上线）/ 线上 **6.0.58** | `modelscope/lp-tracker-ms-6.0.59/`（12 文件平铺）+ `modelscope/CHANGELOG.md` + `modelscope/魔搭云端采集部署步骤.md` | 6.0.58 已上线运行；6.0.59 已提交 GitHub，待上传 12 文件并重启生效 |
 | 零控 App | **v0.1.85 / build 108** | `app/`（`app/package.json`） | 无新改动，已同步 |
-| 官方 App 注入插件 | `971df5d`（`LeapInject.dylib` + `home.html` / `home_html.h`） | `official-inject/`（含 `README.md`、编译/打包/注入脚本） | 源码已同步；桌面新 dylib 已注入官方 IPA（189,467,751 字节） |
+| 官方 App 注入插件 | 待 Codemagic 重编（源码含 15 分钟缓存，上一版 dylib `971df5d`） | `official-inject/`（含 `README.md`、编译/打包/注入脚本） | 源码已同步；`home_html.h` 已更新，需重编 dylib 并重打注入 IPA（现有桌面 dylib 与 IPA 仍为缓存改造前的 `971df5d`） |
 | 变更记录 | — | 根 `README.md` 文末、`modelscope/CHANGELOG.md`、`official-inject/README.md` | 均已更新至最新 |
 
 GitHub 远端 `https://github.com/paulzhaojoy/leapcontrol-ios-app.git` 的 `main` 与 `master` 均指向同一最新提交；Codemagic 固定选 `main` 编译 `official-dylib`。
