@@ -18,8 +18,8 @@ from db import TrackerDatabase
 from leap_client import LeapClient, LeapSession
 from poller import BackgroundTrackPoller
 
-TRACKER_SERVICE_VERSION = "6.0.57"
-TRACKER_SERVICE_VERSION_CODE = 6_000_057
+TRACKER_SERVICE_VERSION = "6.0.58"
+TRACKER_SERVICE_VERSION_CODE = 6_000_058
 _OFFICIAL_LOG = logging.getLogger("leapauto-official-stats")
 _CN_TZ = _dt.timezone(_dt.timedelta(hours=8))
 WEB_AUTH_COOKIE_NAME = "lp_tracker_session"
@@ -1252,10 +1252,54 @@ class TrackerService:
                     "raw_keys": [],
                 })
             note = "零跑官方充电记录接口近 90 天窗口返回空（请求成功、total=0），以下为魔搭本地充电账本记录；官方接口恢复后自动切回并对账。"
+        pending: List[Dict[str, Any]] = []
+        if source == "official" and items:
+            # 零跑官方充电记录按日归档：当天结束的充电要等官方次日归档后才出现在官方列表里，
+            # 「立即补采」只能重放官方现有记录，无法提前拿到。这里把本地账本里尚未匹配到官方
+            # 记录的充电单独列出并标注「待官方归档」，避免误以为漏采；官方归档后自动并入 items。
+            official_spans = [
+                (int(it["start_time_ms"]), int(it["end_time_ms"]))
+                for it in items
+                if it.get("start_time_ms") and it.get("end_time_ms")
+            ]
+            ledger = self.db.get_charge_ledger(effective_vin, max_cycles=500)
+            for c in (ledger.get("cycles") or []):
+                if not isinstance(c, dict):
+                    continue
+                cs, ce = c.get("start_time_ms"), c.get("end_time_ms")
+                if not cs or not ce:
+                    continue
+                cs_i, ce_i = int(cs), int(ce)
+                if start_ms is not None and ce_i < start_ms:
+                    continue
+                if end_ms is not None and cs_i > end_ms:
+                    continue
+                if any(min(ce_i, oe) - max(cs_i, os_) >= 60_000 for os_, oe in official_spans):
+                    continue
+                ext = c.get("ext") if isinstance(c.get("ext"), dict) else {}
+                pending.append({
+                    "charge_id": f"ledger-pending-{cs_i}-{ce_i}",
+                    "start_time_ms": cs_i,
+                    "end_time_ms": ce_i,
+                    "charge_type": "QUICK" if c.get("is_fast_charge") else "SLOW",
+                    "energy_kwh": c.get("energy_kwh"),
+                    "matched_ledger_energy_kwh": c.get("energy_kwh"),
+                    "delta_kwh": None,
+                    "matched": False,
+                    "soc_start": ext.get("soc_start") or ext.get("start_soc") or c.get("start_soc"),
+                    "soc_end": ext.get("soc_end") or ext.get("end_soc") or c.get("end_soc"),
+                    "raw_keys": [],
+                    "updated_at_ms": c.get("updated_at_ms"),
+                    "source": "local_ledger_pending",
+                    "pending_official": True,
+                })
+            pending.sort(key=lambda x: int(x["start_time_ms"]), reverse=True)
         return {
             "vin": effective_vin,
             "items": items,
             "count": len(items),
             "source": source,
             "note": note,
+            "pending": pending,
+            "pending_count": len(pending),
         }

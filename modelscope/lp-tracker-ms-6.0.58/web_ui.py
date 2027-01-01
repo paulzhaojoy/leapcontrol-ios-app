@@ -5722,14 +5722,29 @@ function drawTable() {
         <td>${c.matched ? '<span class="badge ok">已匹配</span>' : '<span class="badge warn">未匹配</span>'}</td></tr>`;
     });
     if (!items.length) h += `<tr><td colspan="8" style="color:var(--text-sub)">暂无官方充电记录，请点「立即补采」</td></tr>`;
-    area.innerHTML = h + "</tbody></table>";
+    h += "</tbody></table>";
+    const pend = (CHARGES && CHARGES.pending) || [];
+    if (pend.length) {
+      const psum = pend.reduce((a, c) => a + Number(c.energy_kwh || 0), 0);
+      h += `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:18px 0 6px;font-size:12px;color:var(--accent-warn)"><b>待官方归档（本地账本）</b><span style="color:var(--text-sub)">${pend.length} 次 · ${n1(psum)} kWh。零跑官方充电记录按日归档，当天结束的充电通常在次日才出现在官方接口，点「立即补采」无法提前；官方归档后会自动并入上表并对账。</span></div>
+      <table class="data-table"><thead><tr><th>充电时间</th><th>时长</th><th>类型</th><th class="num">账本电量 kWh</th><th>SOC 变化</th><th>状态</th></tr></thead><tbody>`;
+      pend.forEach(c => {
+        const s = msToLocal(c.start_time_ms), e = msToLocal(c.end_time_ms);
+        const dur = Math.max(1, Math.round((c.end_time_ms - c.start_time_ms) / 60000));
+        const soc = (c.soc_start != null || c.soc_end != null) ? `${c.soc_start == null ? "--" : n1(c.soc_start)}% → ${c.soc_end == null ? "--" : n1(c.soc_end)}%` : "--";
+        h += `<tr><td>${s} ~ ${e.slice(5)}</td><td>${fmtDurMin(dur)}</td><td class="${c.charge_type === "QUICK" ? "tag-fast" : "tag-slow"}">${c.charge_type === "QUICK" ? "快充" : "慢充"}</td>
+          <td class="num">${n2(c.energy_kwh)}</td><td>${soc}</td><td><span class="badge warn">待官方归档</span></td></tr>`;
+      });
+      h += "</tbody></table>";
+    }
+    area.innerHTML = h;
   }
 }
 function drawStatus() {
   const logs = STATS.sync_logs || [], last = logs.find(x => x.status === "ok");
   const fails = logs.filter(x => x.status === "error").length;
   $("statusBar").innerHTML = `<span><i class="dot-ok"></i>最近同步：${dayCn(STATS.last_sync_at_ms)}（北京时间）</span>
-    <span>完整日：${(STATS.daily || []).length} 天</span><span>官方充电：${(CHARGES && CHARGES.count) || 0} 条</span>
+    <span>完整日：${(STATS.daily || []).length} 天</span><span>官方充电：${(CHARGES && CHARGES.count) || 0} 条${(CHARGES && CHARGES.pending_count) ? `（另 ${CHARGES.pending_count} 条待官方归档）` : ''}</span>
     <span>最近失败：${fails} 次</span><span>数据源：mileage/energy/detail + getLastweekEC + charge/daily/detail/page</span>
     <button class="pill-btn" id="syncBtn" type="button">立即补采</button>`;
   $("syncBtn").addEventListener("click", async () => {

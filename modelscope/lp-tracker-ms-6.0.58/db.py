@@ -3543,7 +3543,8 @@ class TrackerDatabase:
         - 动态续航（3260/expectedMileage）与 CLTC（3257/electricRangeStandard）各自独立：
           动态续航输出 dynamic_range_start_km/end_km/gain_km；CLTC 输出 cltc_start_km/end_km 与两者相减的 cltc_gain_km；
         - 补能速度：动态续航增量 ÷ 时长(小时)（无动态续航时退回 CLTC 增量）；
-        - 平均功率：充入电量 ÷ 时长(小时)；采样缺失（ext.soh_exclude 或 ext.insufficient_samples）时不输出，
+        - 平均功率：有 5 分钟切片时按切片电量合计 ÷ 切片覆盖时长（与最高/最低/最长功率持续/高功率占比同源），
+          无切片时回退 充入电量 ÷ 时长(小时)；采样缺失（ext.soh_exclude 或 ext.insufficient_samples）时不输出，
           但最高/最低/最长功率持续/高功率占比仍由 5 分钟切片功率序列计算；
         - 采样比率：实际成功充电采样次数 ÷ 按充电轮询间隔应采次数（含首尾），
           输出 sample_count / expected_sample_count / sample_ratio_pct；历史记录回退逐点曲线长度；
@@ -3654,8 +3655,10 @@ class TrackerDatabase:
                     continue
                 dt_h = (e - s) / 3_600_000.0
                 if dt_h > 0 and math.isfinite(kwh) and kwh > 0:
-                    pts.append({"s": float(s), "e": float(e), "kw": kwh / dt_h})
+                    pts.append({"s": float(s), "e": float(e), "kw": kwh / dt_h, "kwh": kwh})
             pts.sort(key=lambda p: p["s"])
+            slice_kwh_sum = sum(p["kwh"] for p in pts)
+            slice_span_ms = sum(p["e"] - p["s"] for p in pts)
             if pts:
                 pvals = [p["kw"] for p in pts]
                 peak = max(pvals)
@@ -3689,7 +3692,11 @@ class TrackerDatabase:
                 for key in ("max_power_kw", "min_power_kw", "longest_power_min", "high_power_ratio_pct"):
                     ext.pop(key, None)
             excluded_sample = bool(ext.get("soh_exclude")) or bool(ext.get("insufficient_samples"))
-            if energy_kwh > 0 and dur and dur > 0 and not excluded_sample:
+            # 平均功率必须与最高/最低功率同源：有 5 分钟切片时按「切片电量合计 ÷ 切片覆盖时长」，
+            # 保证平均值恒落在 [最低, 最高] 区间内；无切片时（旧记录）才回退 充入电量 ÷ 时长。
+            if slice_kwh_sum > 0 and slice_span_ms > 0 and not excluded_sample:
+                ext["avg_power_kw"] = round(slice_kwh_sum / (slice_span_ms / 3_600_000.0), 1)
+            elif energy_kwh > 0 and dur and dur > 0 and not excluded_sample:
                 ext["avg_power_kw"] = round(energy_kwh / (dur / 60.0), 1)
             else:
                 ext.pop("avg_power_kw", None)
