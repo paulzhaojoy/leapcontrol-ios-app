@@ -35,7 +35,8 @@ final class VehicleBluetoothPlugin: CAPPlugin, CAPBridgedPlugin {
         return connection
     }
 
-    fileprivate func publish(_ event: String, _ data: [String: Any]) { notifyListeners(event, data: data) }
+    /// 供同模块内的 VehicleCallCar.swift 跨文件派发直进直出状态事件。
+    internal func publish(_ event: String, _ data: [String: Any]) { notifyListeners(event, data: data) }
 
     @objc func getPassiveKey(_ call: CAPPluginCall) {
         DispatchQueue.main.async { self.connection.getPassiveKey(call) }

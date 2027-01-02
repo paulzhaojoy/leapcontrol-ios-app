@@ -687,8 +687,8 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | 模块 | 最新版本 | 代码位置 | 当前状态 |
 | --- | --- | --- | --- |
 | 魔搭服务端 | **6.0.60**（6000060，已上线） | `modelscope/lp-tracker-ms-6.0.60/`（12 文件平铺）+ `modelscope/CHANGELOG.md` + `modelscope/魔搭云端采集部署步骤.md` | 线上 `/api/status` 已确认为 6.0.60，含 6.0.59「车型管理」与「云端会话多级自动续签」（备用 newAuth、重复同步不清空云端有效会话、提前 10 分钟主动续签、隐性鉴权自愈）；纯服务端改动，无需重编 dylib |
-| 零控 App | **v0.1.86 / build 109** | `app/`（`app/package.json`） | 新增 iOS 真机「直进直出」及对齐官方 1.22.78 的安全保底（`VehicleCallCar.swift` + `VehicleKeyProtocol.swift` 座舱帧 + `VehicleBluetoothPlugin.swift` 六个原生方法 + H5 状态、入口与兜底）；待真车联调协议 1.3/1.5 与 CCC/UWB 路由兼容性。本机无 Swift 编译器，Swift 部分需 Xcode 编译验证 |
+| 零控 App | **v0.1.86 / build 109** | `app/`（`app/package.json`） | 新增 iOS 真机「直进直出」及对齐官方 1.22.78 的安全保底（`VehicleCallCar.swift` + `VehicleKeyProtocol.swift` 座舱帧 + `VehicleBluetoothPlugin.swift` 六个原生方法 + H5 状态、入口与兜底）；已修复 Codemagic/Xcode 编译报错（`VehicleCallCar.swift` 调用 `VehicleBluetoothPlugin.publish` 时后者为 `fileprivate`，改为 `internal`）；待真车联调协议 1.3/1.5 与 CCC/UWB 路由兼容性 |
 | 官方 App 注入插件 | **`89eacdf`**（含 15 分钟持久化缓存 + 自动签到/抽奖资格弹窗 + 行程定稿轨迹缓存失效修复 + 手动结束当前行程） | `official-inject/`（`LeapInject.m`、`home.html`、`home_html.h`、`README.md`、编译/打包/注入脚本） | 已推送 `main`/`master`；需 Codemagic 基于 `main` 重编 dylib 并重打注入版 IPA |
 | 变更记录 | — | 根 `README.md` 文末、`modelscope/CHANGELOG.md`、`official-inject/README.md` | 均已更新至最新 |
 
-GitHub 远端 `https://github.com/paulzhaojoy/leapcontrol-ios-app.git` 的 `main` 与 `master` 均已同步至 `a62f9ed`（含 App v0.1.86 直进直出与安全保底、插件 `89eacdf`、魔搭 6.0.60）；Codemagic 固定选 `main` 编译 `official-dylib`。
+GitHub 远端 `https://github.com/paulzhaojoy/leapcontrol-ios-app.git` 的 `main` 与 `master` 已同步至包含本次 Swift 编译修复的最新提交（含 App v0.1.86 直进直出、安全保底与 `publish` 访问级别修复、插件 `89eacdf`、魔搭 6.0.60）；Codemagic 固定选 `main` 编译 `official-dylib`。
