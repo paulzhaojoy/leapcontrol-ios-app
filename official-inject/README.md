@@ -550,3 +550,14 @@ GOT 改写 / `__interpose` 全被绕过；svc 后是编译器给 noreturn 生成
 
 - 根因：`LPExtractCredentials()` 返回 `{summary, rawAuth, phone}`，token/accountId 在 `rawAuth` JSON 内，并无顶层 `token` 键；签到代码直接读 `cred[@"token"]` 恒为空，导致每次都走 `login` 分支，从未真正请求官方网关。
 - 修复：新增 `LPCheckInCredAuth()` 解析 `rawAuth`，`LPCheckInRun` 从 `token`（回退 `newAuth.accessToken`）取鉴权 token；`LPCheckInIdentity()` 与零控 `LeapCheckInPlugin.swift` 对齐为 `LMAccID=accountId`、`APPToken=token`、`APPPlatform=ios`；`h5-info` GET 去掉多余 `Content-Type`（原版只带 `XFX-CDN-CROSS-NODE`、`C-VERSIONS`）；`LPCheckInSigned` 同时识别 HTTP 401 与 JSON `code=401`。
+
+## 修复（2027-01-02，行程刚结束时地图轨迹与曲线只显示起点一小段）
+
+- 现象：早晨 09:30–09:55 的 11.0 km 行程，插件详情顶部里程/耗时/采样比例正确，但地图轨迹与四条曲线都挤在 09:30 起点附近；零控 App 与魔搭数据正常（该行程 `/api/tracks?trip_id=18` 实有 84 个完整轨迹点，09:30:36–09:55:57，99%→95.8%）。
+- 根因：15 分钟持久化缓存把行程进行中/刚结束未定稿时的**部分轨迹**按 `trip_id` 写进 `cache.tracks` 与内存 `TRACK_CACHE`；行程定稿后 `/api/trips` 汇总刷新了，但轨迹缓存无版本校验、也不会随 `status`/`updated_at_ms`/`point_count` 变化失效，且 `loadAll` 刷新时无条件把 `cache.tracks` 带进新 payload，导致地图与曲线继续画半截旧轨迹（时间轴按完整行程归一化，因此曲线全挤在左侧）。
+- 修复（`_work/h5/01-base.js`，纯 H5，无需改原生层）：
+  - 缓存新增 `trackSigs`（按 `status|updated_at_ms|point_count|end_soc` 计算行程签名），载入轨迹前校验签名，不一致即作废；
+  - 进行中或结束/更新不足 30 分钟的行程，只将轨迹留在内存、不写入持久化缓存；
+  - `loadAll` 云端刷新时按最新 `trips` 清除签名不匹配或处于定稿窗口的旧轨迹缓存；
+  - 缓存中存在进行中/刚结束行程时，TTL 从 15 分钟缩到 1 分钟，尽快取到定稿数据。
+- 回归：`_work/check_cache.mjs` 新增「部分轨迹缓存 → 行程定稿 → 自动作废重拉全轨迹 + 曲线覆盖完整时间轴」两项断言，18/18 通过；75/75 主回归、7/7 地图、诊断换行与导出长图全通过，0 JS 错误。`home_html.h` 218 段，解码回读与 `home.html`（334,651 字节）逐字节一致。需 Codemagic 基于 `main` 重编 dylib 并重打注入版 IPA。

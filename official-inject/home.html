@@ -1530,6 +1530,8 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   let SUMMARY = {};
   let LOADING = false, LOAD_ERROR = null, LOAD_WARNINGS = [], LOADED_AT = 0, LOAD_KEY = '', LOADED_FROM_CACHE = false;
   const CACHE_TTL_MS = 15 * 60 * 1000;
+  const ACTIVE_CACHE_TTL_MS = 60 * 1000;
+  const TRACK_FRESH_WINDOW_MS = 30 * 60 * 1000;
   const CACHE_STORE_PREFIX = 'lp_dash_cache_v1:';
   const CACHE_MAX_TRACKS = 14;
   let TRIPS = [], CHARGES = [], PARKED = [], HEALTH = [];
@@ -1775,6 +1777,24 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   }
 
   /* ================= 轨迹按需加载 ================= */
+  function trackSignature(tripOrRaw) {
+    const r = tripOrRaw && (tripOrRaw.raw || tripOrRaw);
+    if (!r) return '';
+    return [String(r.status || 'completed'), numOr(r.updated_at_ms) || 0, numOr(r.point_count) || 0, r.end_soc == null ? '' : String(r.end_soc)].join('|');
+  }
+  function tripIsFresh(tripOrRaw) {
+    if (!tripOrRaw) return false;
+    const r = tripOrRaw.raw || tripOrRaw;
+    const active = String(r.status || 'completed').toLowerCase() === 'active' || r.active === true;
+    if (active) return true;
+    const cutoff = Date.now() - TRACK_FRESH_WINDOW_MS;
+    const end = numOr(r.end_time_ms != null ? r.end_time_ms : r.end);
+    const updated = numOr(r.updated_at_ms);
+    return (end != null && end > cutoff) || (updated != null && updated > cutoff);
+  }
+  function hasRecentTrips(list) {
+    return (list || []).some(t => tripIsFresh(t));
+  }
   function ensureTracks(trip) {
     if (!trip) return Promise.resolve(null);
     const key = trip.rawId;
@@ -1785,7 +1805,8 @@ input, textarea { -webkit-user-select: text; user-select: text; }
         const rec = mapTrackPoints(data && data.points);
         TRACK_CACHE.set(key, rec);
         TRACK_PENDING.delete(key);
-        saveCachedTrack(key, data && data.points);
+        // 进行中或刚结束的行程轨迹尚未定稿，只留内存，不写入持久化缓存
+        if (!tripIsFresh(trip)) saveCachedTrack(key, data && data.points, trackSignature(trip));
         augmentTripFromTrack(trip, rec);
         SERIES_CACHE.delete(trip.id);
         return rec;
@@ -1878,18 +1899,28 @@ input, textarea { -webkit-user-select: text; user-select: text; }
     if (ok) pruneCacheKeys(key);
     return ok;
   }
-  function saveCachedTrack(rawId, points) {
+  function saveCachedTrack(rawId, points, sig) {
     const cache = readCache();
     if (!cache) return;
     const tracks = (cache.tracks && typeof cache.tracks === 'object') ? cache.tracks : {};
+    const sigs = (cache.trackSigs && typeof cache.trackSigs === 'object') ? cache.trackSigs : {};
     tracks[String(rawId)] = Array.isArray(points) ? points.slice(0, 4000) : [];
+    if (sig) sigs[String(rawId)] = sig; else delete sigs[String(rawId)];
     const ids = Object.keys(tracks);
-    while (ids.length > CACHE_MAX_TRACKS) delete tracks[ids.shift()];
+    while (ids.length > CACHE_MAX_TRACKS) {
+      const old = ids.shift();
+      delete tracks[old];
+      delete sigs[old];
+    }
     cache.tracks = tracks;
+    cache.trackSigs = sigs;
     storageSet(cacheKeyOf(SAVED_CFG), JSON.stringify(cache));
   }
 
   function applyDataPayload(p, fromCache) {
+    TRACK_CACHE.clear();
+    TRACK_PENDING.clear();
+    SERIES_CACHE.clear();
     SERVER_STATUS = p.status || null;
     TRIPS = (Array.isArray(p.trips) ? p.trips : []).map(mapTrip).filter(Boolean).sort((a, b) => b.start - a.start);
     CHARGES = (Array.isArray(p.cycles) ? p.cycles : []).map(mapCharge).filter(Boolean).sort((a, b) => b.start - a.start);
@@ -1900,12 +1931,14 @@ input, textarea { -webkit-user-select: text; user-select: text; }
     LIVE_PARKED = p.liveParked != null ? mapLiveParked(p.liveParked) : { active: false, watch: null, error: null };
     HEALTH = (Array.isArray(p.health) ? p.health : []).map(mapHealth).filter(Boolean).sort((a, b) => b.day.localeCompare(a.day));
     OFFICIAL = p.official || null;
-    TRACK_CACHE.clear();
-    TRACK_PENDING.clear();
-    SERIES_CACHE.clear();
+    const tripById = new Map();
+    TRIPS.forEach(t => tripById.set(String(t.rawId), t));
+    const sigs = (p.trackSigs && typeof p.trackSigs === 'object') ? p.trackSigs : {};
     const tracks = (p.tracks && typeof p.tracks === 'object') ? p.tracks : {};
     Object.keys(tracks).forEach(k => {
       if (!Array.isArray(tracks[k])) return;
+      const t = tripById.get(String(k));
+      if (t && sigs[k] && sigs[k] !== trackSignature(t)) return; // 行程已定稿/更新，旧轨迹作废
       const id = Number(k);
       TRACK_CACHE.set(Number.isFinite(id) ? id : k, mapTrackPoints(tracks[k]));
     });
@@ -1931,8 +1964,10 @@ input, textarea { -webkit-user-select: text; user-select: text; }
     const key = [SAVED_CFG.baseUrl, SAVED_CFG.secret, SAVED_CFG.vin].join('|');
     if (!force && key === LOAD_KEY && LOADED_AT && (Date.now() - LOADED_AT) < 8000) return;
     const cache = readCache();
-    const fresh = cache && (Date.now() - cache.ts) < CACHE_TTL_MS;
-    // 15 分钟 TTL 内命中缓存：秒显缓存，零网络请求
+    const cacheTrips = (cache && Array.isArray(cache.trips) ? cache.trips : []).map(mapTrip).filter(Boolean);
+    const ttlMs = hasRecentTrips(cacheTrips.length ? cacheTrips : TRIPS) ? ACTIVE_CACHE_TTL_MS : CACHE_TTL_MS;
+    const fresh = cache && (Date.now() - cache.ts) < ttlMs;
+    // 常规 15 分钟 TTL 内命中缓存；有进行中/刚结束行程时缩到 1 分钟以便及时取定稿数据
     if (!force && fresh) {
       applyDataPayload(cache, true);
       LOAD_WARNINGS = [];
@@ -1973,6 +2008,18 @@ input, textarea { -webkit-user-select: text; user-select: text; }
       if (tripRes && tripRes.__err && ledgerRes && ledgerRes.__err) throw tripRes.__err;
 
       const rawTrips = (tripRes && !tripRes.__err && Array.isArray(tripRes.trips)) ? tripRes.trips : [];
+      // 行程从进行中变为已定稿或刚更新时，作废对应轨迹缓存，避免地图/曲线显示半截旧轨迹
+      const tripById = new Map();
+      rawTrips.forEach(r => { if (r && r.id != null) tripById.set(String(r.id), r); });
+      const cachedTracks = (cache && cache.tracks && typeof cache.tracks === 'object') ? Object.assign({}, cache.tracks) : {};
+      const cachedSigs = (cache && cache.trackSigs && typeof cache.trackSigs === 'object') ? Object.assign({}, cache.trackSigs) : {};
+      Object.keys(cachedTracks).forEach(k => {
+        const r = tripById.get(String(k));
+        if (!r || (cachedSigs[k] && cachedSigs[k] !== trackSignature(r)) || tripIsFresh(r)) {
+          delete cachedTracks[k];
+          delete cachedSigs[k];
+        }
+      });
       if (tripRes && tripRes.__err) LOAD_WARNINGS.push('行程读取失败：' + describeApiError(tripRes.__err));
       const cycles = (ledgerRes && !ledgerRes.__err && Array.isArray(ledgerRes.cycles)) ? ledgerRes.cycles : [];
       if (ledgerRes && ledgerRes.__err) LOAD_WARNINGS.push('充电记录读取失败：' + describeApiError(ledgerRes.__err));
@@ -1990,7 +2037,8 @@ input, textarea { -webkit-user-select: text; user-select: text; }
         liveParked: (liveRes && !liveRes.__err) ? liveRes : null,
         health: healthItems,
         official: (officialRes && !officialRes.__err) ? officialRes : null,
-        tracks: (cache && cache.tracks && typeof cache.tracks === 'object') ? cache.tracks : {}
+        tracks: cachedTracks,
+        trackSigs: cachedSigs
       };
       applyDataPayload(payload, false);
       writeCache(payload);

@@ -677,13 +677,15 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 
 - **2027-01-01 23:45 魔搭 6.0.60（纯服务端）**：修复「刚点同步、几分钟后又提示需同步」与「车辆路由响应缺少 appRegion」，实现云端自动续签、手机无需重复点同步。`import_raw_auth` 不再清空云端仍有效的 `new_auth`，导入时保存内嵌 `newAuth` 为备用凭据，且路由验证失败不再让导入返回 400；`refresh_access_token_with_fallback` 扩展为四级回退（主 newAuth → 备用 newAuth → 旧 refreshToken + 手机号 → 旧 token 换票）；accessToken 到期前 10 分钟主动续签（无过期时间按 45 分钟保守周期），轮询等待截断到续签窗口，`getCarRoute` 缺 appRegion 时强制续签重试；`/api/status` 新增脱敏 `session.auto_renew`。`_work/check_auto_renew.py` 19 项与车型管理 17 项回归全通过。
 
-## 当前三方同步状态（2027-01-01 23:45）
+- **2027-01-02 11:15 补充：插件行程刚结束时地图轨迹与曲线只显示起点一小段**。早晨 09:30–09:55 的 11.0 km 行程，插件详情汇总正确但地图/曲线挤在 09:30，而魔搭 `/api/tracks?trip_id=18` 实有 84 个完整点（09:30:36–09:55:57，99%→95.8%）。根因是 15 分钟持久化缓存把行程进行中/未定稿的部分轨迹按 `trip_id` 写入 `cache.tracks` 与内存 `TRACK_CACHE`，行程定稿后 `/api/trips` 汇总刷新但轨迹缓存无版本校验、`loadAll` 刷新时又无条件把旧 `cache.tracks` 带进新 payload。修复（`_work/h5/01-base.js`，纯 H5）：新增 `trackSigs`（`status|updated_at_ms|point_count|end_soc` 签名）校验、进行中/结束不足 30 分钟的轨迹不写持久化缓存、刷新时按最新 `trips` 清除签名不匹配或处于定稿窗口的旧轨迹、有活跃行程时 TTL 从 15 分钟缩到 1 分钟。`_work/check_cache.mjs` 新增 2 项回归共 18/18 通过，75/75 主回归与 7/7 地图全通过，`home_html.h` 218 段解码回读与 `home.html`（334,651 字节）逐字节一致。需 Codemagic 基于 `main` 重编 dylib 并重打注入版 IPA；零控 App 与魔搭服务端无需改动。
+
+## 当前三方同步状态（2027-01-02 11:15）
 
 | 模块 | 最新版本 | 代码位置 | 当前状态 |
 | --- | --- | --- | --- |
-| 魔搭服务端 | **6.0.60**（6000060，待上线）/ 线上 **6.0.58** | `modelscope/lp-tracker-ms-6.0.60/`（12 文件平铺）+ `modelscope/CHANGELOG.md` + `modelscope/魔搭云端采集部署步骤.md` | 6.0.58 已上线运行；6.0.60 含 6.0.59「车型管理」与「云端会话多级自动续签」（备用 newAuth、重复同步不清空云端有效会话、提前 10 分钟主动续签、隐性鉴权自愈），已打包 `lp-tracker-ms-6.0.60.zip`（220,579 字节），待上传魔搭创空间根目录并重启生效；纯服务端改动，无需重编 dylib |
+| 魔搭服务端 | **6.0.60**（6000060，已上线） | `modelscope/lp-tracker-ms-6.0.60/`（12 文件平铺）+ `modelscope/CHANGELOG.md` + `modelscope/魔搭云端采集部署步骤.md` | 线上 `/api/status` 已确认为 6.0.60，含 6.0.59「车型管理」与「云端会话多级自动续签」（备用 newAuth、重复同步不清空云端有效会话、提前 10 分钟主动续签、隐性鉴权自愈）；纯服务端改动，无需重编 dylib |
 | 零控 App | **v0.1.85 / build 108** | `app/`（`app/package.json`） | 无新改动，已同步 |
-| 官方 App 注入插件 | **`f8443f5`**（含 15 分钟持久化缓存 + 自动签到/抽奖资格弹窗 + 状态刷新与 rawAuth token 修复） | `official-inject/`（`LeapInject.m`、`home.html`、`home_html.h`、`README.md`、编译/打包/注入脚本） | 源码与 `home_html.h` 已同步；桌面 dylib（519,248B，`65fdaaa6…`）与注入版 IPA（189,487,530B）均已基于 `f8443f5` 重打，待 TrollStore 覆盖安装验证真实签到网关请求 |
+| 官方 App 注入插件 | **待提交**（含 15 分钟持久化缓存 + 自动签到/抽奖资格弹窗 + 行程定稿轨迹缓存失效修复） | `official-inject/`（`LeapInject.m`、`home.html`、`home_html.h`、`README.md`、编译/打包/注入脚本） | 已修复行程刚结束时地图/曲线只显示起点一小段的问题，`home_html.h` 218 段已重建；需 Codemagic 基于 `main` 重编 dylib 并重打注入版 IPA |
 | 变更记录 | — | 根 `README.md` 文末、`modelscope/CHANGELOG.md`、`official-inject/README.md` | 均已更新至最新 |
 
 GitHub 远端 `https://github.com/paulzhaojoy/leapcontrol-ios-app.git` 的 `main` 与 `master` 均指向同一最新提交；Codemagic 固定选 `main` 编译 `official-dylib`。
