@@ -134,7 +134,9 @@ function ControlPanel({ scope, bluetooth, close }: { scope: string; bluetooth: V
         <button type="button" aria-label="蓝牙钥匙" onClick={() => setPanel('key')}>
           蓝牙钥匙<small>{keyStatus}</small><Icon name="chevron" size={16} /></button>
         {bluetooth.straightAvailable && <button type="button" aria-label="直进直出" onClick={() => {
-          close?.();
+          // 不能先 close：controls(false) 会 replace 当前历史条目，使 openChild 的
+          // pageOrigin 校验失败，返回时只能回退到 /control 完整控制页。
+          // 离开 /home 后 Home 自动 hidden，返回 /home?panel=control 时浮层会重新打开。
           openChild('/control/straight');
         }}>
           直进直出<small>{bluetooth.straightStatusLabel}</small><Icon name="chevron" size={16} /></button>}

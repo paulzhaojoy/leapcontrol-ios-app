@@ -33,16 +33,28 @@ test('直进直出路由直达 ProximityPage，不被通配路由重定向回控
   const page = read('src/features/vehicle/ProximityPage.tsx');
   assert.match(page, /if \(feature === 'straight'\) return <StraightPage \/>;/);
   assert.match(page, /<AppBar title="直进直出" back="\/control" returnToOrigin/);
-  assert.match(read('src/features/vehicle/VehicleControl.tsx'), /useOpenChildPage\(\)/);
+  const control = read('src/features/vehicle/VehicleControl.tsx');
+  assert.match(control, /useOpenChildPage\(\)/);
+  // 浮层入口不能先 close?.()：controls(false) 会 replace 当前历史条目，导致来源页丢失
+  const menu = control.slice(control.indexOf('className="control-menu"'), control.indexOf('return <div className="page no-nav vehicle-controls">'));
+  const straight = menu.indexOf('aria-label="直进直出"');
+  const prepare = menu.indexOf('aria-label="一键备车"');
+  assert.ok(straight > 0 && prepare > straight);
+  assert.equal(menu.slice(straight, prepare).includes('close?.()'), false);
+  assert.match(menu.slice(straight, prepare), /openChild\('\/control\/straight'\)/);
 });
 
-test('座舱认证失败保留诊断回包类型与连接 trace', () => {
+test('座舱 AA AC 帧按解密状态串判断，不单凭 type=0 判拒绝且保留回显诊断', () => {
   const swift = read('native/ios/VehicleCallCar.swift');
   assert.match(swift, /private var lastTrace: \[String\] = \[\]/);
   assert.match(swift, /lastTrace = trace/);
   assert.match(swift, /let lines = trace\.isEmpty \? lastTrace : trace/);
-  assert.match(swift, /record\("RX AA AE 拒绝 type=\\\(packet\.type\)"\)/);
-  assert.match(swift, /座舱认证失败（回包类型 \\\(packet\.type\)）/);
+  assert.equal(swift.includes('guard packet.type != 0 else'), false);
+  assert.match(swift, /type 只是 AA AC 帧类别，不能单凭 0 判拒绝/);
+  assert.match(swift, /let status = CallCarStatus\.parse\(plain\)/);
+  assert.match(swift, /座舱回包无法解密/);
+  assert.match(swift, /座舱认证被拒绝或回包异常（类型 0）/);
+  assert.match(swift, /static func traceHex/);
   const page = read('src/features/vehicle/ProximityPage.tsx');
   assert.match(page, /连接诊断详情/);
 });

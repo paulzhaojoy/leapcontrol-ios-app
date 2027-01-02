@@ -379,6 +379,11 @@ final class IOSCallCarConnection: NSObject, @preconcurrency CBCentralManagerDele
         return manufacturerData.count >= 14 && manufacturerData.subdata(in: 6..<14) == marker
     }
 
+    private static func traceHex(_ data: Data, limit: Int = 24) -> String {
+        let head = data.prefix(limit).map { String(format: "%02x", $0) }.joined()
+        return data.count > limit ? head + "…" : head
+    }
+
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         guard peripheral === self.peripheral else { return }
         record("连接成功")
@@ -479,18 +484,27 @@ final class IOSCallCarConnection: NSObject, @preconcurrency CBCentralManagerDele
         do {
             for packet in try buffer.append(value) {
                 guard !closing else { return }
-                guard packet.type != 0 else {
-                    record("RX AA AE 拒绝 type=\(packet.type)")
-                    fail("座舱认证失败（回包类型 \(packet.type)），请同步蓝牙证书并在车旁重试")
+                let plain: String
+                do {
+                    plain = try crypto.response(packet.payload)
+                } catch {
+                    let raw = Self.traceHex(packet.payload)
+                    record("RX AA AC type=\(packet.type) 解密失败 bytes=\(packet.payload.count) \(raw)")
+                    fail("座舱回包无法解密（类型 \(packet.type)，\(packet.payload.count) 字节 \(raw)）")
                     return
                 }
-                let plain = try crypto.response(packet.payload)
                 guard let status = CallCarStatus.parse(plain) else {
-                    fail("无法识别座舱状态，已停止控制"); return
+                    // type 只是 AA AC 帧类别，不能单凭 0 判拒绝；真正结果以解密后的状态串为准。
+                    let raw = Self.traceHex(packet.payload)
+                    record("RX AA AC type=\(packet.type) 非状态 \(plain.prefix(32)) \(raw)")
+                    fail(packet.type == 0
+                        ? "座舱认证被拒绝或回包异常（类型 0）：\(plain.prefix(40))"
+                        : "无法识别座舱状态，已停止控制")
+                    return
                 }
                 authenticated = true
                 lastResponse = Date()
-                record("RX AA AC \(plain.prefix(24))")
+                record("RX AA AC type=\(packet.type) \(plain.prefix(24))")
                 if case .paused = status { stopHoldClock() }
                 switch status {
                 case .waiting:
