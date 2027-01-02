@@ -91,11 +91,8 @@ final class VehicleBluetoothPlugin: CAPPlugin, CAPBridgedPlugin {
                 return
             }
             // 座舱证书随同步结果下发；校验通过后更新本机记录，缺失/非法时沿用已保存证书。
-            if let stored = VehicleKeyEnrollment.load(), stored.identity.account == accountId, stored.identity.vin == vin,
-               let mobile = VehicleKeyMaterial(mobileControl: call), (try? mobile.certificate()) != nil {
-                var updated = stored
-                updated.callCarMaterial = mobile
-                if (try? updated.save()) != nil { self.enrollment = updated }
+            if let mobile = VehicleKeyMaterial(mobileControl: call) {
+                self.connection.storeCallCarMaterial(mobile, call: call)
             }
             let callCar = IOSCallCarConnection.shared
             callCar.observer = self
@@ -674,6 +671,23 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
                           selector: #selector(checkAuthorization(_:)), userInfo: nil, repeats: false)
         shareExpiry = timer
         RunLoop.main.add(timer, forMode: .common)
+    }
+
+    /// 保存 syncBluetoothKeys 下发的座舱 mobileControl 证书，并刷新内存中的 enrollment，
+    /// 避免后续无感钥匙写回旧记录时抹掉座舱证书；落盘失败时沿用本机已保存证书。
+    func storeCallCarMaterial(_ material: VehicleKeyMaterial, call: CAPPluginCall) {
+        guard let stored = VehicleKeyEnrollment.load(),
+              let accountId = call.getString("accountId"), let vin = call.getString("vin"),
+              stored.identity.account == accountId, stored.identity.vin == vin,
+              (try? material.certificate()) != nil else { return }
+        var updated = stored
+        updated.callCarMaterial = material
+        do {
+            try updated.save()
+            enrollment = updated
+        } catch {
+            // 保留旧记录，座舱认证继续使用本机已保存证书。
+        }
     }
 
     func getPassiveKey(_ call: CAPPluginCall) {

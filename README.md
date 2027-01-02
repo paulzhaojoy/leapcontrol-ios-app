@@ -3,7 +3,7 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
-> 魔搭服务端源码与版本记录见 [`modelscope/`](modelscope/)：**线上已上线 6.0.60**（含 6.0.59「车型管理」与「云端会话多级自动续签」）。变更日志按时间顺序追加在文末，最新为 **v0.1.89 / build 112**（直进直出座舱认证改用官方 `mobileControl` 证书，修复 `AA AC type=0` 无法解密）、插件 `89eacdf`（行程定稿轨迹缓存失效修复 + 手动结束行程）、魔搭 `e260ccb`（6.0.60）；Codemagic 固定选 **`main`** 分支编译 `official-dylib`。
+> 魔搭服务端源码与版本记录见 [`modelscope/`](modelscope/)：**线上已上线 6.0.60**（含 6.0.59「车型管理」与「云端会话多级自动续签」）。变更日志按时间顺序追加在文末，最新为 **v0.1.90 / build 113**（座舱 `mobileControl` 证书持久化改走连接实例，修复 v0.1.89 Swift 编译报错 `has no member 'enrollment'`）、插件 `89eacdf`（行程定稿轨迹缓存失效修复 + 手动结束行程）、魔搭 `e260ccb`（6.0.60）；Codemagic 固定选 **`main`** 分支编译 `official-dylib`。
 > 另有**官方零跑 App 注入改造**（`official-inject/`，2026-12-31 新增）：往官方 App（`com.leapmotor.developer` 1.22.78）注入 `LeapInject.dylib`，在官方 App 内提供「零控」悬浮球 → 面板读取官方登录态并推送到魔搭，同时可直接打开魔搭工作台，不再依赖零控 App。详见文末「官方 App 注入改造」与 [`official-inject/README.md`](official-inject/README.md)；该目录独立于 App 主工程，不随 App 版本号变化。
 
 ## 改了什么
@@ -632,6 +632,7 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | **0.1.83** | **106** | **修复官方UGC详情页写评论报「评论对象不存在」：资讯按 commentStatus 控制写评论入口；/comment/save 表单对齐官方 13 字段（pid=-1/apiCommentId=0/deviceId/token）** |
 | **0.1.84** | **107** | **修复「关闭蓝牙钥匙」一直卡在「正在关闭…」：iOS 关闭流程被断链/连接失败/切后台打断时兜底结算 disableCall 并停用本机钥匙；发送关闭配置前取消旧超时；JS 加 20 秒超时保护；关闭中可退出弹窗** |
 | **0.1.85** | **108** | **首页车况刷新与充电管理刷新统一为同一个动作：刷新车况时一并刷新充电上限/健康充电/预约充电/电池预热预约；两处按钮共用 busy 状态与文案；满 1 小时自动刷新同样同步充电配置** |
+| **0.1.90** | **113** | **修复 Codemagic 编译报错：`VehicleBluetoothPlugin` 无 `enrollment` 成员——座舱 `mobileControl` 证书的保存与内存刷新移至 `IOSVehicleKeyConnection.storeCallCarMaterial(_:call:)`，校验身份与证书后落盘并更新连接实例缓存，失败时保留本机旧证书；补强直进直出测试覆盖证书优先选择与保存路径** |
 | **0.1.89** | **112** | **修复座舱直进直出 `AA AC type=0` 无法解密：对齐官方 1.22.78 反汇编，座舱 EEED 认证改用 `syncBluetoothKeys` 返回的 `mobileControl` 证书（`businessType=1`、keyType 强制为国密 `1`），不再复用普通无感钥匙 `bluetoothKey`；云端同步解析 `mobileControl` 并随证书下传，原生单独持久化且座舱认证优先使用（旧记录回退 `bluetoothKey`），进入直进直出前自动刷新最新座舱证书（离线回退已保存），诊断 trace 标注所用证书类型** |
 | **0.1.88** | **111** | **修复直进直出两处真机问题：① 浮层菜单入口移除跳转前的 `close?.()`（其 `replace` 会改写历史记录导致来源页丢失，返回又跳完整控制页），返回可回到原浮层菜单；② 座舱 `AA AC` 回包不再以 `type=0` 直接判认证失败，改为解密 payload 后按五段状态串推进状态机，失败文案带出回包类型与十六进制前 24 字节，便于真车联调定位** |
 | **0.1.87** | **110** | **修复直进直出「点击入口跳完整控制页」与「退出后跳第二个菜单」：`/control/:feature` 改挂 `ProximityPage`，两处入口用 `useOpenChildPage` 记录来源页，返回按钮 `returnToOrigin` 回到原浮层菜单或完整控制页；座舱认证失败保留诊断 trace（`lastTrace`）并在页面展示「连接诊断详情」，失败文案带车端回包类型，便于真车联调定位协议 1.3/1.5 与 CCC/UWB 兼容问题** |
@@ -690,8 +691,8 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | 模块 | 最新版本 | 代码位置 | 当前状态 |
 | --- | --- | --- | --- |
 | 魔搭服务端 | **6.0.60**（6000060，已上线） | `modelscope/lp-tracker-ms-6.0.60/`（12 文件平铺）+ `modelscope/CHANGELOG.md` + `modelscope/魔搭云端采集部署步骤.md` | 线上 `/api/status` 已确认为 6.0.60，含 6.0.59「车型管理」与「云端会话多级自动续签」（备用 newAuth、重复同步不清空云端有效会话、提前 10 分钟主动续签、隐性鉴权自愈）；纯服务端改动，无需重编 dylib |
-| 零控 App | **v0.1.89 / build 112** | `app/`（`app/package.json`） | 新增 iOS 真机「直进直出」及对齐官方 1.22.78 的安全保底；已修复 Codemagic/Xcode 编译报错、`/control/straight` 路由重定向、退出返回来源页、座舱认证诊断 trace、`AA AC` 回包 `type=0` 误判，以及座舱认证证书错误（改用官方 `mobileControl` 国密 SM 证书，云端解析/原生独立持久化/进入前自动刷新，旧记录回退 `bluetoothKey`）；真车联调仍待验证 `AA AC` 回包内容与协议 1.3/1.5、CCC/UWB 路由兼容性 |
+| 零控 App | **v0.1.90 / build 113** | `app/`（`app/package.json`） | 新增 iOS 真机「直进直出」及对齐官方 1.22.78 的安全保底；已修复 Codemagic/Xcode 编译报错、`/control/straight` 路由重定向、退出返回来源页、座舱认证诊断 trace、`AA AC` 回包 `type=0` 误判，以及座舱认证证书错误（改用官方 `mobileControl` 国密 SM 证书，云端解析/原生独立持久化/进入前自动刷新，旧记录回退 `bluetoothKey`）；真车联调仍待验证 `AA AC` 回包内容与协议 1.3/1.5、CCC/UWB 路由兼容性 |
 | 官方 App 注入插件 | **`89eacdf`**（含 15 分钟持久化缓存 + 自动签到/抽奖资格弹窗 + 行程定稿轨迹缓存失效修复 + 手动结束当前行程） | `official-inject/`（`LeapInject.m`、`home.html`、`home_html.h`、`README.md`、编译/打包/注入脚本） | 已推送 `main`/`master`；需 Codemagic 基于 `main` 重编 dylib 并重打注入版 IPA |
 | 变更记录 | — | 根 `README.md` 文末、`modelscope/CHANGELOG.md`、`official-inject/README.md` | 均已更新至最新 |
 
-GitHub 远端 `https://github.com/paulzhaojoy/leapcontrol-ios-app.git` 的 `main` 与 `master` 已同步至包含本次修复的最新提交（含 App v0.1.89 座舱 `mobileControl` 证书修复，插件 `89eacdf`，魔搭 6.0.60）；Codemagic 固定选 `main` 编译 `official-dylib`。
+GitHub 远端 `https://github.com/paulzhaojoy/leapcontrol-ios-app.git` 的 `main` 与 `master` 已同步至包含本次修复的最新提交（含 App v0.1.90 座舱 `mobileControl` 证书修复与编译修复，插件 `89eacdf`，魔搭 6.0.60）；Codemagic 固定选 `main` 编译 `official-dylib`。

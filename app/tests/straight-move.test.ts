@@ -70,6 +70,14 @@ test('零控 iOS 座舱直进直出：EEED/EEE2 与认证/控制帧对齐官方'
   assert.match(proto.slice(proto.indexOf('func callCarOrderFrame'), proto.indexOf('static func decodeReconnectToken')),
     /Data\(\[0xaa, 0xab\]\)/);
   const callCar = read('native/ios/VehicleCallCar.swift');
+  assert.match(callCar, /let certificate = try enrollment\.callCarKeyMaterial\.certificate\(\)/);
+  assert.match(callCar, /let certificate = try\? enrollment\.callCarKeyMaterial\.certificate\(\)/);
+  assert.ok(callCar.includes('准备 证书=\\(enrollment.callCarMaterial == nil ? "bluetoothKey" : "mobileControl")'));
+  const plugin = read('native/ios/VehicleBluetoothPlugin.swift');
+  assert.match(plugin, /self\.connection\.storeCallCarMaterial\(mobile, call: call\)/);
+  assert.equal(plugin.includes('self.enrollment = updated'), false);
+  assert.match(plugin, /func storeCallCarMaterial\(_ material: VehicleKeyMaterial, call: CAPPluginCall\)/);
+  assert.match(plugin, /updated\.callCarMaterial = material/);
   assert.match(callCar, /CBUUID\(string: "0000EEED-0000-1000-8000-00805F9B34FB"\)/);
   assert.match(callCar, /CBUUID\(string: "0000EEE2-0000-1000-8000-00805F9B34FB"\)/);
   assert.match(callCar, /hex\.dropFirst\(8\)\.prefix\(8\)\.utf8/);
