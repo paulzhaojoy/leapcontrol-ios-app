@@ -25,6 +25,16 @@ test('车辆控制浮层菜单：直进直出位于蓝牙钥匙与一键备车�
   assert.equal(page.includes('proximity-controls'), false);
 });
 
+test('直进直出路由直达 ProximityPage，不被通配路由重定向回控制页', () => {
+  const appTsx = read('src/App.tsx');
+  assert.match(appTsx, /import \{ CabinRemotePage, ProximityPage \} from '\.\/features\/vehicle\/ProximityPage'/);
+  assert.match(appTsx, /<Route path="\/control\/:feature" element=\{<ProximityPage \/>\} \/>/);
+  assert.equal(appTsx.includes('<Route path="/control/:feature" element={<Navigate to="/control" replace />} />'), false);
+  const page = read('src/features/vehicle/ProximityPage.tsx');
+  assert.match(page, /if \(feature === 'straight'\) return <StraightPage \/>;/);
+  assert.match(page, /<AppBar title="直进直出" back="\/control"/);
+});
+
 test('零控 iOS 座舱直进直出：EEED/EEE2 与认证/控制帧对齐官方', () => {
   const proto = read('native/ios/VehicleKeyProtocol.swift');
   const auth = proto.slice(proto.indexOf('func callCarAuthenticationFrame'), proto.indexOf('static func decodeReconnectToken'));

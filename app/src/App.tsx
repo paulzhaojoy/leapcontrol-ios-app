@@ -24,7 +24,7 @@ import { PublishWidget, WidgetAction, WidgetControl, WidgetPreview } from './fea
 import { CommandProvider, useCommands } from './features/vehicle/commands';
 import { PublishQuickControls, QuickAction, QuickControlSettings } from './features/vehicle/QuickControls';
 import { VehicleControl } from './features/vehicle/VehicleControl';
-import { CabinRemotePage } from './features/vehicle/ProximityPage';
+import { CabinRemotePage, ProximityPage } from './features/vehicle/ProximityPage';
 import { SentryCheck } from './features/vehicle/useLiveSentry';
 import { ControlsProvider } from './features/vehicle/controls';
 import { useModelContext, useNotice } from './features/context';
@@ -303,7 +303,7 @@ function Screen() {
         <Route path="/home" element={null} />
         <Route path="/control" element={<VehicleControl />} />
         <Route path="/control/remote" element={<CabinRemotePage />} />
-        <Route path="/control/:feature" element={<Navigate to="/control" replace />} />
+        <Route path="/control/:feature" element={<ProximityPage />} />
         <Route path="/climate" element={<ClimatePage key={m.vehicleId} />} />
         <Route path="/charging" element={<ChargingPage key={m.vehicleId} />} />
         <Route path="/location" element={null} />
