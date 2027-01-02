@@ -1076,6 +1076,14 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .tr-foot span:last-child { color: var(--text); font-weight: 650; }
 .tr-note { margin-top: 7px; font-size: 10.5px; color: var(--weak); }
 
+/* 手动结束当前行程（对齐零控 App / 魔搭工作台） */
+.rsource { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; }
+.stop-trip-btn { flex: none; padding: 3px 10px; border-radius: 8px; font-size: 11px; font-weight: 700; color: var(--red); background: var(--red-bg); }
+.stop-trip-btn[hidden] { display: none; }
+.td-stop { flex: none; height: 30px; padding: 0 10px; border-radius: 15px; font-size: 11px; font-weight: 700; color: #fff; background: rgba(220, 38, 38, .84); box-shadow: 0 2px 8px rgba(0, 0, 0, .25); white-space: nowrap; transition: transform .15s ease, background .15s ease; }
+.td-stop:active { transform: scale(.94); background: rgba(185, 28, 28, .92); }
+.btn-primary.danger { background: linear-gradient(180deg, #ef4444, #dc2626); box-shadow: 0 6px 16px rgba(220, 38, 38, .28); }
+
 </style>
 </head>
 <body>
@@ -1169,7 +1177,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
               <button type="button" data-pview="cards" aria-label="卡片" title="卡片"><svg class="ic"><use href="#i-cardview"/></svg></button>
             </div>
           </div>
-          <div class="rsource" id="tripSource">魔搭云端记录</div>
+          <div class="rsource" id="tripSource"><span id="tripSourceText">魔搭云端记录</span><button type="button" class="stop-trip-btn" id="btnStopTrip" hidden>结束行程</button></div>
           <div id="tripDays"></div>
         </div>
 
@@ -1347,6 +1355,24 @@ input, textarea { -webkit-user-select: text; user-select: text; }
       <div class="sync-actions">
         <button type="button" class="btn-primary" id="exGo"><svg class="ic"><use href="#i-download"/></svg><span id="exGoText">导出 CSV</span></button>
         <button type="button" class="btn-ghost" data-close="exportLayer">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ---------- 结束行程确认 Sheet ---------- -->
+  <div class="sync-layer" id="stopTripLayer">
+    <div class="sync-scrim" data-close="stopTripLayer"></div>
+    <div class="sheet">
+      <div class="sheet-grab"></div>
+      <div class="sheet-head">
+        <h3>结束当前行程</h3>
+        <button type="button" class="sheet-close" data-close="stopTripLayer" aria-label="关闭"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="ex-sub" id="stopTripInfo">—</div>
+      <p class="ex-warn" id="stopTripWarn">车辆进入地库无信号时，车机可能仍显示行驶中。确认立即结束这趟行程吗？结束后云端按最后已知轨迹点收尾，并忽略车机冻结的旧数据，不会自动重新开单。</p>
+      <div class="sync-actions">
+        <button type="button" class="btn-primary danger" id="btnStopTripConfirm">确认结束行程</button>
+        <button type="button" class="btn-ghost" data-close="stopTripLayer">取消</button>
       </div>
     </div>
   </div>
@@ -2289,8 +2315,11 @@ input, textarea { -webkit-user-select: text; user-select: text; }
     if (head) head.style.display = recent ? 'none' : '';
     if (src) {
       src.style.display = recent ? 'none' : '';
-      src.textContent = LOADED_AT ? ('魔搭云端记录 · ' + (LOADED_FROM_CACHE ? '缓存 ' : '更新于 ') + hhmm(LOADED_AT)) : '魔搭云端记录';
+      const txt = $('#tripSourceText');
+      if (txt) txt.textContent = LOADED_AT ? ('魔搭云端记录 · ' + (LOADED_FROM_CACHE ? '缓存 ' : '更新于 ') + hhmm(LOADED_AT)) : '魔搭云端记录';
     }
+    const stopBtn = $('#btnStopTrip');
+    if (stopBtn) stopBtn.hidden = !(TRIPS.some(t => t.active) && state.period !== 'recent');
     $$('#tripViews button').forEach(b => b.classList.toggle('on', b.dataset.pview === state.tripView));
     const host = $('#tripDays');
     if (!host) return;
@@ -2775,6 +2804,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
           <div class="t2">${dateCn(t.start)} · ${hhmm(t.start)} – ${endLabel}</div>
           <div class="t3">电量 ${socPctText(t.socStart)} → ${socPctText(t.socEnd)}</div>
         </div>
+        ${t.active ? '<button type="button" class="td-stop" aria-label="结束行程">结束行程</button>' : ''}
         <button type="button" class="td-dl" aria-label="导出轨迹">${icon('download')}</button>
       </div>
       <div class="td-side">
@@ -3021,6 +3051,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
     const host = $('#tripDetail');
     const back = host.querySelector('.td-back'); if (back) back.addEventListener('click', closeDetail);
     const dl = host.querySelector('.td-dl'); if (dl) dl.addEventListener('click', () => openExport('trip', t.id));
+    const stopBtn = host.querySelector('.td-stop'); if (stopBtn) stopBtn.addEventListener('click', openStopTrip);
     const leg = $('#tdLegends');
     if (leg) leg.addEventListener('click', e => {
       const b = e.target.closest('[data-tser]'); if (!b) return;
@@ -5323,6 +5354,62 @@ input, textarea { -webkit-user-select: text; user-select: text; }
     if (vtoast) { toast(vtoast.dataset.vtoast); return; }
   }
 
+  let stopTripBusy = false;
+  function openStopTrip() {
+    const t = TRIPS.find(x => x.active);
+    if (!t) {
+      closeLayer('stopTripLayer');
+      toast('当前没有进行中的行程', true);
+      loadAll({ force: true });
+      return;
+    }
+    const info = $('#stopTripInfo');
+    if (info) info.textContent = mdhm(t.start) + ' 开始 · ' + fixOr(t.km, 1) + ' km · 进行中';
+    const btn = $('#btnStopTripConfirm');
+    if (btn) { btn.disabled = false; btn.textContent = '确认结束行程'; }
+    stopTripBusy = false;
+    const layer = $('#stopTripLayer'); if (layer) layer.classList.add('open');
+  }
+
+  async function onStopTripConfirm() {
+    if (stopTripBusy) return;
+    const t = TRIPS.find(x => x.active);
+    if (!t) {
+      closeLayer('stopTripLayer');
+      toast('当前没有进行中的行程', true);
+      loadAll({ force: true });
+      return;
+    }
+    stopTripBusy = true;
+    const btn = $('#btnStopTripConfirm');
+    if (btn) { btn.disabled = true; btn.textContent = '正在结束行程…'; }
+    try {
+      const res = await api('/api/trips/stop', { method: 'POST', body: SAVED_CFG.vin ? { vin: SAVED_CFG.vin } : {} });
+      closeLayer('stopTripLayer');
+      closeDetail();
+      // 写操作后清除本地缓存，避免旧行程与半截轨迹被秒显
+      try {
+        const keys = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.indexOf(CACHE_STORE_PREFIX) === 0) keys.push(k);
+        }
+        keys.forEach(k => localStorage.removeItem(k));
+      } catch (e) {}
+      LOADED_AT = 0;
+      LOAD_KEY = '';
+      if (res && res.stopped) toast('行程已手动结束（' + hhmm(res.end_time_ms || t.start) + ' 收尾）');
+      else toast((res && res.message) || '当前没有进行中的行程', true);
+      await loadAll({ force: true });
+      renderTrips();
+    } catch (e) {
+      toast('结束行程失败：' + describeApiError(e), true);
+    } finally {
+      stopTripBusy = false;
+      if (btn) { btn.disabled = false; btn.textContent = '确认结束行程'; }
+    }
+  }
+
   function bindEvents() {
     const clickOn = (sel, fn) => { const el = $(sel); if (el) el.addEventListener('click', fn); };
 
@@ -5383,6 +5470,8 @@ input, textarea { -webkit-user-select: text; user-select: text; }
     });
     clickOn('#loadRetry', () => loadAll({ force: true }));
 
+    clickOn('#btnStopTrip', openStopTrip);
+    clickOn('#btnStopTripConfirm', onStopTripConfirm);
     clickOn('#exGo', onExportGo);
     clickOn('#poSave', onPosterSave);
 
@@ -5405,6 +5494,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
     loadAll: loadAll, openSync: openSync, renderAllPages: renderAllPages,
     setPeriod: setPeriod, switchRecTab: switchRecTab, switchZPage: switchZPage,
     openTripDetail: openTripDetail, openChargeDetail: openChargeDetail, openExport: openExport,
+    openStopTrip: openStopTrip, onStopTripConfirm: onStopTripConfirm,
     state: state
   };
 })();
