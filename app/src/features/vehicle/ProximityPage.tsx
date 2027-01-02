@@ -20,7 +20,7 @@ function StraightPage() {
   if (m.expired || !m.vehicle?.vin || !m.canSee('control') || !m.simulated && !bluetooth.straightAvailable) {
     return <Navigate to="/control" replace />;
   }
-  return <><AppBar title="直进直出" back="/control" action={
+  return <><AppBar title="直进直出" back="/control" returnToOrigin action={
     <span className={'ble-status' + (connected ? ' connected' : '')} role="status"><Icon name="bluetooth" size={14} />
       {m.simulated ? '演示蓝牙已连接' : bluetooth.straightStatusLabel}</span>} />
     <div className="page no-nav near-page">{m.simulated ? <Straight /> : <StraightLive bluetooth={bluetooth} />}</div></>;
@@ -112,6 +112,8 @@ function StraightLive({ bluetooth }: { bluetooth: VehicleBluetooth }) {
       <button type="button" className="btn accent" disabled={busy} onClick={() => void prepare()}>
         {busy ? '正在连接座舱蓝牙…' : st.state === 'failed' ? '重新准备直进直出' : '连接并准备直进直出'}</button>
       {diagnostic && <p role="status" className="control-help">{diagnostic}</p>}
+      {st.diagnostic && st.diagnostic !== diagnostic && <details className="sm-diag"><summary>连接诊断详情</summary>
+        <p>{st.diagnostic}</p></details>}
       <details className="sm-safety"><summary>了解直进直出与安全限制</summary>
         <p>长按「↑」「↓」移动车辆，松开即停；单次长按最多 5 秒，本次会话累计最多 15 秒，车端仍按官方「单次 5 米、累计 15 米」独立拦截。App 切后台、来电、失焦或蓝牙断开时立即制动并退出。</p>
         <p>制动存在延时，车辆传感器无法识别所有细小、尖锐、悬空或吸波障碍物；操作者须始终观察四周并随时准备接管，本功能不能代替驾驶。</p>

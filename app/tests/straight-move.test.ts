@@ -16,7 +16,7 @@ test('车辆控制浮层菜单：直进直出位于蓝牙钥匙与一键备车�
   const prepare = menu.indexOf('aria-label="一键备车"');
   assert.ok(key > 0 && straight > key && prepare > straight, '顺序应为 蓝牙钥匙 → 直进直出 → 一键备车');
   assert.match(menu.slice(straight, prepare), /bluetooth\.straightStatusLabel/);
-  assert.match(menu.slice(straight, prepare), /navigate\('\/control\/straight'\)/);
+  assert.match(menu.slice(straight, prepare), /openChild\('\/control\/straight'\)/);
   // 完整控制页同样在蓝牙钥匙卡片与一键备车之间，且移除演示三列占位
   const page = ts.slice(ts.indexOf('return <div className="page no-nav vehicle-controls">'));
   const entry = page.indexOf('className="straight-entry"');
@@ -32,7 +32,19 @@ test('直进直出路由直达 ProximityPage，不被通配路由重定向回控
   assert.equal(appTsx.includes('<Route path="/control/:feature" element={<Navigate to="/control" replace />} />'), false);
   const page = read('src/features/vehicle/ProximityPage.tsx');
   assert.match(page, /if \(feature === 'straight'\) return <StraightPage \/>;/);
-  assert.match(page, /<AppBar title="直进直出" back="\/control"/);
+  assert.match(page, /<AppBar title="直进直出" back="\/control" returnToOrigin/);
+  assert.match(read('src/features/vehicle/VehicleControl.tsx'), /useOpenChildPage\(\)/);
+});
+
+test('座舱认证失败保留诊断回包类型与连接 trace', () => {
+  const swift = read('native/ios/VehicleCallCar.swift');
+  assert.match(swift, /private var lastTrace: \[String\] = \[\]/);
+  assert.match(swift, /lastTrace = trace/);
+  assert.match(swift, /let lines = trace\.isEmpty \? lastTrace : trace/);
+  assert.match(swift, /record\("RX AA AE 拒绝 type=\\\(packet\.type\)"\)/);
+  assert.match(swift, /座舱认证失败（回包类型 \\\(packet\.type\)）/);
+  const page = read('src/features/vehicle/ProximityPage.tsx');
+  assert.match(page, /连接诊断详情/);
 });
 
 test('零控 iOS 座舱直进直出：EEED/EEE2 与认证/控制帧对齐官方', () => {

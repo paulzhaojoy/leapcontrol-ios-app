@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { CabinHandset } from './CabinHandset';
-import { useNavigate } from 'react-router-dom';
+import { useOpenChildPage } from '../../ui/pageNavigation';
 import { useVehicleBluetooth } from './vehicleBluetooth';
 import { BluetoothKeyCard } from './BluetoothKeyCard';
 import type { VehicleBluetooth } from './vehicleBluetooth';
@@ -33,7 +33,7 @@ function ControlPanel({ scope, bluetooth, close }: { scope: string; bluetooth: V
   const [panel, setPanel] = useState<'menu' | 'key' | 'prepare' | 'handset' | 'more'>('menu');
   const queries = useQueryClient();
   const m = useModelContext();
-  const navigate = useNavigate();
+  const openChild = useOpenChildPage();
   const cmd = useVehicleControls();
   const [manager, showManager] = useState(false);
   const storageKey = 'preparation-presets:' + scope;
@@ -135,7 +135,7 @@ function ControlPanel({ scope, bluetooth, close }: { scope: string; bluetooth: V
           蓝牙钥匙<small>{keyStatus}</small><Icon name="chevron" size={16} /></button>
         {bluetooth.straightAvailable && <button type="button" aria-label="直进直出" onClick={() => {
           close?.();
-          navigate('/control/straight');
+          openChild('/control/straight');
         }}>
           直进直出<small>{bluetooth.straightStatusLabel}</small><Icon name="chevron" size={16} /></button>}
         {canPrepare && <button type="button" aria-label="一键备车" onClick={() => setPanel('prepare')}>
@@ -150,7 +150,7 @@ function ControlPanel({ scope, bluetooth, close }: { scope: string; bluetooth: V
     <BluetoothKeyCard key={String(bluetooth.keyLive)} bluetooth={bluetooth} scope={scope} />
     <SentryControl />
     {bluetooth.straightAvailable && <Section className="straight-entry">
-      <Row icon="straight" title="直进直出" sub={bluetooth.straightStatusLabel} onClick={() => navigate('/control/straight')} />
+      <Row icon="straight" title="直进直出" sub={bluetooth.straightStatusLabel} onClick={() => openChild('/control/straight')} />
     </Section>}
     {canPrepare && presets}
     {m.cabin.action(361) && <Section className="schedule-entry"><Row icon="clock" title="预约备车" sub={scheduleBlock?.[0]} disabled={!!scheduleBlock} onClick={() => showSchedules(true)} /></Section>}

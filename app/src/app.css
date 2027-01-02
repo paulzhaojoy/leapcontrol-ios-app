@@ -1094,6 +1094,7 @@ html[data-theme="dark"] .cabin-stage::before { opacity: .9; }
 .sm-step.now { color: var(--accent); font-weight: 650; }
 .sm-step.now .sm-num { background: rgba(var(--accent-rgb),.14); color: var(--accent); box-shadow: 0 0 0 3px rgba(var(--accent-rgb),.08); }
 .straight-entry .row-title { font-weight: 600; }
-.sm-safety { margin-top: 10px; font-size: 12px; color: var(--text2); }
-.sm-safety summary { cursor: pointer; font-weight: 600; color: var(--accent); }
-.sm-safety p { margin: 7px 0 0; line-height: 1.55; }
+.sm-safety, .sm-diag { margin-top: 10px; font-size: 12px; color: var(--text2); }
+.sm-safety summary, .sm-diag summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+.sm-safety p, .sm-diag p { margin: 7px 0 0; line-height: 1.55; }
+.sm-diag p { word-break: break-word; white-space: pre-wrap; }

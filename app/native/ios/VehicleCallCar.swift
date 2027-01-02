@@ -117,6 +117,8 @@ final class IOSCallCarConnection: NSObject, @preconcurrency CBCentralManagerDele
     private var heartbeat: Timer?
     private var prepareTimeout: Timer?
     private var trace: [String] = []
+    /// 连接失败时 disconnectOnly 会清空 trace，这里保留最后一次诊断供前端展示。
+    private var lastTrace: [String] = []
     private var holdStartedAt: Date?
     private var moveBudget: TimeInterval = IOSCallCarConnection.maxSessionMoveSeconds
     private var brakePending = false
@@ -148,7 +150,8 @@ final class IOSCallCarConnection: NSObject, @preconcurrency CBCentralManagerDele
         case .moving(let forward): payload["direction"] = forward ? "forward" : "reverse"
         default: break
         }
-        if !trace.isEmpty { payload["diagnostic"] = trace.joined(separator: " | ") }
+        let lines = trace.isEmpty ? lastTrace : trace
+        if !lines.isEmpty { payload["diagnostic"] = lines.joined(separator: " | ") }
         return payload
     }
 
@@ -173,6 +176,7 @@ final class IOSCallCarConnection: NSObject, @preconcurrency CBCentralManagerDele
             return
         }
         disconnectOnly()
+        lastTrace = []
         generation += 1
         closing = false
         moveBudget = Self.maxSessionMoveSeconds
@@ -278,6 +282,7 @@ final class IOSCallCarConnection: NSObject, @preconcurrency CBCentralManagerDele
 
     private func fail(_ message: String) {
         record("失败：\(message)")
+        lastTrace = trace
         let completion = prepareCompletion
         prepareCompletion = nil
         close()
@@ -474,7 +479,11 @@ final class IOSCallCarConnection: NSObject, @preconcurrency CBCentralManagerDele
         do {
             for packet in try buffer.append(value) {
                 guard !closing else { return }
-                guard packet.type != 0 else { fail("座舱认证失败，请同步蓝牙证书后重试"); return }
+                guard packet.type != 0 else {
+                    record("RX AA AE 拒绝 type=\(packet.type)")
+                    fail("座舱认证失败（回包类型 \(packet.type)），请同步蓝牙证书并在车旁重试")
+                    return
+                }
                 let plain = try crypto.response(packet.payload)
                 guard let status = CallCarStatus.parse(plain) else {
                     fail("无法识别座舱状态，已停止控制"); return
