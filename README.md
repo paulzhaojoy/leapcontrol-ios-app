@@ -691,4 +691,4 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | 官方 App 注入插件 | **`89eacdf`**（含 15 分钟持久化缓存 + 自动签到/抽奖资格弹窗 + 行程定稿轨迹缓存失效修复 + 手动结束当前行程） | `official-inject/`（`LeapInject.m`、`home.html`、`home_html.h`、`README.md`、编译/打包/注入脚本） | 已推送 `main`/`master`；需 Codemagic 基于 `main` 重编 dylib 并重打注入版 IPA |
 | 变更记录 | — | 根 `README.md` 文末、`modelscope/CHANGELOG.md`、`official-inject/README.md` | 均已更新至最新 |
 
-GitHub 远端 `https://github.com/paulzhaojoy/leapcontrol-ios-app.git` 的 `main` 与 `master` 当前均为 `89eacdf`；本地 `a4a2c3a`（App v0.1.86 直进直出）待推送同步；Codemagic 固定选 `main` 编译 `official-dylib`。
+GitHub 远端 `https://github.com/paulzhaojoy/leapcontrol-ios-app.git` 的 `main` 与 `master` 均已同步至 `a62f9ed`（含 App v0.1.86 直进直出与安全保底、插件 `89eacdf`、魔搭 6.0.60）；Codemagic 固定选 `main` 编译 `official-dylib`。
