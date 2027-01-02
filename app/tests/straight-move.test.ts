@@ -80,7 +80,7 @@ test('零控 iOS 座舱直进直出：EEED/EEE2 与认证/控制帧对齐官方'
 test('直进直出状态机：长按 order 1/2、松手 3、继续 4、激活 5、退出 6 与失焦急停', () => {
   const swift = read('native/ios/VehicleCallCar.swift');
   assert.match(swift, /order = forward \? 1 : 2/);
-  assert.match(swift, /order = 3\s+\/\/|order = 3\n/);
+  assert.match(swift, /order = 3\s+\/\/|order = 3\r?\n/);
   assert.match(swift, /order = 4 \/\/ 官方「继续」/);
   assert.match(swift, /order = 5/);
   assert.match(swift, /self\.order = 6/);
@@ -108,7 +108,9 @@ test('原生插件方法与 Xcode 工程收录一致', () => {
 
 test('H5 桥接：长按才发方向、松手即停、不显示虚假位移读数', () => {
   const ts = read('src/features/vehicle/vehicleBluetooth.ts');
-  assert.match(ts, /prepareStraightMove\(options: Identity\)/);
+  assert.match(ts, /prepareStraightMove\(options: Identity & \{ mobileControl\?: MobileControlTicket \}\)/);
+  assert.match(ts, /const mobileControl = await straightMobileControl\(\)/);
+  assert.match(ts, /requestBluetoothKey\(cloud, m\.vehicleId, vin/);
   assert.match(ts, /startStraightMove\(options: Identity & \{ direction: 'forward' \| 'reverse' \}\)/);
   assert.match(ts, /addListener\(event: 'straightMoveChanged'/);
   assert.match(ts, /const straightAvailable = native && ios && keyLive && allowed/);

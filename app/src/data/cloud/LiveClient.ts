@@ -1094,7 +1094,8 @@ export class LiveVehicleClient implements VehicleClient {
     const issue = bluetoothKeyIssue(vehicle);
     if (issue) throw new RemoteCommandError(issue);
     const reply = await this.syncBluetoothCertificate(vehicle, signal);
-    const key = record(record(reply.data).bluetoothKey ?? reply.bluetoothKey ?? reply);
+    const payload = record(reply.data);
+    const key = record(payload.bluetoothKey ?? reply.bluetoothKey ?? reply);
     if ((vehicle.shared || key.vin != null && key.vin !== '') && key.vin !== vin) throw new RemoteCommandError('蓝牙钥匙与当前车辆不匹配。');
     const { ecdhPublicKey, passwordCard, plainText, signResult } = key;
     if (typeof ecdhPublicKey !== 'string' || !ecdhPublicKey || typeof passwordCard !== 'string' || !passwordCard ||
@@ -1106,6 +1107,22 @@ export class LiveVehicleClient implements VehicleClient {
       throw new RemoteCommandError('零跑云返回了未知的蓝牙钥匙类型。');
     }
     const keyType = Number(receivedType);
+    // 官方 1.22.78：座舱直进直出（EEED）使用 syncBluetoothKeys 返回的 mobileControl 证书
+    // （businessType=1，模型内 keyType 被强制设为 @"1" 即国密 SM），不是普通无感钥匙的 bluetoothKey。
+    const mobileSource = payload.mobileControl ?? reply.mobileControl;
+    let mobileControl: { keyType: 1; ecdhPublicKey: string; passwordCard: string; plainText: string; signResult: string } | undefined;
+    if (mobileSource && typeof mobileSource === 'object') {
+      const mobile = record(mobileSource);
+      const mobileVin = mobile.vin;
+      if ((mobileVin == null || mobileVin === '' || mobileVin === vin) &&
+        typeof mobile.ecdhPublicKey === 'string' && mobile.ecdhPublicKey &&
+        typeof mobile.passwordCard === 'string' && mobile.passwordCard &&
+        typeof mobile.plainText === 'string' && mobile.plainText &&
+        typeof mobile.signResult === 'string' && mobile.signResult) {
+        mobileControl = { keyType: 1, ecdhPublicKey: mobile.ecdhPublicKey, passwordCard: mobile.passwordCard,
+          plainText: mobile.plainText, signResult: mobile.signResult };
+      }
+    }
     // CoreBluetooth doesn't expose the peripheral's MAC. On iOS this is
     // an optional hint only when the vehicle advertises its full address.
     let address: string | undefined;
@@ -1126,7 +1143,7 @@ export class LiveVehicleClient implements VehicleClient {
     try { calibrationText = await this.fetchBLECalibration(vehicle, signal, platform); }
     catch { /* 标定不可用，原生用写死值 */ }
     return { deviceId: this.deviceId, sharedKey: vehicle.shared === true, address, keyType, ecdhPublicKey, passwordCard, plainText, signResult,
-      protocolMinor, calibrationText };
+      ...(mobileControl ? { mobileControl } : {}), protocolMinor, calibrationText };
   }
 
   private requireRemoteApproval(response: Record<string, unknown>, verifying: boolean) {

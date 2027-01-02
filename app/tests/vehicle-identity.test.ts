@@ -194,6 +194,8 @@ test('Bluetooth key sync uses the signed-in account and requires a matching key 
   let metadataReads = 0;
   let deviceVin = vin, mac = '123456789abc';
   let grant: Record<string, unknown> = { moduleRights: '200', rightList: '170' };
+  let mobile: Record<string, unknown> | undefined = { vin, keyType: 0, ecdhPublicKey: 'fixture-mobile-point',
+    passwordCard: 'fixture-mobile-card', plainText: 'fixture-mobile-template', signResult: 'fixture-mobile-proof' };
   t.mock.method(globalThis, 'fetch', async (input: string, options: RequestInit) => {
     const url = new URL(input);
     let data: object;
@@ -213,7 +215,7 @@ test('Bluetooth key sync uses the signed-in account and requires a matching key 
       assert.match(form.get('signStr') ?? '', /^[a-f\d]{16}$/);
       assert.equal(form.has('token'), false);
       data = { bluetoothKey: { vin: certVin, keyType, ecdhPublicKey: 'fixture-point', passwordCard: 'fixture-card',
-        plainText: 'fixture-template', signResult: 'fixture-proof' } };
+        plainText: 'fixture-template', signResult: 'fixture-proof' }, ...(mobile ? { mobileControl: mobile } : {}) };
     } else assert.fail('Unexpected fixture request');
     return Response.json({ code: 0, data, ...(url.pathname.endsWith('/syncBluetoothKeys') ? { result: keyResult } : {}) });
   });
@@ -258,6 +260,8 @@ test('Bluetooth key sync uses the signed-in account and requires a matching key 
   keyType = 1;
   const sm = await fetchKey();
   assert.equal(sm.keyType, 1);
+  assert.deepEqual(sm.mobileControl, { keyType: 1, ecdhPublicKey: 'fixture-mobile-point',
+    passwordCard: 'fixture-mobile-card', plainText: 'fixture-mobile-template', signResult: 'fixture-mobile-proof' });
   assert.equal(sm.sharedKey, true);
   assert.equal(sm.address, '12:34:56:78:9A:BC');
   const iosSm = await live.getBluetoothKey('car', vin, new AbortController().signal, 'ios');
@@ -290,5 +294,8 @@ test('Bluetooth key sync uses the signed-in account and requires a matching key 
   certVin = 'OTHER000000000000';
   await assert.rejects(fetchKey, /蓝牙钥匙与当前车辆不匹配/);
   certVin = vin;
-  assert.equal((await fetchKey()).sharedKey, false);
+  mobile = undefined;
+  const plain = await fetchKey();
+  assert.equal(plain.sharedKey, false);
+  assert.equal(plain.mobileControl, undefined);
 });

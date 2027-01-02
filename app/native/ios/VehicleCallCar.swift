@@ -170,7 +170,7 @@ final class IOSCallCarConnection: NSObject, @preconcurrency CBCentralManagerDele
               enrollment.identity.account == accountId, enrollment.identity.vin == vin,
               enrollment.identity.isAuthorized,
               let deviceId = BluetoothKeyIdentity.currentDeviceId(),
-              let certificate = try? enrollment.material.certificate(),
+              let certificate = try? enrollment.callCarKeyMaterial.certificate(),
               let session = try? VehicleKeyProtocol(vin: vin, certificate: certificate) else {
             completion(false, "请先同步车辆蓝牙证书，并保持 App 在前台")
             return
@@ -184,7 +184,7 @@ final class IOSCallCarConnection: NSObject, @preconcurrency CBCentralManagerDele
         brakePending = false
         prepareCompletion = completion
         crypto = session
-        record("准备 证书=有效 设备=\(deviceId)")
+        record("准备 证书=\(enrollment.callCarMaterial == nil ? "bluetoothKey" : "mobileControl") 设备=\(deviceId)")
         setState(.preparing(0))
         central = CBCentralManager(delegate: self, queue: .main)
         prepareTimeout?.invalidate()
@@ -430,7 +430,7 @@ final class IOSCallCarConnection: NSObject, @preconcurrency CBCentralManagerDele
         }
         setState(.preparing(3))
         do {
-            let certificate = try enrollment.material.certificate()
+            let certificate = try enrollment.callCarKeyMaterial.certificate()
             let frame = try crypto.callCarAuthenticationFrame(certificate: certificate,
                 account: enrollment.identity.account, device: deviceId,
                 seconds: UInt64(max(0, Date().timeIntervalSince1970)))

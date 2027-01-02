@@ -33,6 +33,7 @@ export type KeySettings = KeyMode & { zone: 'default' | 'near' | 'far' };
 type KeyZone = KeySettings['zone'];
 type KeyRuntime = { enabled: boolean; running?: boolean; pending?: boolean; firstDiscovery?: boolean; zonePending?: boolean; carConfirmed?: boolean; pendingDisable?: boolean } & Partial<KeySettings>;
 type KeyTicket = Awaited<ReturnType<LiveVehicleClient['getBluetoothKey']>>;
+type MobileControlTicket = NonNullable<KeyTicket['mobileControl']>;
 
 // The native driver checks the stored account, device, vehicle and role independently.
 const driver = registerPlugin<{
@@ -48,7 +49,7 @@ const driver = registerPlugin<{
   disconnectKey(options: { sessionId: string }): Promise<void>;
   setLock(options: Identity & { sessionId: string; locked: boolean }): Promise<KeyReadback>;
   openControl(options: Identity & { feature: 'remote' }): Promise<void>;
-  prepareStraightMove(options: Identity): Promise<{ ready: boolean }>;
+  prepareStraightMove(options: Identity & { mobileControl?: MobileControlTicket }): Promise<{ ready: boolean }>;
   startStraightMove(options: Identity & { direction: 'forward' | 'reverse' }): Promise<StraightMoveStatus>;
   stopStraightMove(options: Identity): Promise<StraightMoveStatus>;
   resumeStraightMove(options: Identity): Promise<StraightMoveStatus>;
@@ -346,11 +347,31 @@ export function useVehicleBluetooth() {
     return locked;
   }
   const straightAvailable = native && ios && keyLive && allowed;
+  async function straightMobileControl(): Promise<MobileControlTicket | undefined> {
+    try {
+      const cloud = await loadCloudSession(false, {});
+      if (!cloud || cloud.account.userId !== accountId) return undefined;
+      const refreshGrant = async (vehicles: Vehicle[]) => {
+        const list = ['cloud', 'vehicles', cloud.deviceId, accountId];
+        await queries.cancelQueries({ queryKey: list, exact: true });
+        await rememberCloudVehicles(cloud, vehicles);
+        queries.setQueryData(list, vehicles);
+      };
+      // 官方座舱认证使用 syncBluetoothKeys 下发的 mobileControl 证书；离线时沿用本机已保存证书。
+      const ticket = await requestBluetoothKey(cloud, m.vehicleId, vin, new AbortController().signal,
+        ios ? 'ios' : 'android', refreshGrant);
+      return ticket.mobileControl;
+    } catch {
+      return undefined;
+    }
+  }
   async function prepareStraight() {
     if (!current('key') || !ios) throw new Error('请在 iOS 真机并确保蓝牙钥匙已同步后再使用直进直出。');
     setStraightStatus({ state: 'preparing', step: 0 });
     try {
-      await driver.prepareStraightMove({ vin, accountId });
+      const mobileControl = await straightMobileControl();
+      if (!current('key')) throw new Error('车辆蓝牙不可用');
+      await driver.prepareStraightMove({ vin, accountId, ...(mobileControl ? { mobileControl } : {}) });
       if (current('key') && !document.hidden) setStraightStatus(await driver.getStraightMoveState({ vin, accountId }));
     } catch (error) {
       const message = error instanceof Error ? error.message : '无法准备直进直出';

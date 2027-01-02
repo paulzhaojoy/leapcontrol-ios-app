@@ -90,6 +90,13 @@ final class VehicleBluetoothPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.reject("缺少车辆身份参数。")
                 return
             }
+            // 座舱证书随同步结果下发；校验通过后更新本机记录，缺失/非法时沿用已保存证书。
+            if let stored = VehicleKeyEnrollment.load(), stored.identity.account == accountId, stored.identity.vin == vin,
+               let mobile = VehicleKeyMaterial(mobileControl: call), (try? mobile.certificate()) != nil {
+                var updated = stored
+                updated.callCarMaterial = mobile
+                if (try? updated.save()) != nil { self.enrollment = updated }
+            }
             let callCar = IOSCallCarConnection.shared
             callCar.observer = self
             callCar.prepare(accountId: accountId, vin: vin) { ready, message in
@@ -226,6 +233,20 @@ private extension VehicleKeyMaterial {
                   passwordCard: call.getString("passwordCard") ?? "", template: call.getString("plainText") ?? "",
                   signature: call.getString("signResult") ?? "", address: call.getString("address"))
     }
+
+    /// 座舱直进直出使用的 mobileControl 证书（官方 businessType=1，keyType 强制为 SM）。
+    /// 同步接口解析后作为嵌套对象随 prepareStraightMove 传给原生层。
+    init?(mobileControl call: CAPPluginCall) {
+        guard let object = call.getObject("mobileControl") else { return nil }
+        let raw: Int?
+        if let number = object["keyType"] as? NSNumber { raw = number.intValue }
+        else if let text = object["keyType"] as? String { raw = Int(text) }
+        else { raw = nil }
+        guard let raw, let type = VehicleKeyType(rawValue: raw) else { return nil }
+        func text(_ key: String) -> String { object[key] as? String ?? "" }
+        self.init(keyType: type, publicKey: text("ecdhPublicKey"), passwordCard: text("passwordCard"),
+                  template: text("plainText"), signature: text("signResult"), address: nil)
+    }
 }
 
 struct VehicleKeyEnrollment: Codable {
@@ -246,6 +267,11 @@ struct VehicleKeyEnrollment: Codable {
     var appliedZone: VehicleKeyZone?
     // 云端下发过的协议版本始终保留：本地因 code9 翻转偏离后可回退校验，不再永久丢弃云端值。
     var cloudMinor: Int? = nil
+    // 官方 1.22.78 座舱 mobileControl 证书（businessType=1，强制 SM）。旧记录缺失时回退 material。
+    var callCarMaterial: VehicleKeyMaterial? = nil
+
+    /// 座舱 EEED 认证优先使用 mobileControl 证书，缺失时兼容旧记录继续用普通 bluetoothKey。
+    var callCarKeyMaterial: VehicleKeyMaterial { callCarMaterial ?? material }
 
     var canReconnect: Bool { pending == true || (peripheral != nil && mode.automatic) }
     var preferredZone: VehicleKeyZone { zone ?? .standard }
@@ -833,10 +859,12 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
         let cloudMinor = call.getInt("protocolMinor").flatMap { (0...255).contains($0) ? $0 : nil }
         let initialMinor = cloudMinor ?? enrollment?.minor ?? 9
         let cloudCalibration = call.getString("calibrationText").flatMap { $0.isEmpty ? nil : $0 }
+        var mobile = VehicleKeyMaterial(mobileControl: call)
+        if let candidate = mobile, (try? candidate.certificate()) == nil { mobile = nil }
         let saved = VehicleKeyEnrollment(identity: identity, material: material, modernCar: modern,
             peripheral: enrollment?.peripheral, minor: initialMinor, calibration: cloudCalibration ?? enrollment?.calibration,
             minorFromCloud: cloudMinor != nil, mode: mode, pending: true, zone: zone, appliedZone: enrollment?.appliedZone,
-            cloudMinor: cloudMinor ?? enrollment?.cloudMinor)
+            cloudMinor: cloudMinor ?? enrollment?.cloudMinor, callCarMaterial: mobile ?? enrollment?.callCarMaterial)
         do { try saved.save() }
         catch { call.reject("无法安全保存蓝牙钥匙。"); return }
         resetReconnect()
@@ -1139,7 +1167,8 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
             next = VehicleKeyEnrollment(identity: saved.identity, material: saved.material,
                 modernCar: saved.modernCar, peripheral: saved.peripheral, minor: minor,
                 calibration: saved.calibration, minorFromCloud: minor == saved.cloudMinor, mode: saved.mode,
-                pending: saved.pending, zone: saved.zone, appliedZone: saved.appliedZone, cloudMinor: saved.cloudMinor)
+                pending: saved.pending, zone: saved.zone, appliedZone: saved.appliedZone, cloudMinor: saved.cloudMinor,
+                callCarMaterial: saved.callCarMaterial)
             VehicleReconnectToken.remove(account: saved.identity.account, vin: saved.identity.vin)
             try? next.save()
             enrollment = next
@@ -1404,7 +1433,7 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
                             modernCar: saved.modernCar, peripheral: saved.peripheral, minor: next,
                             calibration: saved.calibration, minorFromCloud: link.minorFromCloud, mode: saved.mode,
                             pending: saved.pending, zone: saved.zone, appliedZone: saved.appliedZone,
-                            cloudMinor: saved.cloudMinor ?? link.cloudMinor)
+                            cloudMinor: saved.cloudMinor ?? link.cloudMinor, callCarMaterial: saved.callCarMaterial)
                         upgraded.reconnectToken = nil
                         try? upgraded.save()
                         enrollment = upgraded
@@ -1472,7 +1501,7 @@ private final class IOSVehicleKeyConnection: NSObject, @preconcurrency CBCentral
                     peripheral: peripheral.identifier, minor: link.minor, calibration: link.calibration,
                     minorFromCloud: link.minorFromCloud, mode: link.mode, pending: false,
                     zone: enrollment?.preferredZone ?? link.zone, appliedZone: link.zone,
-                    cloudMinor: link.cloudMinor)
+                    cloudMinor: link.cloudMinor, callCarMaterial: enrollment?.callCarMaterial)
                 // AA EE 凭证独立存放，不再写回 enrollment 主记录。
                 confirmed.reconnectToken = nil
                 do { try confirmed.save(); enrollment = confirmed }
