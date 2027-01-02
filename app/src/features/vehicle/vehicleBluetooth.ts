@@ -364,7 +364,8 @@ export function useVehicleBluetooth() {
     if (mounted.current) setStraightStatus(status);
   }
   async function stopStraight() {
-    if (!ios || !straightAvailable) return;
+    // 紧急制动不得依赖 keyLive 等状态判断：只要会话还在，就必须把 order 3 送到车端。
+    if (!ios) return;
     const status = await driver.stopStraightMove({ vin, accountId }).catch(() => undefined);
     if (status && mounted.current) setStraightStatus(status);
   }
@@ -374,7 +375,7 @@ export function useVehicleBluetooth() {
     if (mounted.current) setStraightStatus(status);
   }
   async function closeStraight() {
-    if (!ios || !straightAvailable) return;
+    if (!ios) return;
     await driver.closeStraightMove({ vin, accountId }).catch(() => undefined);
     if (mounted.current) setStraightStatus({ state: 'idle' });
   }

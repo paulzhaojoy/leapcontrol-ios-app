@@ -95,6 +95,9 @@ final class IOSCallCarConnection: NSObject, @preconcurrency CBCentralManagerDele
 
     private static let service = CBUUID(string: "0000EEED-0000-1000-8000-00805F9B34FB")
     private static let characteristic = CBUUID(string: "0000EEE2-0000-1000-8000-00805F9B34FB")
+    /// App 侧兜底上限（车端仍按官方「单次 5 米、最远 15 米」独立判定）。
+    private static let maxHoldSeconds: TimeInterval = 5
+    private static let maxSessionMoveSeconds: TimeInterval = 15
 
     private(set) var state: CallCarState = .idle
     private var authenticated = false
@@ -114,6 +117,10 @@ final class IOSCallCarConnection: NSObject, @preconcurrency CBCentralManagerDele
     private var heartbeat: Timer?
     private var prepareTimeout: Timer?
     private var trace: [String] = []
+    private var holdStartedAt: Date?
+    private var moveBudget: TimeInterval = IOSCallCarConnection.maxSessionMoveSeconds
+    private var brakePending = false
+    private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
     private override init() {
         super.init()
@@ -168,6 +175,9 @@ final class IOSCallCarConnection: NSObject, @preconcurrency CBCentralManagerDele
         disconnectOnly()
         generation += 1
         closing = false
+        moveBudget = Self.maxSessionMoveSeconds
+        holdStartedAt = nil
+        brakePending = false
         prepareCompletion = completion
         crypto = session
         record("准备 证书=有效 设备=\(deviceId)")
@@ -183,6 +193,10 @@ final class IOSCallCarConnection: NSObject, @preconcurrency CBCentralManagerDele
               case .ready = state, authenticated, Date().timeIntervalSince(lastResponse) < 1 else {
             return "请等待车辆就绪；暂停后需先恢复"
         }
+        guard moveBudget > 0 else {
+            return "本次移动已达 App 侧安全上限（15 秒），请退出并重新准备"
+        }
+        holdStartedAt = Date()
         order = forward ? 1 : 2
         setState(.moving(forward: forward))
         record("TX order=\(order)")
@@ -190,46 +204,76 @@ final class IOSCallCarConnection: NSObject, @preconcurrency CBCentralManagerDele
         return nil
     }
 
+    /// 松开即停 / 紧急制动：制动帧优先级最高，即使上一条方向帧正在写入也会补发。
     func stopStraightMove() {
+        if let started = holdStartedAt {
+            moveBudget = max(0, moveBudget - Date().timeIntervalSince(started))
+            holdStartedAt = nil
+        }
         guard authenticated, !closing else { return }
         order = 3
+        brakePending = writing
         record("TX order=3 brake")
-        setState(.paused(0))
+        if state.isMoving || state == .ready { setState(.paused(0)) }
         sendOrder()
     }
 
     func resume() {
-        guard case .paused = state, authenticated, !closing else { return }
+        guard case .paused = state, authenticated, !closing, moveBudget > 0 else { return }
         order = 4 // 官方「继续」，不会在恢复后自动续发方向。
         record("TX order=4 resume")
         setState(.preparing(4))
         sendOrder()
     }
 
-    /// 主动退出业务：order 3 制动 → 200ms → order 6 退出 → 200ms → 断开。
+    /// 主动退出业务：order 3 制动（确认已写入）→ 200ms → order 6 退出 → 200ms → 断开。
     func close() {
         generation += 1
         let epoch = generation
         closing = true
         order = 3
+        holdStartedAt = nil
         prepareCompletion = nil
         setState(.idle)
-        if authenticated {
-            sendOrder()
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 200_000_000)
-                guard let self, self.generation == epoch else { return }
-                self.order = 6
-                self.sendOrder()
-                try? await Task.sleep(nanoseconds: 200_000_000)
-                guard let self, self.generation == epoch else { return }
-                self.disconnectOnly()
-                self.closing = false
-            }
-        } else {
+        guard authenticated else {
             disconnectOnly()
             closing = false
+            return
         }
+        beginBackgroundTaskIfNeeded()
+        brakePending = writing
+        sendOrder()
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            // 必须等制动帧真正发出，才允许发退出帧并断开蓝牙。
+            for _ in 0..<20 {
+                guard self.generation == epoch else { return }
+                if !self.writing && !self.brakePending { break }
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+            guard self.generation == epoch else { return }
+            self.order = 6
+            self.sendOrder()
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            guard self.generation == epoch else { return }
+            self.disconnectOnly()
+            self.closing = false
+            self.endBackgroundTaskIfNeeded()
+        }
+    }
+
+    private func beginBackgroundTaskIfNeeded() {
+        guard backgroundTask == .invalid else { return }
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "CallCarBrake") { [weak self] in
+            self?.endBackgroundTaskIfNeeded()
+        }
+    }
+
+    private func endBackgroundTaskIfNeeded() {
+        guard backgroundTask != .invalid else { return }
+        let task = backgroundTask
+        backgroundTask = .invalid
+        UIApplication.shared.endBackgroundTask(task)
     }
 
     private func fail(_ message: String) {
@@ -251,6 +295,8 @@ final class IOSCallCarConnection: NSObject, @preconcurrency CBCentralManagerDele
 
     @objc private func resignActive() {
         guard state != .idle else { return }
+        beginBackgroundTaskIfNeeded()
+        stopStraightMove()
         close()
         observer?.publish("straightMoveChanged", statusPayload)
     }
@@ -261,6 +307,12 @@ final class IOSCallCarConnection: NSObject, @preconcurrency CBCentralManagerDele
 
     @objc private func tickHeartbeat() {
         guard !closing else { return }
+        if let started = holdStartedAt, Date().timeIntervalSince(started) > Self.maxHoldSeconds {
+            holdStartedAt = nil
+            stopStraightMove()
+            record("单次长按 5 秒上限，已自动制动")
+            return
+        }
         if Date().timeIntervalSince(lastResponse) > 1 ||
             (writing && Date().timeIntervalSince(writeStarted) > 0.35) {
             fail("座舱控制连接超时，已停止")
@@ -289,6 +341,9 @@ final class IOSCallCarConnection: NSObject, @preconcurrency CBCentralManagerDele
         central?.delegate = nil
         central = nil
         trace.removeAll()
+        holdStartedAt = nil
+        brakePending = false
+        endBackgroundTaskIfNeeded()
     }
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
@@ -391,11 +446,24 @@ final class IOSCallCarConnection: NSObject, @preconcurrency CBCentralManagerDele
     func peripheral(_ peripheral: CBPeripheral, didWriteValueFor channel: CBCharacteristic, error: Error?) {
         guard peripheral === self.peripheral, channel === self.channel else { return }
         guard error == nil else { authenticated = false; fail("座舱指令写入失败"); return }
+        if chunks.isEmpty {
+            writing = false
+            if brakePending && (order == 3 || order == 6) {
+                brakePending = false
+                sendOrder()
+                return
+            }
+            return
+        }
         nextChunk()
     }
 
     private func sendOrder() {
-        guard authenticated, !writing, let crypto else { return }
+        guard authenticated, let crypto, !closing || order == 3 || order == 6 else { return }
+        guard !writing else {
+            if order == 3 || order == 6 { brakePending = true }
+            return
+        }
         do { write(try crypto.callCarOrderFrame(order)) }
         catch { authenticated = false; fail(error.localizedDescription) }
     }
@@ -414,6 +482,7 @@ final class IOSCallCarConnection: NSObject, @preconcurrency CBCentralManagerDele
                 authenticated = true
                 lastResponse = Date()
                 record("RX AA AC \(plain.prefix(24))")
+                if case .paused = status { stopHoldClock() }
                 switch status {
                 case .waiting:
                     if state == .ready || state.isMoving { order = 3; setState(.preparing(4)) }
@@ -434,6 +503,12 @@ final class IOSCallCarConnection: NSObject, @preconcurrency CBCentralManagerDele
                 startHeartbeatIfNeeded()
             }
         } catch { fail(error.localizedDescription) }
+    }
+
+    private func stopHoldClock() {
+        guard let started = holdStartedAt else { return }
+        moveBudget = max(0, moveBudget - Date().timeIntervalSince(started))
+        holdStartedAt = nil
     }
 
     private func startHeartbeatIfNeeded() {

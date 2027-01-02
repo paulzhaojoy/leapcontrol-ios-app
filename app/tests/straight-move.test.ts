@@ -79,10 +79,33 @@ test('H5 桥接：长按才发方向、松手即停、不显示虚假位移读�
   assert.match(ts, /addListener\(event: 'straightMoveChanged'/);
   assert.match(ts, /const straightAvailable = native && ios && keyLive && allowed/);
   const page = read('src/features/vehicle/ProximityPage.tsx');
-  assert.match(page, /onPointerDown=\{e => \{ if \(!e\.isPrimary \|\| e\.button !== 0\) return; e\.preventDefault\(\); press\('forward'\); \}\}/);
+  assert.match(page, /onPointerDown=\{e => \{ if \(!e\.isPrimary \|\| e\.button !== 0\) return; e\.preventDefault\(\); press\('forward', e\.currentTarget, e\.pointerId\); \}\}/);
   assert.match(page, /onPointerUp=\{release\} onPointerCancel=\{release\}/);
-  assert.match(page, /window\.addEventListener\('blur', release\)/);
+  assert.match(page, /window\.addEventListener\('blur', stop\)/);
   assert.match(page, /document\.addEventListener\('visibilitychange', visibility\)/);
   const live = page.slice(page.indexOf('function StraightLive'), page.indexOf('function ParkingDiagram'));
   assert.equal(live.includes('maneuver-reading'), false);
+});
+
+test('直进直出安全保底：松开即停、制动优先、时长/位移上限与失焦/后台退出', () => {
+  const swift = read('native/ios/VehicleCallCar.swift');
+  assert.match(swift, /maxHoldSeconds: TimeInterval = 5/);
+  assert.match(swift, /maxSessionMoveSeconds: TimeInterval = 15/);
+  assert.match(swift, /brakePending = writing/);
+  assert.match(swift, /if brakePending && \(order == 3 \|\| order == 6\)/);
+  assert.match(swift, /for _ in 0\.\.<20 \{[\s\S]*?if !self\.writing && !self\.brakePending \{ break \}/);
+  assert.match(swift, /beginBackgroundTaskIfNeeded\(\)/);
+  assert.match(swift, /Date\(\)\.timeIntervalSince\(started\) > Self\.maxHoldSeconds/);
+  assert.match(swift, /stopStraightMove\(\)\s+close\(\)/);
+  const ts = read('src/features/vehicle/vehicleBluetooth.ts');
+  assert.match(ts, /紧急制动不得依赖 keyLive 等状态判断/);
+  const page = read('src/features/vehicle/ProximityPage.tsx');
+  assert.match(page, /setPointerCapture\(pointerId\)/);
+  assert.match(page, /window\.setTimeout\(\(\) => \{[\s\S]*?5000\)/);
+  assert.match(page, /totalHoldMs\.current >= 15000/);
+  assert.match(page, /onClick=\{emergencyStop\}/);
+  assert.match(page, /void latest\.current\.stopStraight\(\)\.catch/);
+  assert.match(page, /window\.addEventListener\('pagehide', stop\)/);
+  assert.match(page, /了解直进直出与安全限制/);
+  assert.match(page, /请确认是否退出直进直出/);
 });

@@ -30,62 +30,92 @@ function StraightLive({ bluetooth }: { bluetooth: VehicleBluetooth }) {
   const st = bluetooth.straightStatus;
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState('');
+  const [confirmExit, setConfirmExit] = useState(false);
   const holding = useRef(false);
+  const holdTimer = useRef<number | null>(null);
+  const pressAt = useRef(0);
+  const totalHoldMs = useRef(0);
   const latest = useRef(bluetooth);
   latest.current = bluetooth;
 
-  useEffect(() => () => { void latest.current.closeStraight(); }, []);
+  const release = () => {
+    if (holdTimer.current !== null) { window.clearTimeout(holdTimer.current); holdTimer.current = null; }
+    if (!holding.current) return;
+    holding.current = false;
+    totalHoldMs.current += Date.now() - pressAt.current;
+    void latest.current.stopStraight().catch(() => undefined);
+    if (totalHoldMs.current >= 15000) {
+      setIssue('本次移动已达 15 秒 App 侧安全上限，请退出后重新准备');
+      void latest.current.closeStraight().catch(() => undefined);
+    }
+  };
+  const releaseRef = useRef(release);
+  releaseRef.current = release;
+
+  useEffect(() => () => { releaseRef.current(); void latest.current.closeStraight(); }, []);
   useEffect(() => {
-    const release = () => {
-      if (!holding.current) return;
-      holding.current = false;
-      void latest.current.stopStraight().catch(() => undefined);
-    };
-    const visibility = () => { if (document.hidden) release(); };
-    window.addEventListener('pointerup', release);
-    window.addEventListener('pointercancel', release);
-    window.addEventListener('blur', release);
+    const stop = () => releaseRef.current();
+    const visibility = () => { if (document.hidden) stop(); };
+    window.addEventListener('pointerup', stop);
+    window.addEventListener('pointercancel', stop);
+    window.addEventListener('blur', stop);
+    window.addEventListener('pagehide', stop);
     document.addEventListener('visibilitychange', visibility);
     return () => {
-      window.removeEventListener('pointerup', release);
-      window.removeEventListener('pointercancel', release);
-      window.removeEventListener('blur', release);
+      window.removeEventListener('pointerup', stop);
+      window.removeEventListener('pointercancel', stop);
+      window.removeEventListener('blur', stop);
+      window.removeEventListener('pagehide', stop);
       document.removeEventListener('visibilitychange', visibility);
     };
   }, []);
 
   const prepare = async () => {
-    setBusy(true); setIssue('');
+    setBusy(true); setIssue(''); setConfirmExit(false);
+    totalHoldMs.current = 0;
     try { await bluetooth.prepareStraight(); }
     catch (error) { setIssue(error instanceof Error ? error.message : '无法准备直进直出'); }
     finally { setBusy(false); }
   };
-  const press = (direction: 'forward' | 'reverse') => {
+  const press = (direction: 'forward' | 'reverse', el: HTMLButtonElement, pointerId: number) => {
     if (holding.current || st.state !== 'ready') return;
     holding.current = true;
+    pressAt.current = Date.now();
+    try { el.setPointerCapture(pointerId); } catch { /* 不支持指针捕获时仍由全局 pointerup 兜底 */ }
+    holdTimer.current = window.setTimeout(() => {
+      setIssue('单次长按已达 5 秒安全上限，车辆已自动制动');
+      releaseRef.current();
+    }, 5000);
     void bluetooth.startStraight(direction).catch((error: unknown) => {
-      holding.current = false;
+      releaseRef.current();
       setIssue(error instanceof Error ? error.message : '无法开始移动');
     });
   };
-  const release = () => {
-    if (!holding.current) return;
+  const emergencyStop = () => {
+    if (holdTimer.current !== null) { window.clearTimeout(holdTimer.current); holdTimer.current = null; }
     holding.current = false;
-    void bluetooth.stopStraight().catch(() => undefined);
+    void latest.current.stopStraight().catch(() => undefined);
+    setIssue('已发送紧急制动，请观察车辆状态');
   };
   const diagnostic = issue || st.message || st.diagnostic;
 
   if (st.state === 'idle' || st.state === 'failed') {
     return <><Section className="maneuver-card" title="连接前确认">
-      <p className="control-help">直进直出通过座舱蓝牙控制车辆低速移动，请确认：</p>
+      <p className="control-help">直进直出通过座舱蓝牙控制车辆低速移动，操作前请逐项确认：</p>
       <div className="sm-checks">
-        <div className="sm-check"><span className="ic">✓</span><span>车辆蓝牙证书已同步</span></div>
-        <div className="sm-check"><span className="ic">✓</span><span>App 保持前台、车辆上电、挂 P 档</span></div>
-        <div className="sm-check"><span className="ic">✓</span><span>车门关闭、车周无障碍与人员</span></div>
+        <div className="sm-check"><span className="ic">✓</span><span>车辆蓝牙证书已同步，距车 3–5 米、车辆始终在视野内</span></div>
+        <div className="sm-check"><span className="ic">✓</span><span>App 保持前台、车辆上电、挂 P 档且静止</span></div>
+        <div className="sm-check"><span className="ic">✓</span><span>车门、后备箱、前机舱盖关闭，勿踩刹车/油门踏板</span></div>
+        <div className="sm-check"><span className="ic">✓</span><span>平坦路面，无坡道/断崖/人流密集/公共道路</span></div>
+        <div className="sm-check"><span className="ic">✓</span><span>车周无障碍与人员，注意低矮/细小/悬空传感器盲区</span></div>
       </div>
       <button type="button" className="btn accent" disabled={busy} onClick={() => void prepare()}>
         {busy ? '正在连接座舱蓝牙…' : st.state === 'failed' ? '重新准备直进直出' : '连接并准备直进直出'}</button>
       {diagnostic && <p role="status" className="control-help">{diagnostic}</p>}
+      <details className="sm-safety"><summary>了解直进直出与安全限制</summary>
+        <p>长按「↑」「↓」移动车辆，松开即停；单次长按最多 5 秒，本次会话累计最多 15 秒，车端仍按官方「单次 5 米、累计 15 米」独立拦截。App 切后台、来电、失焦或蓝牙断开时立即制动并退出。</p>
+        <p>制动存在延时，车辆传感器无法识别所有细小、尖锐、悬空或吸波障碍物；操作者须始终观察四周并随时准备接管，本功能不能代替驾驶。</p>
+      </details>
     </Section></>;
   }
   if (st.state === 'preparing') {
@@ -102,7 +132,7 @@ function StraightLive({ bluetooth }: { bluetooth: VehicleBluetooth }) {
   if (st.state === 'paused') {
     return <><Section className="maneuver-card" title="控制已暂停">
       <ParkingDiagram />
-      <p className="control-help">车端暂停（原因码 {st.reason ?? 0}）。恢复后不会自动继续移动，需重新按住方向按钮。</p>
+      <p className="control-help">车端已暂停（原因码 {st.reason ?? 0}），可能是障碍物/行人、档位或车门变化、踏板介入、车速/坡度异常或操作超时。恢复后不会自动继续移动，需重新按住方向按钮。</p>
       {diagnostic && <p role="status" className="control-help">{diagnostic}</p>}
       <button type="button" className="btn accent" onClick={() => void bluetooth.resumeStraight().catch((error: unknown) =>
         setIssue(error instanceof Error ? error.message : '恢复失败'))}>恢复控制</button>
@@ -112,25 +142,28 @@ function StraightLive({ bluetooth }: { bluetooth: VehicleBluetooth }) {
   const title = st.state === 'moving' ? (st.direction === 'reverse' ? '正在后退' : '正在前进') : '车辆已停止';
   return <><Section className="maneuver-card" title={title}>
       <ParkingDiagram />
-      <p className="control-help">{st.state === 'moving' ? '松开按钮立即制动 · 心跳 100ms / 回包超时 1s' : '按住下方按钮开始移动，松开即停'}</p>
+      <p className="control-help">{st.state === 'moving' ? '松开即停 · 单次长按 ≤5 秒 · 本次累计 ≤15 秒 · 心跳 100ms / 回包超时 1s' : '按住下方按钮开始移动，松开即停；切后台或失焦将立即制动退出'}</p>
       {diagnostic && <p role="status" className="control-help">{diagnostic}</p>}
     </Section>
     <div className="hold-controls">
       <button type="button" className={'btn ' + (st.direction === 'forward' ? 'accent' : 'secondary')}
         disabled={st.state === 'moving' && st.direction !== 'forward'}
-        onPointerDown={e => { if (!e.isPrimary || e.button !== 0) return; e.preventDefault(); press('forward'); }}
+        onPointerDown={e => { if (!e.isPrimary || e.button !== 0) return; e.preventDefault(); press('forward', e.currentTarget, e.pointerId); }}
         onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
-        onKeyDown={e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); press('forward'); } }}
+        onKeyDown={e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); press('forward', e.currentTarget, 0); } }}
         onKeyUp={release} onBlur={release} onContextMenu={e => e.preventDefault()}><Icon name="up" size={22} />长按前进</button>
       <button type="button" className={'btn ' + (st.direction === 'reverse' ? 'accent' : 'secondary')}
         disabled={st.state === 'moving' && st.direction !== 'reverse'}
-        onPointerDown={e => { if (!e.isPrimary || e.button !== 0) return; e.preventDefault(); press('reverse'); }}
+        onPointerDown={e => { if (!e.isPrimary || e.button !== 0) return; e.preventDefault(); press('reverse', e.currentTarget, e.pointerId); }}
         onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
-        onKeyDown={e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); press('reverse'); } }}
+        onKeyDown={e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); press('reverse', e.currentTarget, 0); } }}
         onKeyUp={release} onBlur={release} onContextMenu={e => e.preventDefault()}><Icon name="down" size={22} />长按后退</button>
     </div>
-    <button type="button" className="btn ghost" onClick={release}>紧急停止</button>
-    <button type="button" className="btn ghost" onClick={() => void bluetooth.closeStraight()}>退出直进直出</button>
+    <button type="button" className="btn ghost" onClick={emergencyStop}>紧急停止</button>
+    {confirmExit ? <><p className="control-help">请确认是否退出直进直出？退出将立即制动并断开座舱蓝牙。</p>
+      <button type="button" className="btn secondary" onClick={() => { setConfirmExit(false); void bluetooth.closeStraight(); }}>确认退出</button>
+      <button type="button" className="btn ghost" onClick={() => setConfirmExit(false)}>继续控制</button></> :
+      <button type="button" className="btn ghost" onClick={() => setConfirmExit(true)}>退出直进直出</button>}
   </>;
 }
 
