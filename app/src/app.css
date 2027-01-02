@@ -1081,3 +1081,16 @@ html[data-theme="dark"] .cabin-stage::before { opacity: .9; }
 .notifications-page > .seg { margin-bottom: 12px; }
 .notifications-page > .seg button { min-height: 38px; }
 .notifications-list .list-row .t small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* 直进直出：连接前确认清单与准备步骤（专属类名，避免与通用 .chk/.steps 冲突） */
+.sm-checks { display: grid; gap: 7px; margin: 10px 0 14px; }
+.sm-check { display: flex; align-items: center; gap: 9px; font-size: 12.5px; color: var(--text2); }
+.sm-check .ic { width: 18px; height: 18px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 800; color: var(--success); background: rgba(34,131,96,.14); }
+.sm-steps { display: grid; gap: 9px; margin-bottom: 12px; }
+.sm-step { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--text2); }
+.sm-step .sm-num { width: 22px; height: 22px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--card-2); color: var(--text2); }
+.sm-step.done { color: var(--text); }
+.sm-step.done .sm-num { background: rgba(34,131,96,.14); color: var(--success); }
+.sm-step.now { color: var(--accent); font-weight: 650; }
+.sm-step.now .sm-num { background: rgba(var(--accent-rgb),.14); color: var(--accent); box-shadow: 0 0 0 3px rgba(var(--accent-rgb),.08); }
+.straight-entry .row-title { font-weight: 600; }

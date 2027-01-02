@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { CabinHandset } from './CabinHandset';
 import { useNavigate } from 'react-router-dom';
-import { proximityFeatures, useVehicleBluetooth } from './vehicleBluetooth';
+import { useVehicleBluetooth } from './vehicleBluetooth';
 import { BluetoothKeyCard } from './BluetoothKeyCard';
 import type { VehicleBluetooth } from './vehicleBluetooth';
 import { readSetting, saveSetting } from '../../data/localDatabase';
@@ -35,7 +35,6 @@ function ControlPanel({ scope, bluetooth, close }: { scope: string; bluetooth: V
   const m = useModelContext();
   const navigate = useNavigate();
   const cmd = useVehicleControls();
-  const construction = () => m.setToast('正在施工');
   const [manager, showManager] = useState(false);
   const storageKey = 'preparation-presets:' + scope;
   const [saved, setSaved] = useState(() => loadPreparationPresets(readSetting(storageKey, null), m.vehicle));
@@ -134,8 +133,11 @@ function ControlPanel({ scope, bluetooth, close }: { scope: string; bluetooth: V
           鸣笛寻车<Icon name="chevron" size={16} /></button>}
         <button type="button" aria-label="蓝牙钥匙" onClick={() => setPanel('key')}>
           蓝牙钥匙<small>{keyStatus}</small><Icon name="chevron" size={16} /></button>
-        {bluetooth.demo && <button type="button" aria-label="中控手机遥控器" onClick={() => setPanel('handset')}>
-          中控手机遥控器<small>{bluetooth.label}</small><Icon name="chevron" size={16} /></button>}
+        {bluetooth.straightAvailable && <button type="button" aria-label="直进直出" onClick={() => {
+          close?.();
+          navigate('/control/straight');
+        }}>
+          直进直出<small>{bluetooth.straightStatusLabel}</small><Icon name="chevron" size={16} /></button>}
         {canPrepare && <button type="button" aria-label="一键备车" onClick={() => setPanel('prepare')}>
           一键备车<small>{saved.presets.length} 个预设</small><Icon name="chevron" size={16} /></button>}
         {m.cabin.action(361) && <button type="button" aria-label="预约备车" disabled={!!scheduleBlock} onClick={() => showSchedules(true)}>
@@ -147,11 +149,8 @@ function ControlPanel({ scope, bluetooth, close }: { scope: string; bluetooth: V
     <ControlNotice />
     <BluetoothKeyCard key={String(bluetooth.keyLive)} bluetooth={bluetooth} scope={scope} />
     <SentryControl />
-    {m.demo && <Section>
-      <div className="proximity-controls" role="group" aria-label="蓝牙控制">{proximityFeatures.map(([id, title, icon]) =>
-      <button key={id} type="button" aria-disabled={id === 'remote' ? !bluetooth.allowed : true}
-        onClick={id === 'remote' ? () => { if (bluetooth.allowed) navigate('/control/remote'); } : construction}>
-        <Icon name={icon} size={23} /><span>{title}</span></button>)}</div>
+    {bluetooth.straightAvailable && <Section className="straight-entry">
+      <Row icon="straight" title="直进直出" sub={bluetooth.straightStatusLabel} onClick={() => navigate('/control/straight')} />
     </Section>}
     {canPrepare && presets}
     {m.cabin.action(361) && <Section className="schedule-entry"><Row icon="clock" title="预约备车" sub={scheduleBlock?.[0]} disabled={!!scheduleBlock} onClick={() => showSchedules(true)} /></Section>}

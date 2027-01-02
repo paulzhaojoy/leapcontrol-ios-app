@@ -20,7 +20,7 @@ private final class VehicleLocationWakeDelegate: NSObject, CLLocationManagerDele
 final class VehicleBluetoothPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "VehicleBluetoothPlugin"
     let jsName = "VehicleBluetooth"
-    let pluginMethods: [CAPPluginMethod] = ["getSession", "enrollKey", "connectKey", "selectKeyDevice", "disconnectKey", "setLock", "getPassiveKey", "setKeyZone", "disableKey", "requestLocationAccess"].map {
+    let pluginMethods: [CAPPluginMethod] = ["getSession", "enrollKey", "connectKey", "selectKeyDevice", "disconnectKey", "setLock", "getPassiveKey", "setKeyZone", "disableKey", "requestLocationAccess", "prepareStraightMove", "startStraightMove", "stopStraightMove", "resumeStraightMove", "closeStraightMove", "getStraightMoveState"].map {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
 
@@ -80,9 +80,70 @@ final class VehicleBluetoothPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func setLock(_ call: CAPPluginCall) {
         DispatchQueue.main.async { self.connection.setLock(call) }
     }
+
+    // MARK: 座舱直进直出（EEED/EEE2，独立于无感钥匙会话）
+
+    @objc func prepareStraightMove(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard let accountId = call.getString("accountId"), let vin = call.getString("vin") else {
+                call.reject("缺少车辆身份参数。")
+                return
+            }
+            let callCar = IOSCallCarConnection.shared
+            callCar.observer = self
+            callCar.prepare(accountId: accountId, vin: vin) { ready, message in
+                if ready { call.resolve(["ready": true]) } else { call.reject(message) }
+            }
+        }
+    }
+
+    @objc func startStraightMove(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard let direction = call.getString("direction"), direction == "forward" || direction == "reverse" else {
+                call.reject("无效的移动方向。")
+                return
+            }
+            let callCar = IOSCallCarConnection.shared
+            callCar.observer = self
+            if let error = callCar.startStraightMove(forward: direction == "forward") {
+                call.reject(error)
+            } else {
+                call.resolve(callCar.currentStatus())
+            }
+        }
+    }
+
+    @objc func stopStraightMove(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            let callCar = IOSCallCarConnection.shared
+            callCar.stopStraightMove()
+            call.resolve(callCar.currentStatus())
+        }
+    }
+
+    @objc func resumeStraightMove(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            let callCar = IOSCallCarConnection.shared
+            callCar.resume()
+            call.resolve(callCar.currentStatus())
+        }
+    }
+
+    @objc func closeStraightMove(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            IOSCallCarConnection.shared.close()
+            call.resolve(["closed": true])
+        }
+    }
+
+    @objc func getStraightMoveState(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            call.resolve(IOSCallCarConnection.shared.currentStatus())
+        }
+    }
 }
 
-private struct BluetoothKeyIdentity: Codable, Equatable {
+struct BluetoothKeyIdentity: Codable, Equatable {
     let account: String
     let device: String
     let vin: String
@@ -144,6 +205,17 @@ private struct BluetoothKeyIdentity: Codable, Equatable {
         return vehicle.shared == true && vehicle.boundOwner == false && vehicle.commandRights?.contains("110") == true
             && vehicle.shareExpiresAt == shareExpiresAt
     }
+
+    /// 座舱直进直出认证帧需要当前云端登录设备的 deviceId；与钥匙认证使用同一份会话。
+    static func currentDeviceId() -> String? {
+        var query = DirectQuickVault.appQuery("leapmotor-session")
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data,
+              let session = try? JSONDecoder().decode(Session.self, from: data), !session.deviceId.isEmpty else { return nil }
+        return session.deviceId
+    }
 }
 
 private extension VehicleKeyMaterial {
@@ -155,7 +227,7 @@ private extension VehicleKeyMaterial {
     }
 }
 
-private struct VehicleKeyEnrollment: Codable {
+struct VehicleKeyEnrollment: Codable {
     let identity: BluetoothKeyIdentity
     let material: VehicleKeyMaterial
     let modernCar: Bool

@@ -1792,7 +1792,7 @@ sessionTests: try {
   assert.deepEqual(await tab.run('Array.from(document.querySelectorAll(".home-entries .entry-title"),e=>e.textContent)'), ['充电', '胎压', '控制']);
   await click(tab, '控制');
   await text(tab, /车辆控制/);
-  assert.equal(await tab.run("!!document.querySelector('.vehicle-controls .proximity-controls')"), false);
+  assert.equal(await tab.run("!!document.querySelector('.vehicle-controls .straight-entry')"), false);
   const sentrySwitch = '[role="slider"][aria-label="哨兵模式"]';
   const sentryButton = 'document.querySelector(' + JSON.stringify(sentrySwitch) + ')';
   assert.ok(await tab.run('!' + sentryButton));

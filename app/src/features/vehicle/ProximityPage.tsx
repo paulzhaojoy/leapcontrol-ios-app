@@ -4,16 +4,134 @@ import { AppBar, Section, Seg } from '../../ui/components';
 import { Icon } from '../../ui/Icon';
 import { useModelContext } from '../context';
 import { CabinHandset } from './CabinHandset';
-import { proximityFeatures, useVehicleBluetooth } from './vehicleBluetooth';
+import { proximityFeatures, useVehicleBluetooth, type VehicleBluetooth } from './vehicleBluetooth';
 
 export function ProximityPage() {
-  const m = useModelContext();
   const { feature } = useParams();
-  const entry = proximityFeatures.find(([id]) => id === feature);
   if (feature === 'remote') return <CabinRemotePage />;
-  if (!entry || !m.simulated || m.expired || !m.vehicle?.vin || !m.canSee('control')) return <Navigate to="/control" replace />;
-  return <><AppBar title={entry[1]} back="/control" action={<span className="ble-status connected"><Icon name="bluetooth" size={14} />演示蓝牙已连接</span>} />
-    <div className="page no-nav near-page">{feature === 'straight' ? <Straight /> : <Parking />}</div></>;
+  if (feature === 'straight') return <StraightPage />;
+  return <Navigate to="/control" replace />;
+}
+
+function StraightPage() {
+  const m = useModelContext();
+  const bluetooth = useVehicleBluetooth();
+  const connected = m.simulated || bluetooth.straightStatus.state === 'ready' || bluetooth.straightStatus.state === 'moving';
+  if (m.expired || !m.vehicle?.vin || !m.canSee('control') || !m.simulated && !bluetooth.straightAvailable) {
+    return <Navigate to="/control" replace />;
+  }
+  return <><AppBar title="直进直出" back="/control" action={
+    <span className={'ble-status' + (connected ? ' connected' : '')} role="status"><Icon name="bluetooth" size={14} />
+      {m.simulated ? '演示蓝牙已连接' : bluetooth.straightStatusLabel}</span>} />
+    <div className="page no-nav near-page">{m.simulated ? <Straight /> : <StraightLive bluetooth={bluetooth} />}</div></>;
+}
+
+function StraightLive({ bluetooth }: { bluetooth: VehicleBluetooth }) {
+  const st = bluetooth.straightStatus;
+  const [busy, setBusy] = useState(false);
+  const [issue, setIssue] = useState('');
+  const holding = useRef(false);
+  const latest = useRef(bluetooth);
+  latest.current = bluetooth;
+
+  useEffect(() => () => { void latest.current.closeStraight(); }, []);
+  useEffect(() => {
+    const release = () => {
+      if (!holding.current) return;
+      holding.current = false;
+      void latest.current.stopStraight().catch(() => undefined);
+    };
+    const visibility = () => { if (document.hidden) release(); };
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    window.addEventListener('blur', release);
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', release);
+      window.removeEventListener('blur', release);
+      document.removeEventListener('visibilitychange', visibility);
+    };
+  }, []);
+
+  const prepare = async () => {
+    setBusy(true); setIssue('');
+    try { await bluetooth.prepareStraight(); }
+    catch (error) { setIssue(error instanceof Error ? error.message : '无法准备直进直出'); }
+    finally { setBusy(false); }
+  };
+  const press = (direction: 'forward' | 'reverse') => {
+    if (holding.current || st.state !== 'ready') return;
+    holding.current = true;
+    void bluetooth.startStraight(direction).catch((error: unknown) => {
+      holding.current = false;
+      setIssue(error instanceof Error ? error.message : '无法开始移动');
+    });
+  };
+  const release = () => {
+    if (!holding.current) return;
+    holding.current = false;
+    void bluetooth.stopStraight().catch(() => undefined);
+  };
+  const diagnostic = issue || st.message || st.diagnostic;
+
+  if (st.state === 'idle' || st.state === 'failed') {
+    return <><Section className="maneuver-card" title="连接前确认">
+      <p className="control-help">直进直出通过座舱蓝牙控制车辆低速移动，请确认：</p>
+      <div className="sm-checks">
+        <div className="sm-check"><span className="ic">✓</span><span>车辆蓝牙证书已同步</span></div>
+        <div className="sm-check"><span className="ic">✓</span><span>App 保持前台、车辆上电、挂 P 档</span></div>
+        <div className="sm-check"><span className="ic">✓</span><span>车门关闭、车周无障碍与人员</span></div>
+      </div>
+      <button type="button" className="btn accent" disabled={busy} onClick={() => void prepare()}>
+        {busy ? '正在连接座舱蓝牙…' : st.state === 'failed' ? '重新准备直进直出' : '连接并准备直进直出'}</button>
+      {diagnostic && <p role="status" className="control-help">{diagnostic}</p>}
+    </Section></>;
+  }
+  if (st.state === 'preparing') {
+    const steps = ['扫描 EEED 座舱广播', '按 VIN 匹配目标车辆', '连接 EEE2 并订阅通知', '发送 AA AE 业务认证', '等待车辆就绪（order 5）'];
+    const step = st.step ?? 0;
+    return <><Section className="maneuver-card" title="正在准备直进直出">
+      <div className="sm-steps">{steps.map((text, i) =>
+        <div key={text} className={'sm-step ' + (i < step ? 'done' : i === step ? 'now' : '')}>
+          <span className="sm-num">{i < step ? '✓' : i + 1}</span><span>{text}</span></div>)}</div>
+      {diagnostic && <p role="status" className="control-help">{diagnostic}</p>}
+      <button type="button" className="btn ghost" onClick={() => void bluetooth.closeStraight()}>取消准备</button>
+    </Section></>;
+  }
+  if (st.state === 'paused') {
+    return <><Section className="maneuver-card" title="控制已暂停">
+      <ParkingDiagram />
+      <p className="control-help">车端暂停（原因码 {st.reason ?? 0}）。恢复后不会自动继续移动，需重新按住方向按钮。</p>
+      {diagnostic && <p role="status" className="control-help">{diagnostic}</p>}
+      <button type="button" className="btn accent" onClick={() => void bluetooth.resumeStraight().catch((error: unknown) =>
+        setIssue(error instanceof Error ? error.message : '恢复失败'))}>恢复控制</button>
+      <button type="button" className="btn ghost" onClick={() => void bluetooth.closeStraight()}>退出直进直出</button>
+    </Section></>;
+  }
+  const title = st.state === 'moving' ? (st.direction === 'reverse' ? '正在后退' : '正在前进') : '车辆已停止';
+  return <><Section className="maneuver-card" title={title}>
+      <ParkingDiagram />
+      <p className="control-help">{st.state === 'moving' ? '松开按钮立即制动 · 心跳 100ms / 回包超时 1s' : '按住下方按钮开始移动，松开即停'}</p>
+      {diagnostic && <p role="status" className="control-help">{diagnostic}</p>}
+    </Section>
+    <div className="hold-controls">
+      <button type="button" className={'btn ' + (st.direction === 'forward' ? 'accent' : 'secondary')}
+        disabled={st.state === 'moving' && st.direction !== 'forward'}
+        onPointerDown={e => { if (!e.isPrimary || e.button !== 0) return; e.preventDefault(); press('forward'); }}
+        onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
+        onKeyDown={e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); press('forward'); } }}
+        onKeyUp={release} onBlur={release} onContextMenu={e => e.preventDefault()}><Icon name="up" size={22} />长按前进</button>
+      <button type="button" className={'btn ' + (st.direction === 'reverse' ? 'accent' : 'secondary')}
+        disabled={st.state === 'moving' && st.direction !== 'reverse'}
+        onPointerDown={e => { if (!e.isPrimary || e.button !== 0) return; e.preventDefault(); press('reverse'); }}
+        onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
+        onKeyDown={e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); press('reverse'); } }}
+        onKeyUp={release} onBlur={release} onContextMenu={e => e.preventDefault()}><Icon name="down" size={22} />长按后退</button>
+    </div>
+    <button type="button" className="btn ghost" onClick={release}>紧急停止</button>
+    <button type="button" className="btn ghost" onClick={() => void bluetooth.closeStraight()}>退出直进直出</button>
+  </>;
 }
 
 export function CabinRemotePage() {

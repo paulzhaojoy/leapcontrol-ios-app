@@ -11,10 +11,18 @@ import { RemoteCommandError } from '../../data/cloud/remote';
 import { diagnosticFamily } from '../../data/modelDiagnostics';
 import { nativeSettings } from '../../platform/settings';
 
-export const proximityFeatures = [
-  ['remote', '中控手机遥控器', 'phone'], ['straight', '直进直出', 'straight'], ['parking', '泊车辅助', 'parking'],
-] as const;
-type Feature = 'key' | typeof proximityFeatures[number][0];
+export const proximityFeatures = [['straight', '直进直出', 'straight']] as const;
+type Feature = 'key' | 'remote' | 'straight' | 'parking';
+export type StraightMoveStatus = {
+  state: 'idle' | 'preparing' | 'ready' | 'moving' | 'paused' | 'failed';
+  step?: number;
+  direction?: 'forward' | 'reverse';
+  reason?: number;
+  message?: string;
+  diagnostic?: string;
+  vin?: string;
+  accountId?: string;
+};
 type Identity = { vin: string; accountId: string };
 type VehicleSession = Identity & { connected: boolean; authenticated: boolean; features: Feature[];
   sessionId?: string; locked?: boolean | null; passiveKey?: KeyRuntime; diagnostic?: string };
@@ -40,7 +48,14 @@ const driver = registerPlugin<{
   disconnectKey(options: { sessionId: string }): Promise<void>;
   setLock(options: Identity & { sessionId: string; locked: boolean }): Promise<KeyReadback>;
   openControl(options: Identity & { feature: 'remote' }): Promise<void>;
+  prepareStraightMove(options: Identity): Promise<{ ready: boolean }>;
+  startStraightMove(options: Identity & { direction: 'forward' | 'reverse' }): Promise<StraightMoveStatus>;
+  stopStraightMove(options: Identity): Promise<StraightMoveStatus>;
+  resumeStraightMove(options: Identity): Promise<StraightMoveStatus>;
+  closeStraightMove(options: Identity): Promise<{ closed: boolean }>;
+  getStraightMoveState(options: Identity): Promise<StraightMoveStatus>;
   addListener(event: 'sessionChanged' | 'lockStateChanged', listener: () => void): Promise<PluginListenerHandle>;
+  addListener(event: 'straightMoveChanged', listener: (result: StraightMoveStatus) => void): Promise<PluginListenerHandle>;
   addListener(event: 'keyCandidates', listener: (result: { sessionId: string; candidates: KeyCandidate[] }) => void): Promise<PluginListenerHandle>;
   addListener(event: 'areaEvent', listener: (result: { vin: string; accountId: string; area: number; crc8: string; phase: string }) => void): Promise<PluginListenerHandle>;
   addListener(event: 'statusEvent', listener: (result: { vin: string; accountId: string; type: number; hex: string; phase: string }) => void): Promise<PluginListenerHandle>;
@@ -72,6 +87,7 @@ export function useVehicleBluetooth() {
   const [candidates, setCandidates] = useState<KeyCandidate[]>([]);
   const [keyDiagnostic, setKeyDiagnostic] = useState('');
   const [keyEvent, setKeyEvent] = useState('');
+  const [straightStatus, setStraightStatus] = useState<StraightMoveStatus>({ state: 'idle' });
   const mounted = useRef(false);
   const revision = useRef(0);
   const connecting = useRef<{ id: string; abort: AbortController }>();
@@ -98,9 +114,12 @@ export function useVehicleBluetooth() {
     const refresh = () => {
       if (!active) return;
       const current = ++revision.current;
-      if (!native || document.hidden) { setSession(null); return; }
+      if (!native || document.hidden) { setSession(null); setStraightStatus({ state: 'idle' }); return; }
       if (keyLive) void driver.getPassiveKey({ vin, accountId }).then(status => {
         if (current === revision.current) setKey({ ...status, vin, accountId });
+      }).catch(() => {});
+      if (keyLive && ios) void driver.getStraightMoveState({ vin, accountId }).then(status => {
+        if (current === revision.current) setStraightStatus(status);
       }).catch(() => {});
       void driver.getSession({ vin, accountId }).then(session => {
         if (current === revision.current) {
@@ -111,6 +130,10 @@ export function useVehicleBluetooth() {
     };
     const listeners = native ? [driver.addListener('sessionChanged', refresh), driver.addListener('lockStateChanged', refresh)] : [];
     if (keyLive && ios) {
+      listeners.push(driver.addListener('straightMoveChanged', result => {
+        if (!active || (result.vin && result.vin !== vin) || (result.accountId && result.accountId !== accountId)) return;
+        setStraightStatus(result);
+      }));
       listeners.push(driver.addListener('keyCandidates', result => {
         if (active && connecting.current?.id === result.sessionId && !connecting.current.abort.signal.aborted) setCandidates(result.candidates);
       }));
@@ -322,8 +345,45 @@ export function useVehicleBluetooth() {
     setSession(previous => previous?.sessionId === keySession ? { ...previous, locked } : previous);
     return locked;
   }
+  const straightAvailable = native && ios && keyLive && allowed;
+  async function prepareStraight() {
+    if (!current('key') || !ios) throw new Error('请在 iOS 真机并确保蓝牙钥匙已同步后再使用直进直出。');
+    setStraightStatus({ state: 'preparing', step: 0 });
+    try {
+      await driver.prepareStraightMove({ vin, accountId });
+      if (current('key') && !document.hidden) setStraightStatus(await driver.getStraightMoveState({ vin, accountId }));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '无法准备直进直出';
+      setStraightStatus({ state: 'failed', message });
+      throw error;
+    }
+  }
+  async function startStraight(direction: 'forward' | 'reverse') {
+    if (!current('key') || !ios) throw new Error('车辆蓝牙不可用');
+    const status = await driver.startStraightMove({ vin, accountId, direction });
+    if (mounted.current) setStraightStatus(status);
+  }
+  async function stopStraight() {
+    if (!ios || !straightAvailable) return;
+    const status = await driver.stopStraightMove({ vin, accountId }).catch(() => undefined);
+    if (status && mounted.current) setStraightStatus(status);
+  }
+  async function resumeStraight() {
+    if (!current('key') || !ios) throw new Error('车辆蓝牙不可用');
+    const status = await driver.resumeStraightMove({ vin, accountId });
+    if (mounted.current) setStraightStatus(status);
+  }
+  async function closeStraight() {
+    if (!ios || !straightAvailable) return;
+    await driver.closeStraightMove({ vin, accountId }).catch(() => undefined);
+    if (mounted.current) setStraightStatus({ state: 'idle' });
+  }
+  const straightStatusLabel = !straightAvailable ? keyIssue ? '请先同步蓝牙证书' : '不可用' :
+    ({ idle: '未连接', preparing: '准备中', ready: '已就绪', moving: '控制中',
+       paused: '已暂停', failed: '连接失败' } as const)[straightStatus.state];
   return { allowed, demo, live, shared, keyIssue, keyLive, keySession, connected, supports, connect, openRemote,
     enrollKey, connectKey, disableKey, setKeyZone, keyConfig, selectKeyDevice, cancelKeyConnection, candidates, setLock,
+    straightAvailable, straightStatus, straightStatusLabel, prepareStraight, startStraight, stopStraight, resumeStraight, closeStraight,
     keyDiagnostic, keyEvent,
     locked: keySession ? verified?.locked ?? null : null,
     label: demo ? '演示模式' : connected ? '蓝牙已连接' :

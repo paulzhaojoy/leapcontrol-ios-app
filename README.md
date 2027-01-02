@@ -3,7 +3,7 @@
 本目录基于 [LeapMore v0.1.13](https://github.com/MiRaToo/LeapMore)（GPL-3.0）改造，重新打包为 iOS ipa。上游原版说明见 [UPSTREAM-README.md](UPSTREAM-README.md)。
 
 > 当前架构（2026-12-25 起）：**魔搭创空间 `lp-tracker-ms` 为唯一云端数据源**，24 小时云端轮询零跑只读接口，手机关机仍照常采集；魔搭容器出口被零跑阿里云 WAF 拦截时，仅将零跑官方域名请求经 EdgeOne Makers `/api/relay` 透传（不存 token、不落库、不采集），由 `MAKERS_API_TOKEN` 自动签发预览 token、免人工续期。早期腾讯云 CloudBase 双向同步数据源与中转方案已移除，下文「腾讯云」章节仅作历史记录。
-> 魔搭服务端源码与版本记录见 [`modelscope/`](modelscope/)：**线上已上线 6.0.58**（充电功率口径与「待官方归档」），**仓库内待上线最新为 6.0.59**（新增「车型管理」：车型/电池容量/充电效率与历史估算值重算）。变更日志按时间顺序追加在文末，最新为 **v0.1.85 / build 108**（App 无新改动）、插件 `971df5d`（行程导出长图对齐 App 版式）、魔搭 `29b8d6a`（6.0.59）；Codemagic 固定选 **`main`** 分支编译 `official-dylib`。
+> 魔搭服务端源码与版本记录见 [`modelscope/`](modelscope/)：**线上已上线 6.0.60**（含 6.0.59「车型管理」与「云端会话多级自动续签」）。变更日志按时间顺序追加在文末，最新为 **v0.1.86 / build 109**（零控 App 新增 iOS 真机「直进直出」）、插件 `89eacdf`（行程定稿轨迹缓存失效修复 + 手动结束行程）、魔搭 `e260ccb`（6.0.60）；Codemagic 固定选 **`main`** 分支编译 `official-dylib`。
 > 另有**官方零跑 App 注入改造**（`official-inject/`，2026-12-31 新增）：往官方 App（`com.leapmotor.developer` 1.22.78）注入 `LeapInject.dylib`，在官方 App 内提供「零控」悬浮球 → 面板读取官方登录态并推送到魔搭，同时可直接打开魔搭工作台，不再依赖零控 App。详见文末「官方 App 注入改造」与 [`official-inject/README.md`](official-inject/README.md)；该目录独立于 App 主工程，不随 App 版本号变化。
 
 ## 改了什么
@@ -632,6 +632,7 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 | **0.1.83** | **106** | **修复官方UGC详情页写评论报「评论对象不存在」：资讯按 commentStatus 控制写评论入口；/comment/save 表单对齐官方 13 字段（pid=-1/apiCommentId=0/deviceId/token）** |
 | **0.1.84** | **107** | **修复「关闭蓝牙钥匙」一直卡在「正在关闭…」：iOS 关闭流程被断链/连接失败/切后台打断时兜底结算 disableCall 并停用本机钥匙；发送关闭配置前取消旧超时；JS 加 20 秒超时保护；关闭中可退出弹窗** |
 | **0.1.85** | **108** | **首页车况刷新与充电管理刷新统一为同一个动作：刷新车况时一并刷新充电上限/健康充电/预约充电/电池预热预约；两处按钮共用 busy 状态与文案；满 1 小时自动刷新同样同步充电配置** |
+| **0.1.86** | **109** | **零控 App 新增 iOS 真机「直进直出」：复用蓝牙钥匙证书与旧工程 EEED/EEE2 座舱协议（`AA AE` 认证、`AA AB` order 帧、`AA AC` 五段状态解析），长按前进/后退、松手/失焦/切后台/1s 回包超时立即急停、恢复不自动续发方向、退出 order 3→6 收尾；入口在「车辆控制」浮层菜单与完整控制页的「蓝牙钥匙」与「一键备车」之间，演示模式移除近场占位** |
 
 
 ## 增补：官方 App 注入改造（LeapInject）—— 完全用官方 App 提供凭据（2026-12-31）
@@ -681,13 +682,13 @@ GH_TOKEN=<PAT> node scripts/publish-ios.mjs
 
 - **2027-01-02 11:20 补充：插件版补齐「手动结束当前行程」**。此前插件只有只读的行程列表/详情，没有零控 App 与魔搭工作台都有的结束行程入口；车进地库无信号导致车机状态冻结时只能在魔搭网页手动收尾。现 pure H5 补齐：有 `status === 'active'` 行程时，行程页来源条右侧与行程详情页顶部显示「结束行程」按钮，点击弹出确认 Sheet（地库冻结保护说明），确认后 `POST /api/trips/stop`（复用 `LeapInject.m` 现有 `handleApi` POST 能力，无需改原生层），成功即清 `lp_dash_cache_v1:` 缓存并强制穿透刷新，失败提示错误并恢复按钮。新增 `_work/check_stop_trip.mjs` 13/13 通过，主回归 75/75、缓存 18/18、地图 7/7、诊断与导出长图全通过，0 JS 错误；`home_html.h` 222 段解码回读与 `home.html`（339,443 字节）逐字节一致。需 Codemagic 基于 `main` 重编 dylib 并重打注入版 IPA；零控 App 与魔搭服务端无需改动。
 
-## 当前三方同步状态（2027-01-02 11:20）
+## 当前三方同步状态（2027-01-02 12:50）
 
 | 模块 | 最新版本 | 代码位置 | 当前状态 |
 | --- | --- | --- | --- |
 | 魔搭服务端 | **6.0.60**（6000060，已上线） | `modelscope/lp-tracker-ms-6.0.60/`（12 文件平铺）+ `modelscope/CHANGELOG.md` + `modelscope/魔搭云端采集部署步骤.md` | 线上 `/api/status` 已确认为 6.0.60，含 6.0.59「车型管理」与「云端会话多级自动续签」（备用 newAuth、重复同步不清空云端有效会话、提前 10 分钟主动续签、隐性鉴权自愈）；纯服务端改动，无需重编 dylib |
-| 零控 App | **v0.1.85 / build 108** | `app/`（`app/package.json`） | 无新改动，已同步 |
-| 官方 App 注入插件 | **待提交**（含 15 分钟持久化缓存 + 自动签到/抽奖资格弹窗 + 行程定稿轨迹缓存失效修复 + 手动结束当前行程） | `official-inject/`（`LeapInject.m`、`home.html`、`home_html.h`、`README.md`、编译/打包/注入脚本） | 已补齐「结束行程」入口与确认弹窗，`home_html.h` 222 段已重建；需 Codemagic 基于 `main` 重编 dylib 并重打注入版 IPA |
+| 零控 App | **v0.1.86 / build 109** | `app/`（`app/package.json`） | 新增 iOS 真机「直进直出」（`VehicleCallCar.swift` + `VehicleKeyProtocol.swift` 座舱帧 + `VehicleBluetoothPlugin.swift` 六个原生方法 + H5 状态与入口）；待真车联调协议 1.3/1.5 与 CCC/UWB 路由兼容性。本机无 Swift 编译器，Swift 部分需 Xcode 编译验证 |
+| 官方 App 注入插件 | **`89eacdf`**（含 15 分钟持久化缓存 + 自动签到/抽奖资格弹窗 + 行程定稿轨迹缓存失效修复 + 手动结束当前行程） | `official-inject/`（`LeapInject.m`、`home.html`、`home_html.h`、`README.md`、编译/打包/注入脚本） | 已推送 `main`/`master`；需 Codemagic 基于 `main` 重编 dylib 并重打注入版 IPA |
 | 变更记录 | — | 根 `README.md` 文末、`modelscope/CHANGELOG.md`、`official-inject/README.md` | 均已更新至最新 |
 
 GitHub 远端 `https://github.com/paulzhaojoy/leapcontrol-ios-app.git` 的 `main` 与 `master` 均指向同一最新提交；Codemagic 固定选 `main` 编译 `official-dylib`。

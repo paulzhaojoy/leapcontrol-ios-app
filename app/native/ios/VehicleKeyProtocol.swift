@@ -270,6 +270,41 @@ final class VehicleKeyProtocol {
         return frame
     }
 
+    /// 官方 1.22.66+ 座舱「直进直出」业务认证帧（AA AE，module=1、协议 1.10）。
+    /// 与无感钥匙认证不同：保留完整 plainText，只替换账号与设备号，不拼接标定、无感开关与版本字节。
+    func callCarAuthenticationFrame(certificate: VehicleKeyCertificate, account: String, device: String,
+                                    seconds: UInt64) throws -> Data {
+        var fields = certificate.fields.map(String.init)
+        guard fields.count >= 6, !account.isEmpty, !device.isEmpty,
+              !account.contains(";"), !device.contains(";"), !certificate.proof.isEmpty else {
+            throw VehicleKeyError.invalidCertificate
+        }
+        fields[1] = account
+        fields[2] = device
+        let text = Data("\(seconds);\(fields.joined(separator: ";"));".utf8)
+        var plaintext = Self.littleEndian(UInt32(text.count))
+        plaintext.append(text)
+        plaintext.append(certificate.proof)
+        let ciphertext = try crypt(plaintext, operation: CCOperation(kCCEncrypt)).base64EncodedData()
+        // 长度字段 = sessionID(4) + publicKey(65) + cipher，不含 AA AE 与长度字段本身。
+        guard ciphertext.count + 69 <= Int(UInt16.max) else { throw VehicleKeyError.invalidFrame }
+        var frame = Data([0xaa, 0xae, 1, 1, 10])
+        frame.append(Self.littleEndian(UInt16(ciphertext.count + 69)))
+        frame.append(Self.littleEndian(sessionID))
+        frame.append(publicKey)
+        frame.append(ciphertext)
+        return frame
+    }
+
+    /// 座舱控制帧：明文只有一个 order 字节，无 RKE 的 CRC、时间戳和 cmdID。
+    func callCarOrderFrame(_ order: UInt8) throws -> Data {
+        let ciphertext = try crypt(Data([order]), operation: CCOperation(kCCEncrypt)).base64EncodedData()
+        var frame = Data([0xaa, 0xab])
+        frame.append(Self.littleEndian(UInt32(ciphertext.count)))
+        frame.append(ciphertext)
+        return frame
+    }
+
     static func decodeReconnectToken(_ token: String) -> Data? {
         guard !token.isEmpty, token.count.isMultiple(of: 2), token.count <= 1024 else { return nil }
         var data = Data()

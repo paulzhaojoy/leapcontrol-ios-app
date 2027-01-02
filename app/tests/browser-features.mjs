@@ -256,17 +256,17 @@ try {
   await match(/一键备车/);
   assert.match(await b.run("document.querySelector('[aria-label=解闭锁方式]').textContent"), /仅自动闭锁/);
   assert.match(await b.run("document.querySelector('[aria-label=感应区设置]').textContent"), /远/);
-  for (const label of ['直进直出','泊车辅助']) {
-    await click(label);
-    await match(/正在施工/);
-    assert.equal(await b.run("location.hash"), '#/control');
-    assert.equal(await b.run("document.querySelectorAll('dialog[open]').length"), 0);
-  }
-  for (const feature of ['straight','parking']) {
-    await route('/control/' + feature);
-    assert.equal(await b.run("location.hash"), '#/control');
-  }
-  assert.ok(await b.run("document.querySelector('.sentry-row').closest('.sec') !== document.querySelector('.proximity-controls').closest('.sec')"));
+  // 只保留真实直进直出（需 iOS 真机蓝牙证书），演示模式不再显示近场占位入口
+  assert.equal(await b.run("!!document.querySelector('.proximity-controls')"), false);
+  assert.equal(await b.run("[...document.querySelectorAll('.control-menu-list button')].some(e => e.textContent.includes('直进直出'))"), false);
+  await route('/control/straight');
+  await match(/车辆已停止/);
+  await match(/演示蓝牙已连接/);
+  await b.click('.appbar [aria-label="返回"]');
+  await match(/一键备车/);
+  await route('/control/parking');
+  assert.equal(await b.run("location.hash"), '#/control');
+  assert.equal(await b.run("document.querySelectorAll('dialog[open]').length"), 0);
   assert.ok(await b.run("[...document.querySelectorAll('.prepare-options button')].some(e => e.textContent === '我的旧预设')"));
   await click('冬日温暖');
   await match(/冬日温暖 · 空调 26℃ · 自动风量/);
